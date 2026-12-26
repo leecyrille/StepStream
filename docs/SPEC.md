@@ -1548,12 +1548,16 @@ between:
   nothing.
 - It follows the song's position, so practice loops, rewinds and song speed all land right. Blends take 1 s and
   start 0.5 s early, so the picture is half there on the beat.
-- A combo milestone doesn't switch away from it. One too heavy for the computer is drawn lighter, not skipped.
+- A combo milestone doesn't switch away from it. One too heavy for the computer is never skipped: it is drawn a
+  size smaller at the full rate, and only if that is still too heavy smaller again at every other frame.
 - It shows wherever the visualizer would: not over a song's video, not with `visualizer = "built_in"` and not on
   the Low tier. Without any presets of the player's own, the song's still show, with the line stand-in between.
-- Our own presets are in `assets/visualizer/presets` (MIT, drawn for the game), and only show when a song asks:
-  **Train** (a steam train from the side; steam and lamps follow the bass) and **Train tunnel** (the view from
-  the cab). Useful Engine uses both.
+- Our own presets are in `assets/visualizer/presets` (MIT, made for the game), and only show when a song asks:
+  **Train** (a steam engine at full speed under a neon sky) and **Train tunnel** (the same engine in a tunnel of
+  lights). Lee, Dec 26, on the first, flat drawing: "looks lame". So both are 3D scenes: the camera cuts on a
+  beat, and every beat sends a wave of light down the train and out over the land or the tunnel's walls. Beats
+  count at most three times a second, to keep the flashes gentle on people sensitive to them. About 2.5 ms a
+  frame at 1080p on an RTX 2080 Ti. Useful Engine uses both.
 - Code: `preset_cues` in `stepcraft-chart/src/song.rs`, `presets::named` and the cue in `visualizer/worker.rs`.
 
 ### Holding the frame rate

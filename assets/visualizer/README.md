@@ -28,6 +28,7 @@ brightness, was nearly white, cost over 1.2 ms in the table above, or had a rude
 # presets
 
 Presets drawn for StepStream, under the game's MIT licence. They stay out of the usual rotation: a song asks for one by
-name (docs/SPEC.md "Presets a song asks for"). Edit the `.milk` files directly; the picture is the `comp_` shader, and in
-Train the `warp_` shader moves the steam. projectM falls back to a plain picture without a word if a shader has an
+name (docs/SPEC.md "Presets a song asks for"). Edit the `.milk` files directly: the `warp_`
+shader draws the 3D scene over the fading last frame, the `comp_` shader adds the glow. In the scene, `train` is loop work:
+call it in one loop only, or the first load takes seconds longer. projectM falls back to a plain picture without a word if a shader has an
 error, so look at the result. `flat` is one word to avoid as a variable name: it is reserved in GLSL.
