@@ -723,15 +723,14 @@ fn run_inner(
         tap.read(&mut pcm);
         pm.add_pcm(&pcm);
         frame_no += 1;
-        let treatment = match current.map_or(Treatment::Full, |i| treatment_of(&plan, i)) {
-            // Too heavy to rotate, but the song asks for it.
-            Treatment::Skip if cue_showing => Treatment::Lite,
-            t => t,
-        };
-        let res = if treatment == Treatment::Lite {
-            plan_res.smaller()
-        } else {
-            plan_res
+        let treatment = current.map_or(Treatment::Full, |i| treatment_of(&plan, i));
+        // Smaller, and every other frame (30 fps). The song's preset gives up
+        // size before it gives up smooth motion, and is never skipped.
+        let (res, half_rate) = match (treatment, cue_showing) {
+            (Treatment::Full, _) => (plan_res, false),
+            (Treatment::Lite, true) => (plan_res.smaller(), false),
+            (Treatment::Skip, true) => (plan_res.smaller().smaller(), true),
+            (Treatment::Lite | Treatment::Skip, false) => (plan_res.smaller(), true),
         };
         let want_size = fit(res);
         if want_size != size {
@@ -740,8 +739,7 @@ fn run_inner(
             readback.free(&gl);
             readback = Readback::new(&gl, size)?;
         }
-        // Lite presets draw every other frame (30 fps).
-        if treatment == Treatment::Lite && frame_no % 2 == 1 {
+        if half_rate && frame_no % 2 == 1 {
             let spent = started.elapsed();
             if spent < frame_time {
                 std::thread::sleep(frame_time - spent);

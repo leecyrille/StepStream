@@ -216,11 +216,11 @@ warp_142=`    // hemmed in it is. One loop, so the shader compiles quickly.
 warp_143=`    t = near;
 warp_144=`    float3 at = o + v * t, corner = 0;
 warp_145=`    float2 g;
-warp_146=`    for (int i = 0; i < 78; i++) {
+warp_146=`    for (int i = 0; i < 56; i++) {
 warp_147=`      g = train(at);
 warp_148=`      if (got < 0.5) {
 warp_149=`        h = g;
-warp_150=`        if (h.x < 0.0015 * t + 0.001) got = 1;
+warp_150=`        if (h.x < 0.0022 * t + 0.002) got = 1;
 warp_151=`        else t += h.x * 0.92;
 warp_152=`        if (t > far) break;
 warp_153=`      } else {
@@ -330,53 +330,57 @@ warp_256=`  // lamp and the beat.
 warp_257=`  float dens = 0;
 warp_258=`  float3 glow = 0;
 warp_259=`  float3 cap = float3(0, 3.7, -0.95);
-warp_260=`  for (int j = 0; j < 14; j++) {
-warp_261=`    // Walk across the plume where the ray passes its axis.
-warp_262=`    float s = (j + rand_frame.z) / 14.0;
-warp_263=`    float zp = cap.z - s * s * 26;
-warp_264=`    float tt = (zp - o.z) / (abs(v.z) < 0.02 ? (v.z < 0 ? -0.02 : 0.02) : v.z);
-warp_265=`    float3 ax = float3(0, cap.y + 1.1 * (1 - exp(-s * 5.0)), zp);
-warp_266=`    if (abs(v.z) < 0.5) tt = dot(ax - o, v);
-warp_267=`    float3 q = o + v * tt;
-warp_268=`    if (tt > 0 && tt < end) {
-warp_269=`      float wide = 0.34 + 2.2 * s;
-warp_270=`      float3 k = q - ax;
-warp_271=`      float body = 1 - length(k * float3(1, 1, abs(v.z) < 0.5 ? 0.8 : 0)) / wide;
-warp_272=`      float n = tex3D(sampler_noisevol_hq, float3(q.xy * 0.13, (q.z + q2 * 0.55) * 0.13)).x;
-warp_273=`      float n2 = tex3D(sampler_noisevol_hq, float3(q.xy * 0.33, (q.z + q2 * 0.7) * 0.33)).x;
-warp_274=`      if (tt < 7) body -= (7 - tt) * 0.12;
-warp_275=`      float puff = 0.55 + 0.45 * sin(q1 * 2 + (cap.z - q.z) * 1.6);
-warp_276=`      float a = saturate((body + (n * 0.7 + n2 * 0.3 - 0.5) * 2.0) * 1.3) * puff * exp(-s * 1.0) * 0.55 * saturate(body * 4 + 1.5);
-warp_277=`      float3 l = float3(0.75, 0.72, 0.85) * (0.30 + 0.5 * n2) + hues(q8 + 0.15 + s * 0.4) * (0.45 + 1.5 * wave(cap.z - q.z + 1)) + float3(1.0, 0.45, 0.15) * exp(-s * 9) * (0.8 + q3);
-warp_278=`      glow += (1 - dens) * a * l;
-warp_279=`      dens += (1 - dens) * a;
-warp_280=`    }
-warp_281=`  }
-warp_282=`  c = c * (1 - dens) + glow;
-warp_283=`
-warp_284=`  // The head lamp: a cone of light and a flare when it looks at you.
-warp_285=`  float3 lamp = float3(0, 2.35, 0.05) - o;
-warp_286=`  float lt = dot(lamp, v);
-warp_287=`  float ld = length(lamp - v * lt);
-warp_288=`  float face = saturate(normalize(o - float3(0, 2.35, 0)).z);
-warp_289=`  if (lt > 0 && lt < end + 0.5) c += float3(1.0, 0.88, 0.66) * (0.10 + 0.5 * pow(face, 4)) * (1 + 1.6 * q3) * (0.09 / (ld * ld + 0.06) * 0.35 + 0.10 * exp(-ld * 0.9));
-warp_290=`
-warp_291=`  // Sparks off the wheels on the beat.
-warp_292=`  for (int s2 = 0; s2 < 10; s2++) {
-warp_293=`    float2 rn = frac(sin(float2(s2 * 12.9 + 1, s2 * 78.2 + 2) + floor((q1 / 6.2832 * 1.7) + s2 * 0.37) * 3.7) * 4375.5);
-warp_294=`    float age = frac((q1 / 6.2832 * 1.7) + s2 * 0.37);
-warp_295=`    float3 pos = float3((rn.x > 0.5 ? 1 : -1) * (0.95 + age * (0.5 + 2.2 * rn.y)), 0.1 + age * (1.2 + 3 * rn.x) - 2.6 * age * age, -2.2 - 3.6 * rn.y - age * 7);
-warp_296=`    float3 to = pos - o;
-warp_297=`    float st = dot(to, v);
-warp_298=`    float sd = length(to - v * st);
-warp_299=`    if (st > 0 && st < end + 0.3) c += float3(1.0, 0.62, 0.22) * (0.35 + 1.3 * q3) * (1 - age) * 0.0035 / (sd * sd + 0.0012);
-warp_300=`  }
-warp_301=`
-warp_302=`  // Trails stay in the air and on the land, and faintly on the metal.
-warp_303=`  float stay = got > 0.5 ? 0.18 : 0.45 + 0.35 * abs(f.z);
-warp_304=`  float3 light = max(old - 0.02, 0) * keep;
-warp_305=`  ret = saturate(lerp(c, max(c, light), stay));
-warp_306=`}
+warp_260=`  // (Rays that pass nowhere near it skip the work, as with the sparks.)
+warp_261=`  float side = length(v.xy) + 0.0001;
+warp_262=`  float skim = abs(o.x * v.y - (o.y - 5.0) * v.x) / side;
+warp_263=`  if (skim < 4.6) for (int j = 0; j < 9; j++) {
+warp_264=`    // Walk across the plume where the ray passes its axis.
+warp_265=`    float s = (j + rand_frame.z) / 9.0;
+warp_266=`    float zp = cap.z - s * s * 26;
+warp_267=`    float tt = (zp - o.z) / (abs(v.z) < 0.02 ? (v.z < 0 ? -0.02 : 0.02) : v.z);
+warp_268=`    float3 ax = float3(0, cap.y + 1.1 * (1 - exp(-s * 5.0)), zp);
+warp_269=`    if (abs(v.z) < 0.5) tt = dot(ax - o, v);
+warp_270=`    float3 q = o + v * tt;
+warp_271=`    if (tt > 0 && tt < end) {
+warp_272=`      float wide = 0.34 + 2.2 * s;
+warp_273=`      float3 k = q - ax;
+warp_274=`      float body = 1 - length(k * float3(1, 1, abs(v.z) < 0.5 ? 0.8 : 0)) / wide;
+warp_275=`      float n = tex3D(sampler_noisevol_hq, float3(q.xy * 0.13, (q.z + q2 * 0.55) * 0.13)).x;
+warp_276=`      float n2 = tex3D(sampler_noisevol_hq, float3(q.xy * 0.33, (q.z + q2 * 0.7) * 0.33)).x;
+warp_277=`      if (tt < 7) body -= (7 - tt) * 0.12;
+warp_278=`      float puff = 0.55 + 0.45 * sin(q1 * 2 + (cap.z - q.z) * 1.6);
+warp_279=`      float a = saturate((body + (n * 0.7 + n2 * 0.3 - 0.5) * 2.0) * 1.3) * puff * exp(-s * 1.0) * 0.70 * saturate(body * 4 + 1.5);
+warp_280=`      float3 l = float3(0.75, 0.72, 0.85) * (0.30 + 0.5 * n2) + hues(q8 + 0.15 + s * 0.4) * (0.45 + 1.5 * wave(cap.z - q.z + 1)) + float3(1.0, 0.45, 0.15) * exp(-s * 9) * (0.8 + q3);
+warp_281=`      glow += (1 - dens) * a * l;
+warp_282=`      dens += (1 - dens) * a;
+warp_283=`    }
+warp_284=`  }
+warp_285=`  c = c * (1 - dens) + glow;
+warp_286=`
+warp_287=`  // The head lamp: a cone of light and a flare when it looks at you.
+warp_288=`  float3 lamp = float3(0, 2.35, 0.05) - o;
+warp_289=`  float lt = dot(lamp, v);
+warp_290=`  float ld = length(lamp - v * lt);
+warp_291=`  float face = saturate(normalize(o - float3(0, 2.35, 0)).z);
+warp_292=`  if (lt > 0 && lt < end + 0.5) c += float3(1.0, 0.88, 0.66) * (0.10 + 0.5 * pow(face, 4)) * (1 + 1.6 * q3) * (0.09 / (ld * ld + 0.06) * 0.35 + 0.10 * exp(-ld * 0.9));
+warp_293=`
+warp_294=`  // Sparks off the wheels on the beat.
+warp_295=`  float low = abs(o.x * v.y - (o.y - 0.8) * v.x) / side;
+warp_296=`  if (low < 3.2) for (int s2 = 0; s2 < 8; s2++) {
+warp_297=`    float2 rn = frac(sin(float2(s2 * 12.9 + 1, s2 * 78.2 + 2) + floor((q1 / 6.2832 * 1.7) + s2 * 0.37) * 3.7) * 4375.5);
+warp_298=`    float age = frac((q1 / 6.2832 * 1.7) + s2 * 0.37);
+warp_299=`    float3 pos = float3((rn.x > 0.5 ? 1 : -1) * (0.95 + age * (0.5 + 2.2 * rn.y)), 0.1 + age * (1.2 + 3 * rn.x) - 2.6 * age * age, -2.2 - 3.6 * rn.y - age * 7);
+warp_300=`    float3 to = pos - o;
+warp_301=`    float st = dot(to, v);
+warp_302=`    float sd = length(to - v * st);
+warp_303=`    if (st > 0 && st < end + 0.3) c += float3(1.0, 0.62, 0.22) * (0.35 + 1.3 * q3) * (1 - age) * 0.0035 / (sd * sd + 0.0012);
+warp_304=`  }
+warp_305=`
+warp_306=`  // Trails stay in the air and on the land, and faintly on the metal.
+warp_307=`  float stay = got > 0.5 ? 0.18 : 0.45 + 0.35 * abs(f.z);
+warp_308=`  float3 light = max(old - 0.02, 0) * keep;
+warp_309=`  ret = saturate(lerp(c, max(c, light), stay));
+warp_310=`}
 comp_1=`shader_body
 comp_2=`{
 comp_3=`  float2 d = (uv - 0.5) * (0.0035 + 0.007 * q3);
