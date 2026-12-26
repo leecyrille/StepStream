@@ -208,160 +208,175 @@ warp_134=`  float3 lo = min(b1, b2), hi = max(b1, b2);
 warp_135=`  float near = max(max(lo.x, lo.y), max(lo.z, 0));
 warp_136=`  float far = min(hi.x, min(hi.y, hi.z));
 warp_137=`  float2 h = float2(1, 0);
-warp_138=`  float got = 0, edge = 9;
-warp_139=`  if (near < far) {
-warp_140=`    t = near;
-warp_141=`    for (int i = 0; i < 72; i++) {
-warp_142=`      h = train(o + v * t);
-warp_143=`      edge = min(edge, h.x / (0.02 + t * 0.02));
-warp_144=`      if (h.x < 0.0015 * t + 0.001) { got = 1; break; }
-warp_145=`      t += h.x * 0.92;
-warp_146=`      if (t > far) break;
-warp_147=`    }
-warp_148=`  }
-warp_149=`  float ground = v.y < -0.0005 ? -o.y / v.y : 900;
-warp_150=`  float end = got > 0.5 ? t : min(ground, 900);
-warp_151=`  // On to the tunnel's wall, which bends with distance.
-warp_152=`  float far2 = 0.5;
-warp_153=`  if (got < 0.5) {
-warp_154=`    for (int k2 = 0; k2 < 44; k2++) {
-warp_155=`      float3 g = o + v * far2;
-warp_156=`      float2 s1 = g.xy - float2(q19, 0) * g.z * g.z * 0.0045 - float2(0, 1.7);
-warp_157=`      float rr = lerp(length(s1), max(abs(s1.x) * 0.92 + abs(s1.y) * 0.45, abs(s1.y)), 0.35);
-warp_158=`      float room = 4.55 - rr;
-warp_159=`      if (room < 0.02 || far2 > 160) break;
-warp_160=`      far2 += room * 0.62 / (0.12 + length(v.xy) + abs(g.z * v.z) * 0.009 * abs(q19));
-warp_161=`    }
-warp_162=`    ground = min(ground, 400);
-warp_163=`    end = min(ground, far2);
+warp_138=`  float got = 0, open = 1;
+warp_139=`  float3 nor = 0;
+warp_140=`  if (near < far) {
+warp_141=`    // Walk up to the surface, then feel round it for its slope and how
+warp_142=`    // hemmed in it is. One loop, so the shader compiles quickly.
+warp_143=`    t = near;
+warp_144=`    float3 at = o + v * t, corner = 0;
+warp_145=`    float2 g;
+warp_146=`    for (int i = 0; i < 78; i++) {
+warp_147=`      g = train(at);
+warp_148=`      if (got < 0.5) {
+warp_149=`        h = g;
+warp_150=`        if (h.x < 0.0015 * t + 0.001) got = 1;
+warp_151=`        else t += h.x * 0.92;
+warp_152=`        if (t > far) break;
+warp_153=`      } else {
+warp_154=`        if (got < 4.5) nor += corner * g.x;
+warp_155=`        if (got > 5.5) { open = saturate(g.x / 0.35); break; }
+warp_156=`        got += 1;
+warp_157=`      }
+warp_158=`      if (got < 0.5) at = o + v * t;
+warp_159=`      else if (got < 4.5) {
+warp_160=`        corner = got < 1.5 ? float3(1, -1, -1) : (got < 2.5 ? float3(-1, -1, 1) : (got < 3.5 ? float3(-1, 1, -1) : float3(1, 1, 1)));
+warp_161=`        at = o + v * t + corner * (0.0025 + 0.0007 * t);
+warp_162=`      } else at = o + v * t + normalize(nor) * 0.35;
+warp_163=`    }
 warp_164=`  }
-warp_165=`  float3 c = 0;
-warp_166=`  if (got > 0.5) {
-warp_167=`    float3 q = o + v * t;
-warp_168=`    float2 e = float2(0.004 + 0.0012 * t, 0);
-warp_169=`    float3 n = normalize(float3(train(q + e.xyy).x - train(q - e.xyy).x, train(q + e.yxy).x - train(q - e.yxy).x, train(q + e.yyx).x - train(q - e.yyx).x));
-warp_170=`    float3 r = reflect(v, n);
-warp_171=`    float fr = pow(1 - saturate(dot(n, -v)), 3);
-warp_172=`    if (h.y > 1.5 && h.y < 2.5 && q.z > 0.12) n = normalize(n + float3(cos(q.x * 26) * 0.9, 0, 0));
-warp_173=`    float3 tint = h.y > 1.5 ? float3(1.0, 0.86, 0.70) : lerp(float3(0.42, 0.40, 0.62), hues(q8 + 0.55), 0.35);
-warp_174=`    c = around(r) * tint * (h.y > 1.5 ? 1.25 : 1.05) + around(r) * fr * 1.3;
-warp_175=`    c += hues(q8 + 0.3) * 0.10 * (0.5 + 0.5 * n.y);
-warp_176=`    c *= 0.35 + 0.65 * saturate(train(q + n * 0.35).x / 0.35);
-warp_177=`    c += hues(q8 - q.z * 0.02) * wave(-q.z) * (0.7 + 1.6 * fr + 0.6 * saturate(n.y));
-warp_178=`    // Fire under the cab.
-warp_179=`    float3 fd = q - float3(0, 0.9, -6.0);
-warp_180=`    c += float3(1.0, 0.36, 0.08) * (0.7 + 0.9 * q3) / (1 + dot(fd, fd) * 1.6);
-warp_181=`    if (h.y > 2.5 && h.y < 3.5) {
-warp_182=`      float w = floor(q.z / 1.05);
-warp_183=`      c = c * 0.3 + lerp(float3(1.0, 0.72, 0.30), hues(q8 + w * 0.09), 0.45) * (0.75 + 0.9 * wave(-q.z) + 0.35 * q7);
-warp_184=`    }
-warp_185=`    if (h.y > 3.5 && h.y < 4.5) c = float3(1.0, 0.95, 0.82) * (n.z > 0.6 ? 2.0 : 0.6);
-warp_186=`    if (h.y > 4.5) c = c * 0.6 + float3(0.95, 0.10, 0.12) * (0.35 + 0.4 * saturate(n.z) + 0.4 * q3);
-warp_187=`    // Brass bands round the boiler and the ring of the front door.
-warp_188=`    if (h.y < 1.5 && q.z > -5.6 && n.z < 0.5) c += float3(1.0, 0.66, 0.24) * smoothstep(0.07, 0.04, abs(abs(q.z + 3.3) - 0.75)) * (0.35 + 0.8 * fr + 0.5 * q3);
-warp_189=`    if (h.y < 1.5 && q.z > -0.4) c += float3(1.0, 0.70, 0.30) * smoothstep(0.05, 0.02, abs(length(q.xy - float2(0, 2.1)) - 0.60)) * (0.5 + 0.6 * q3);
-warp_190=`    c = lerp(c, hues(q8 + 0.12) * 0.30, 1 - exp(-t * 0.012));
-warp_191=`  } else {
-warp_192=`    float3 q = o + v * ground;
-warp_193=`    float w = 0;
-warp_194=`    float z, x = 0;
-warp_195=`    if (ground > far2) {
-warp_196=`      // Panels that light up with the music, ribs, and ribbons winding round.
-warp_197=`      q = o + v * far2;
-warp_198=`      z = q.z + q2;
-warp_199=`      float2 s2 = q.xy - float2(q19, 0) * q.z * q.z * 0.0045 - float2(0, 1.7);
-warp_200=`      float an = atan2(s2.x, s2.y) / 6.2832;
-warp_201=`      float soft = 0.004 * far2;
-warp_202=`      float2 cell = float2(an * 24, z / 1.375);
-warp_203=`      float2 id = floor(cell);
-warp_204=`      float2 in2 = abs(frac(cell) - 0.5);
-warp_205=`      float rnd = frac(sin(dot(id, float2(12.98, 78.23)) + floor(q18) * 3.17) * 437.5);
-warp_206=`      float rn2 = frac(sin(dot(id, float2(39.3, 11.1))) * 951.3);
-warp_207=`      float tile = smoothstep(0.46 + soft, 0.40, max(in2.x, in2.y));
-warp_208=`      float lit = smoothstep(0.74 - 0.26 * q3, 1.0, rnd) * (0.25 + 1.1 * q3) + smoothstep(0.90, 1.0, rn2) * (0.25 + 0.75 * q7);
-warp_209=`      c = hues(q8 + an + 0.2) * (0.05 + 0.05 * rn2) * tile;
-warp_210=`      c += hues(q8 + rn2 * 0.35 + z * 0.004) * tile * lit * 0.95;
-warp_211=`      float rib = abs(frac(z / 11.0) - 0.5) * 11.0;
-warp_212=`      c = lerp(c, hues(q8 + floor(z / 11.0 + 0.5) * 0.17) * (0.75 + 0.9 * q3), smoothstep(0.32 + soft * 4, 0.24, 5.5 - rib));
-warp_213=`      c += hues(q8 + floor(z / 11.0 + 0.5) * 0.17) * 0.32 * exp(-(5.5 - rib) * 1.3) * (0.6 + q3);
-warp_214=`      float rb = abs(frac(an * 3 + z * 0.018) - 0.5);
-warp_215=`      c += hues(q8 + 0.5 + an) * (smoothstep(0.022 + soft, 0.008, rb) * 0.9 + 0.10 * exp(-rb * 18)) * (0.6 + 0.8 * q3);
-warp_216=`      c += hues(q8 + 0.9 + z * 0.01) * wave(abs(q.z)) * (0.20 + 0.60 * tile);
-warp_217=`      z = far2;
-warp_218=`    } else {
-warp_219=`      z = q.z + q2;
-warp_220=`      x = abs(q.x - q19 * q.z * q.z * 0.0045);
-warp_221=`      float soft = 0.02 * ground;
-warp_222=`      float n = tex2D(sampler_noise_hq, float2(q.x * 0.11, z * 0.11)).x;
-warp_223=`      float3 r = normalize(float3(v.x + (n - 0.5) * 0.25, -v.y, v.z));
-warp_224=`      c = around(r) * (0.14 + 0.30 * n);
-warp_225=`      float tie = smoothstep(0.24 + soft, 0.20, abs(frac(z / 0.8) - 0.5)) * smoothstep(1.35 + soft, 1.3, x);
-warp_226=`      c = lerp(c, hues(q8 + 0.3) * 0.26, tie * 0.7);
-warp_227=`      c = lerp(c, float3(1, 1, 1) * 0.35 + around(r) * 1.4, smoothstep(0.07 + soft * 0.4, 0.045, abs(x - 0.80)));
-warp_228=`      float rib = 5.5 - abs(frac(z / 11.0) - 0.5) * 11.0;
-warp_229=`      c += hues(q8 + floor(z / 11.0 + 0.5) * 0.17) * 0.55 * exp(-rib * 0.9) * (0.5 + q3);
-warp_230=`      c += hues(q8 + 0.9 + z * 0.01) * wave(abs(q.z)) * 0.8;
-warp_231=`      c += hues(q8 + 0.4) * exp(-abs(x - 3.6) * 9) * (0.8 + 0.8 * q3);
-warp_232=`      float beam = q.z > 0 ? exp(-pow(x / (0.9 + q.z * 0.16), 2)) * exp(-q.z * 0.04) * saturate(q.z * 0.4) : 0;
-warp_233=`      c += float3(1.0, 0.90, 0.70) * beam * (0.25 + 0.35 * q3) * (0.3 + 1.0 * n);
-warp_234=`      z = ground;
-warp_235=`    }
-warp_236=`    // Light far down the line.
-warp_237=`    c = lerp(lerp(hues(q8 + 0.1), float3(1.0, 0.9, 0.8), 0.45) * (0.75 + 0.45 * q3), c, exp(-z * z * 0.00042));
-warp_238=`  }
-warp_239=`
-warp_240=`  // Steam: a plume from the chimney that chuffs with the wheels, lit by fire,
-warp_241=`  // lamp and the beat.
-warp_242=`  float dens = 0;
-warp_243=`  float3 glow = 0;
-warp_244=`  float3 cap = float3(0, 3.7, -0.95);
-warp_245=`  for (int j = 0; j < 14; j++) {
-warp_246=`    // Walk across the plume where the ray passes its axis.
-warp_247=`    float s = (j + rand_frame.z) / 14.0;
-warp_248=`    float zp = cap.z - s * s * 26;
-warp_249=`    float tt = (zp - o.z) / (abs(v.z) < 0.02 ? (v.z < 0 ? -0.02 : 0.02) : v.z);
-warp_250=`    float3 ax = float3(0, cap.y + 1.1 * (1 - exp(-s * 5.0)), zp);
-warp_251=`    if (abs(v.z) < 0.5) tt = dot(ax - o, v);
-warp_252=`    float3 q = o + v * tt;
-warp_253=`    if (tt > 0 && tt < end) {
-warp_254=`      float wide = 0.34 + 2.2 * s;
-warp_255=`      float3 k = q - ax;
-warp_256=`      float body = 1 - length(k * float3(1, 1, abs(v.z) < 0.5 ? 0.8 : 0)) / wide;
-warp_257=`      float n = tex3D(sampler_noisevol_hq, float3(q.xy * 0.13, (q.z + q2 * 0.55) * 0.13)).x;
-warp_258=`      float n2 = tex3D(sampler_noisevol_hq, float3(q.xy * 0.33, (q.z + q2 * 0.7) * 0.33)).x;
-warp_259=`      if (tt < 7) body -= (7 - tt) * 0.12;
-warp_260=`      float puff = 0.55 + 0.45 * sin(q1 * 2 + (cap.z - q.z) * 1.6);
-warp_261=`      float a = saturate((body + (n * 0.7 + n2 * 0.3 - 0.5) * 2.0) * 1.3) * puff * exp(-s * 1.0) * 0.55 * saturate(body * 4 + 1.5);
-warp_262=`      float3 l = float3(0.75, 0.72, 0.85) * (0.30 + 0.5 * n2) + hues(q8 + 0.15 + s * 0.4) * (0.45 + 1.5 * wave(cap.z - q.z + 1)) + float3(1.0, 0.45, 0.15) * exp(-s * 9) * (0.8 + q3);
-warp_263=`      glow += (1 - dens) * a * l;
-warp_264=`      dens += (1 - dens) * a;
-warp_265=`    }
-warp_266=`  }
-warp_267=`  c = c * (1 - dens) + glow;
-warp_268=`
-warp_269=`  // The head lamp: a cone of light and a flare when it looks at you.
-warp_270=`  float3 lamp = float3(0, 2.35, 0.05) - o;
-warp_271=`  float lt = dot(lamp, v);
-warp_272=`  float ld = length(lamp - v * lt);
-warp_273=`  float face = saturate(normalize(o - float3(0, 2.35, 0)).z);
-warp_274=`  if (lt > 0 && lt < end + 0.5) c += float3(1.0, 0.88, 0.66) * (0.10 + 0.5 * pow(face, 4)) * (1 + 1.6 * q3) * (0.09 / (ld * ld + 0.06) * 0.35 + 0.10 * exp(-ld * 0.9));
-warp_275=`
-warp_276=`  // Sparks off the wheels on the beat.
-warp_277=`  for (int s2 = 0; s2 < 10; s2++) {
-warp_278=`    float2 rn = frac(sin(float2(s2 * 12.9 + 1, s2 * 78.2 + 2) + floor((q1 / 6.2832 * 1.7) + s2 * 0.37) * 3.7) * 4375.5);
-warp_279=`    float age = frac((q1 / 6.2832 * 1.7) + s2 * 0.37);
-warp_280=`    float3 pos = float3((rn.x > 0.5 ? 1 : -1) * (0.95 + age * (0.5 + 2.2 * rn.y)), 0.1 + age * (1.2 + 3 * rn.x) - 2.6 * age * age, -2.2 - 3.6 * rn.y - age * 7);
-warp_281=`    float3 to = pos - o;
-warp_282=`    float st = dot(to, v);
-warp_283=`    float sd = length(to - v * st);
-warp_284=`    if (st > 0 && st < end + 0.3) c += float3(1.0, 0.62, 0.22) * (0.35 + 1.3 * q3) * (1 - age) * 0.0035 / (sd * sd + 0.0012);
-warp_285=`  }
-warp_286=`
-warp_287=`  // Trails stay in the air and on the land, and faintly on the metal.
-warp_288=`  float stay = got > 0.5 ? 0.18 : 0.45 + 0.35 * abs(f.z);
-warp_289=`  float3 light = max(old - 0.02, 0) * keep;
-warp_290=`  ret = saturate(lerp(c, max(c, light), stay));
-warp_291=`}
+warp_165=`  float ground = v.y < -0.0005 ? -o.y / v.y : 900;
+warp_166=`  float end = got > 0.5 ? t : min(ground, 900);
+warp_167=`  // On to the tunnel's wall, which bends with distance.
+warp_168=`  float far2 = 0.5;
+warp_169=`  if (got < 0.5) {
+warp_170=`    for (int k2 = 0; k2 < 44; k2++) {
+warp_171=`      float3 g = o + v * far2;
+warp_172=`      float2 s1 = g.xy - float2(q19, 0) * g.z * g.z * 0.0045 - float2(0, 1.7);
+warp_173=`      float rr = lerp(length(s1), max(abs(s1.x) * 0.92 + abs(s1.y) * 0.45, abs(s1.y)), 0.35);
+warp_174=`      float room = 4.55 - rr;
+warp_175=`      if (room < 0.02 || far2 > 160) break;
+warp_176=`      far2 += room * 0.62 / (0.12 + length(v.xy) + abs(g.z * v.z) * 0.009 * abs(q19));
+warp_177=`    }
+warp_178=`    ground = min(ground, 400);
+warp_179=`    end = min(ground, far2);
+warp_180=`  }
+warp_181=`  float3 c = 0;
+warp_182=`  if (got > 0.5) {
+warp_183=`    float3 q = o + v * t;
+warp_184=`    float3 n = normalize(nor + 0.000001);
+warp_185=`    float3 r = reflect(v, n);
+warp_186=`    float fr = pow(1 - saturate(dot(n, -v)), 3);
+warp_187=`    if (h.y > 1.5 && h.y < 2.5 && q.z > 0.12) n = normalize(n + float3(cos(q.x * 26) * 0.9, 0, 0));
+warp_188=`    float3 tint = h.y > 1.5 ? float3(1.0, 0.86, 0.70) : lerp(float3(0.42, 0.40, 0.62), hues(q8 + 0.55), 0.35);
+warp_189=`    c = around(r) * tint * (h.y > 1.5 ? 1.25 : 1.05) + around(r) * fr * 1.3;
+warp_190=`    c += hues(q8 + 0.3) * 0.10 * (0.5 + 0.5 * n.y);
+warp_191=`    c *= 0.35 + 0.65 * open;
+warp_192=`    c += hues(q8 - q.z * 0.02) * wave(-q.z) * (0.7 + 1.6 * fr + 0.6 * saturate(n.y));
+warp_193=`    // Fire under the cab.
+warp_194=`    float3 fd = q - float3(0, 0.9, -6.0);
+warp_195=`    c += float3(1.0, 0.36, 0.08) * (0.7 + 0.9 * q3) / (1 + dot(fd, fd) * 1.6);
+warp_196=`    if (h.y > 2.5 && h.y < 3.5) {
+warp_197=`      float w = floor(q.z / 1.05);
+warp_198=`      c = c * 0.3 + lerp(float3(1.0, 0.72, 0.30), hues(q8 + w * 0.09), 0.45) * (0.75 + 0.9 * wave(-q.z) + 0.35 * q7);
+warp_199=`    }
+warp_200=`    if (h.y > 3.5 && h.y < 4.5) c = float3(1.0, 0.95, 0.82) * (n.z > 0.6 ? 2.0 : 0.6);
+warp_201=`    if (h.y > 4.5) c = c * 0.6 + float3(0.95, 0.10, 0.12) * (0.35 + 0.4 * saturate(n.z) + 0.4 * q3);
+warp_202=`    // Brass bands round the boiler and the ring of the front door.
+warp_203=`    if (h.y < 1.5 && q.z > -5.6 && n.z < 0.5) c += float3(1.0, 0.66, 0.24) * smoothstep(0.07, 0.04, abs(abs(q.z + 3.3) - 0.75)) * (0.35 + 0.8 * fr + 0.5 * q3);
+warp_204=`    if (h.y < 1.5 && q.z > -0.4) c += float3(1.0, 0.70, 0.30) * smoothstep(0.05, 0.02, abs(length(q.xy - float2(0, 2.1)) - 0.60)) * (0.5 + 0.6 * q3);
+warp_205=`    c = lerp(c, hues(q8 + 0.12) * 0.30, 1 - exp(-t * 0.012));
+warp_206=`  } else {
+warp_207=`    float3 q = o + v * ground;
+warp_208=`    float w = 0;
+warp_209=`    float z, x = 0;
+warp_210=`    if (ground > far2) {
+warp_211=`      // Panels that light up with the music, ribs, and ribbons winding round.
+warp_212=`      q = o + v * far2;
+warp_213=`      z = q.z + q2;
+warp_214=`      float2 s2 = q.xy - float2(q19, 0) * q.z * q.z * 0.0045 - float2(0, 1.7);
+warp_215=`      float an = atan2(s2.x, s2.y) / 6.2832;
+warp_216=`      float soft = 0.004 * far2;
+warp_217=`      float2 cell = float2(an * 24, z / 1.375);
+warp_218=`      float2 id = floor(cell);
+warp_219=`      float2 in2 = abs(frac(cell) - 0.5);
+warp_220=`      float rnd = frac(sin(dot(id, float2(12.98, 78.23)) + floor(q18) * 3.17) * 437.5);
+warp_221=`      float rn2 = frac(sin(dot(id, float2(39.3, 11.1))) * 951.3);
+warp_222=`      float tile = smoothstep(0.46 + soft, 0.40, max(in2.x, in2.y));
+warp_223=`      float lit = smoothstep(0.74 - 0.26 * q3, 1.0, rnd) * (0.25 + 1.1 * q3) + smoothstep(0.90, 1.0, rn2) * (0.25 + 0.75 * q7);
+warp_224=`      c = hues(q8 + an + 0.2) * (0.05 + 0.05 * rn2) * tile;
+warp_225=`      c += hues(q8 + rn2 * 0.35 + z * 0.004) * tile * lit * 0.95;
+warp_226=`      float rib = abs(frac(z / 11.0) - 0.5) * 11.0;
+warp_227=`      c = lerp(c, hues(q8 + floor(z / 11.0 + 0.5) * 0.17) * (0.75 + 0.9 * q3), smoothstep(0.32 + soft * 4, 0.24, 5.5 - rib));
+warp_228=`      c += hues(q8 + floor(z / 11.0 + 0.5) * 0.17) * 0.32 * exp(-(5.5 - rib) * 1.3) * (0.6 + q3);
+warp_229=`      float rb = abs(frac(an * 3 + z * 0.018) - 0.5);
+warp_230=`      c += hues(q8 + 0.5 + an) * (smoothstep(0.022 + soft, 0.008, rb) * 0.9 + 0.10 * exp(-rb * 18)) * (0.6 + 0.8 * q3);
+warp_231=`      c += hues(q8 + 0.9 + z * 0.01) * wave(abs(q.z)) * (0.20 + 0.60 * tile);
+warp_232=`      z = far2;
+warp_233=`    } else {
+warp_234=`      z = q.z + q2;
+warp_235=`      x = abs(q.x - q19 * q.z * q.z * 0.0045);
+warp_236=`      float soft = 0.02 * ground;
+warp_237=`      float n = tex2D(sampler_noise_hq, float2(q.x * 0.11, z * 0.11)).x;
+warp_238=`      float3 r = normalize(float3(v.x + (n - 0.5) * 0.25, -v.y, v.z));
+warp_239=`      c = around(r) * (0.14 + 0.30 * n);
+warp_240=`      float tie = smoothstep(0.24 + soft, 0.20, abs(frac(z / 0.8) - 0.5)) * smoothstep(1.35 + soft, 1.3, x);
+warp_241=`      c = lerp(c, hues(q8 + 0.3) * 0.26, tie * 0.7);
+warp_242=`      c = lerp(c, float3(1, 1, 1) * 0.35 + around(r) * 1.4, smoothstep(0.07 + soft * 0.4, 0.045, abs(x - 0.80)));
+warp_243=`      float rib = 5.5 - abs(frac(z / 11.0) - 0.5) * 11.0;
+warp_244=`      c += hues(q8 + floor(z / 11.0 + 0.5) * 0.17) * 0.55 * exp(-rib * 0.9) * (0.5 + q3);
+warp_245=`      c += hues(q8 + 0.9 + z * 0.01) * wave(abs(q.z)) * 0.8;
+warp_246=`      c += hues(q8 + 0.4) * exp(-abs(x - 3.6) * 9) * (0.8 + 0.8 * q3);
+warp_247=`      float beam = q.z > 0 ? exp(-pow(x / (0.9 + q.z * 0.16), 2)) * exp(-q.z * 0.04) * saturate(q.z * 0.4) : 0;
+warp_248=`      c += float3(1.0, 0.90, 0.70) * beam * (0.25 + 0.35 * q3) * (0.3 + 1.0 * n);
+warp_249=`      z = ground;
+warp_250=`    }
+warp_251=`    // Light far down the line.
+warp_252=`    c = lerp(lerp(hues(q8 + 0.1), float3(1.0, 0.9, 0.8), 0.45) * (0.75 + 0.45 * q3), c, exp(-z * z * 0.00042));
+warp_253=`  }
+warp_254=`
+warp_255=`  // Steam: a plume from the chimney that chuffs with the wheels, lit by fire,
+warp_256=`  // lamp and the beat.
+warp_257=`  float dens = 0;
+warp_258=`  float3 glow = 0;
+warp_259=`  float3 cap = float3(0, 3.7, -0.95);
+warp_260=`  for (int j = 0; j < 14; j++) {
+warp_261=`    // Walk across the plume where the ray passes its axis.
+warp_262=`    float s = (j + rand_frame.z) / 14.0;
+warp_263=`    float zp = cap.z - s * s * 26;
+warp_264=`    float tt = (zp - o.z) / (abs(v.z) < 0.02 ? (v.z < 0 ? -0.02 : 0.02) : v.z);
+warp_265=`    float3 ax = float3(0, cap.y + 1.1 * (1 - exp(-s * 5.0)), zp);
+warp_266=`    if (abs(v.z) < 0.5) tt = dot(ax - o, v);
+warp_267=`    float3 q = o + v * tt;
+warp_268=`    if (tt > 0 && tt < end) {
+warp_269=`      float wide = 0.34 + 2.2 * s;
+warp_270=`      float3 k = q - ax;
+warp_271=`      float body = 1 - length(k * float3(1, 1, abs(v.z) < 0.5 ? 0.8 : 0)) / wide;
+warp_272=`      float n = tex3D(sampler_noisevol_hq, float3(q.xy * 0.13, (q.z + q2 * 0.55) * 0.13)).x;
+warp_273=`      float n2 = tex3D(sampler_noisevol_hq, float3(q.xy * 0.33, (q.z + q2 * 0.7) * 0.33)).x;
+warp_274=`      if (tt < 7) body -= (7 - tt) * 0.12;
+warp_275=`      float puff = 0.55 + 0.45 * sin(q1 * 2 + (cap.z - q.z) * 1.6);
+warp_276=`      float a = saturate((body + (n * 0.7 + n2 * 0.3 - 0.5) * 2.0) * 1.3) * puff * exp(-s * 1.0) * 0.55 * saturate(body * 4 + 1.5);
+warp_277=`      float3 l = float3(0.75, 0.72, 0.85) * (0.30 + 0.5 * n2) + hues(q8 + 0.15 + s * 0.4) * (0.45 + 1.5 * wave(cap.z - q.z + 1)) + float3(1.0, 0.45, 0.15) * exp(-s * 9) * (0.8 + q3);
+warp_278=`      glow += (1 - dens) * a * l;
+warp_279=`      dens += (1 - dens) * a;
+warp_280=`    }
+warp_281=`  }
+warp_282=`  c = c * (1 - dens) + glow;
+warp_283=`
+warp_284=`  // The head lamp: a cone of light and a flare when it looks at you.
+warp_285=`  float3 lamp = float3(0, 2.35, 0.05) - o;
+warp_286=`  float lt = dot(lamp, v);
+warp_287=`  float ld = length(lamp - v * lt);
+warp_288=`  float face = saturate(normalize(o - float3(0, 2.35, 0)).z);
+warp_289=`  if (lt > 0 && lt < end + 0.5) c += float3(1.0, 0.88, 0.66) * (0.10 + 0.5 * pow(face, 4)) * (1 + 1.6 * q3) * (0.09 / (ld * ld + 0.06) * 0.35 + 0.10 * exp(-ld * 0.9));
+warp_290=`
+warp_291=`  // Sparks off the wheels on the beat.
+warp_292=`  for (int s2 = 0; s2 < 10; s2++) {
+warp_293=`    float2 rn = frac(sin(float2(s2 * 12.9 + 1, s2 * 78.2 + 2) + floor((q1 / 6.2832 * 1.7) + s2 * 0.37) * 3.7) * 4375.5);
+warp_294=`    float age = frac((q1 / 6.2832 * 1.7) + s2 * 0.37);
+warp_295=`    float3 pos = float3((rn.x > 0.5 ? 1 : -1) * (0.95 + age * (0.5 + 2.2 * rn.y)), 0.1 + age * (1.2 + 3 * rn.x) - 2.6 * age * age, -2.2 - 3.6 * rn.y - age * 7);
+warp_296=`    float3 to = pos - o;
+warp_297=`    float st = dot(to, v);
+warp_298=`    float sd = length(to - v * st);
+warp_299=`    if (st > 0 && st < end + 0.3) c += float3(1.0, 0.62, 0.22) * (0.35 + 1.3 * q3) * (1 - age) * 0.0035 / (sd * sd + 0.0012);
+warp_300=`  }
+warp_301=`
+warp_302=`  // Trails stay in the air and on the land, and faintly on the metal.
+warp_303=`  float stay = got > 0.5 ? 0.18 : 0.45 + 0.35 * abs(f.z);
+warp_304=`  float3 light = max(old - 0.02, 0) * keep;
+warp_305=`  ret = saturate(lerp(c, max(c, light), stay));
+warp_306=`}
 comp_1=`shader_body
 comp_2=`{
 comp_3=`  float2 d = (uv - 0.5) * (0.0035 + 0.007 * q3);
