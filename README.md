@@ -233,6 +233,42 @@ usually picks 60 Hz by itself. The steps are in [docs/BATOCERA.md](docs/BATOCERA
 about 105 to 113 there until the video was switched off, which happens by itself after a few seconds.
 At 60 Hz a 720p video held 60.
 
+#### Next to OutFox, ITGmania and StepMania on the same Pi
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/pi4-compare-dark.svg">
+  <img src="docs/charts/pi4-compare-light.svg" alt="Bar chart of average frame rates on a Raspberry Pi 4 with no frame limit. The same numbers are in the table below." width="100%">
+</picture>
+
+<details>
+<summary>The numbers as a table</summary>
+
+Average fps in a song with no frame limit, still picture / visualizer or video:
+
+| | StepStream | OutFox | ITGmania | StepMania |
+|---|---|---|---|---|
+| 1280x720 | 219 / 191 | 56 / 39 | 44 / 29 | 37 / 23 |
+| 1920x1080 | 107 / 99 | 23 / 18 | 27 / 19 | 21 / 16 |
+
+</details>
+
+We measured this ourselves in December 2026 on the overclocked Pi 4 described above, so read it with these in mind:
+
+- **Worst case on purpose:** every run used the same song and a chart full of mines, which costs the most to draw. On
+  an ordinary chart at 720p, OutFox held 60 fps on a 60 Hz display.
+- **Same for all four:** the arrow speed, the still picture, autoplay and close to the same 20 seconds of the song, with
+  vertical sync off. Each game counted its own frames.
+- **The visualizer:** only StepStream has one, so the other three played a 720p background video instead. With that same
+  video, StepStream ran at 164 fps at 720p and 91 at 1080p.
+- **StepMania with the video** was measured over an earlier 10 seconds of the song. It keeps every frame of the video in
+  memory, and this 4 GB Pi ran out after about 20 seconds. That stretch compares well: with the still picture it gave
+  StepMania 38 fps instead of 37 at 720p, and 22 instead of 21 at 1080p.
+- **Different:** each game drew its own default theme with its default settings, so they don't draw the same
+  things, and some may have settings that make them faster. StepStream was tuned on this very Pi, and it keeps
+  the processor from slowing down between frames, which the others don't.
+- **Versions:** StepStream's main branch of December 26, 2026; OutFox alpha 0.5.0 pre-043, its official Pi build; ITGmania
+  1.3.0 and StepMania 5.1.0 (source of November 8, 2026), which have no Pi build, so we compiled them from their official source.
+
 **Availability:** the arm64 packages above run on a Pi 4. The steady frame rate and these settings are newer than
 version 0.3.0. If you already had StepStream on a Pi, your saved settings stay as they are: set the
 resolution to 1280x720 and Quality to High yourself. A Pi 5 and other arm64 boards should run
