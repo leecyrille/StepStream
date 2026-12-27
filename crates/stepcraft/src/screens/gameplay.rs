@@ -498,6 +498,8 @@ pub struct GameplayScreen {
     /// Bent hold bodies for `views` (modifier effects).
     paths: std::cell::RefCell<Vec<PathPoint>>,
     autoplay: bool,
+    /// Attract mode plays it: nothing is saved, and there are no results.
+    demo: bool,
     /// Pacto Game Signals events waiting to go out (end of update).
     signals: Vec<Signal>,
     /// The last chart beat (P1's timing) announced as a `beat` event.
@@ -512,6 +514,10 @@ pub struct GameplayScreen {
     /// Combo milestone burst and when it started.
     burst: (Burst, f64),
 }
+
+/// Attract mode: how far each player's steps land off the beat, seconds (one
+/// standard deviation). Mostly Marvelous, some Perfect.
+const DEMO_OFF: [f64; 4] = [0.010, 0.013, 0.015, 0.012];
 
 /// A preset the song asks for starts to blend in this long (s) before its
 /// beat, so that it is half there on it.
@@ -840,8 +846,22 @@ pub fn speed_mod(l: &Launcher) -> SpeedMod {
 
 impl GameplayScreen {
     pub fn new(ctx: &mut Ctx, renderer: &mut Renderer, request: PlayRequest) -> Result<Self> {
-        let speed = ctx.song_speed;
-        Self::build(ctx, renderer, request, speed, true)
+        let (speed, autoplay) = (ctx.song_speed, ctx.args.autoplay);
+        let slop = autoplay::slop_from_env();
+        Self::build(ctx, renderer, request, speed, true, |_| {
+            autoplay.then_some(slop)
+        })
+    }
+
+    /// Attract mode's: it plays itself, with steps a little off the beat like
+    /// a good player's, and leaves no trace.
+    pub fn demo(ctx: &mut Ctx, renderer: &mut Renderer, request: PlayRequest) -> Result<Self> {
+        let off = |p: usize| Some(Some((DEMO_OFF[p % DEMO_OFF.len()], 0.0)));
+        let mut g = Self::build(ctx, renderer, request, crate::speed::NORMAL, true, off)?;
+        g.autoplay = true;
+        g.demo = true;
+        g.can_practice = false;
+        Ok(g)
     }
 
     /// A section of the song on a loop (docs/SPEC.md "Practice a section").
@@ -852,9 +872,13 @@ impl GameplayScreen {
     ) -> Result<Self> {
         let (speed, upto) = (request.speed, request.upto);
         // No video: it would have to start over with every pass.
-        Self::build(ctx, renderer, request.play, speed, false)?
-            .into_practice(ctx, upto)
-            .context("this chart has no steps to practice")
+        let autoplay = ctx.args.autoplay;
+        let slop = autoplay::slop_from_env();
+        Self::build(ctx, renderer, request.play, speed, false, |_| {
+            autoplay.then_some(slop)
+        })?
+        .into_practice(ctx, upto)
+        .context("this chart has no steps to practice")
     }
 
     fn build(
@@ -863,6 +887,8 @@ impl GameplayScreen {
         request: PlayRequest,
         music_rate: f64,
         allow_video: bool,
+        // Per player: `Some` plays by itself, how far off the beat.
+        auto: impl Fn(usize) -> Option<Option<(f64, f64)>>,
     ) -> Result<Self> {
         let meta = ctx
             .library
@@ -947,12 +973,12 @@ impl GameplayScreen {
                 fx: std::cell::RefCell::new(ArrowEffects::new(&mods, usize::from(columns))),
                 mods,
                 session: PlayerSession::new(&chart.notes, &timing, columns, &config),
-                auto: autoplay.then(|| {
+                auto: auto(f).map(|slop| {
                     AutoPlayer::new(autoplay::script_sloppy(
                         &chart.notes,
                         &timing,
                         columns,
-                        autoplay::slop_from_env(),
+                        slop,
                     ))
                 }),
                 lanes: hud.lanes(f),
@@ -1136,6 +1162,7 @@ impl GameplayScreen {
             views: std::cell::RefCell::new(Vec::new()),
             paths: std::cell::RefCell::new(Vec::new()),
             autoplay,
+            demo: false,
             signals: Vec::new(),
             beat_index: None,
             song_started: false,
@@ -1588,7 +1615,7 @@ impl GameplayScreen {
     /// still teaches the skill rating, and goes in the play log. Nothing
     /// else is saved (Lee, Dec 25: songs that are too hard are often left).
     fn left_early(&mut self, ctx: &mut Ctx) {
-        if self.recorded || (self.autoplay && !autoplay::counts_as_player()) {
+        if self.recorded || self.demo || (self.autoplay && !autoplay::counts_as_player()) {
             return;
         }
         self.recorded = true;
@@ -2578,11 +2605,23 @@ impl GameplayScreen {
             State::Ending { at } if ctx.now >= at => {
                 ctx.audio.stop();
                 self.end_signals(true);
+                if self.demo {
+                    return Next::Wheel;
+                }
                 return self.results(ctx);
             }
             _ => {}
         }
         Next::Stay
+    }
+
+    /// Song time now, seconds.
+    pub fn song_time(&self) -> f64 {
+        self.song_time
+    }
+
+    pub fn summary(&self) -> &stepcraft_gameplay::SongSummary {
+        &self.meta.summary
     }
 
     /// The song waits for a button.
@@ -2892,7 +2931,7 @@ impl GameplayScreen {
             self.draw_versus(ctx, frame);
         }
         self.draw_progress(ctx, frame);
-        if self.autoplay && !autoplay::counts_as_player() {
+        if self.autoplay && !self.demo && !autoplay::counts_as_player() {
             // Inside the progress bar, right end.
             ui::outlined(
                 frame,

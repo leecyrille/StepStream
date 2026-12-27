@@ -552,11 +552,8 @@ at random"): each time the highlight lands on a group, a random song out of thos
 A Nonstop row plays one from the group its run would use (ALL at the top level). Coming
 back to a group picks again, never the song just heard unless it is the only one. A filter
 change keeps the song while it still fits.
-Jukebox: with no input at all (pad, keyboard, mouse, spinner) for 5 minutes the wheel
-jumps to a random song (as R3 Random does) and plays it once from the top, then the
-next random song when it ends, each capped at 5 minutes. Any input stops the jukebox.
-On the group list it stays on the highlighted group and plays random songs from it.
-Neither the jukebox nor the group list picks a song with lyrics: see "Lyrics and menu music".
+The group list never picks a song with lyrics: see "Lyrics and menu music". With nobody there the
+game plays itself: see "Attract mode".
 A "show all songs" toggle turns the range filter off and on (keyboard Tab, XInput L3,
 Left+Right together on any device). Songs outside the range are dimmed.
 
@@ -1375,9 +1372,10 @@ Lee, Dec 26: "I should never have songs with lyrics in the menus." So when the g
 itself, it goes by `#STEPSTREAMLYRICS`:
 - Player select music only plays songs marked `NO`, the last song played included. With no such song in the
   library it stays quiet.
-- Group list previews and the jukebox play songs marked `NO` when the list they pick from has any. When it has
+- Group list previews play songs marked `NO` when the list they pick from has any. When it has
   none (other packs carry no tag) they play unmarked ones, which may turn out to have words. They never play a
   song marked `YES`; with nothing else to pick they stay quiet.
+- Attract mode isn't a menu, so it plays unmarked songs beside those marked `NO`, but never one marked `YES`.
 - A song a player highlights still previews, whatever its tag says, as do the songs Up Next offers. The Random row
   and R3 still pick from every song.
 
@@ -1838,8 +1836,8 @@ into guest mode for kiosk setup cabs", then "3 executables"). Full screen unless
 - Nobody there: after `launcher.kiosk_idle_seconds` (default 60, 0 = never; Settings > Game
   menus > "Kiosk starts over after") without a press it goes back to the start. The last 10 s
   count down ("STILL THERE?"); the press that answers does nothing else. With 1 Pad the time runs only
-  once somebody has pressed something, so an unused cabinet stays on the wheel (and its
-  jukebox) without countdowns. A running song
+  once somebody has pressed something, so an unused cabinet stays on the wheel (and goes on to
+  attract mode) without countdowns. A running song
   doesn't count: it pauses by itself after 10 s of missed steps, and the time runs from
   there. Five minutes without one press ends anything.
 - The owner's things stay out of reach: no favoriting (the owner's Favorites still show) and
@@ -1849,6 +1847,36 @@ into guest mode for kiosk setup cabs", then "3 executables"). Full screen unless
   "unlocked" without "kiosk": `--unlocked`). Batocera has
   `StepStream (Kiosk 1 Pad).sh` and so on, without `.keys` files so Hotkey + Start isn't set
   up for them. `stepcraft shortcuts` adds shortcuts for every launcher.
+
+## Attract mode
+Lee, Dec 27: "we should have attract mode... after 5 minutes", "bias towards most played songs, to
+avoid weird terrible songs". With nobody there for `launcher.attract_idle_seconds` (default 300, 0 =
+never; Settings > Game menus > "Attract mode after") the game plays itself, one song after another,
+until anybody touches anything. It took the place of the wheel's jukebox. Code:
+`crates/stepcraft/src/screens/attract.rs`.
+- **From where**: the play mode and profile pickers (both menu styles), the song wheel and its group
+  list, and Results unless it is asking something. Never from a song (a paused one waits for its
+  player), training, Settings or the editors, nor while the window is out of focus or the visualizer
+  is being tuned. In a kiosk the time runs on from the last press, also when it has started over
+  meanwhile.
+- **Which songs**: a random one of the 40 most played, likelier the more it was played (by the square
+  root of its plays, by anybody; a favorite counts as 5 more). With fewer than 10 of those, the songs
+  that came with the game join in; with fewer than 3 even so, every song does. A song doesn't come
+  back until half of the others have been on. Songs marked as having lyrics are left out. Each plays
+  whole, at most five minutes.
+- **What it shows**: one player, two, one, doubles, one, four, starting anywhere in that round, out of
+  the modes the launcher offers (no four players on the Low quality tier). One player gets a level
+  from 6 to 10; players side by side get different ones, as everybody plays their own. The players are
+  Guests at a speed that suits the level. They step a little off the beat, so most steps are
+  Marvelous and some Perfect.
+- **On top**: before each song a card with the logo, PRESS START and the song's name; then a strip
+  along the bottom with the logo and PRESS START.
+- **Ending it**: any button (mapped or not), key or mouse movement, or the window losing the focus.
+  That press does nothing else. The screen it came from is back as it was, but Results gives way to
+  the wheel, and a kiosk always goes to its start.
+- Nothing is saved: no scores, play counts, skill, play log or "played today".
+- It is quieter than a game: `audio.attract_volume` (default 60 %, 0 = silent; Settings > Audio
+  "Attract mode volume"). The lights play along, and Pacto Game Signals name the screen `attract`.
 
 ## Mouse
 The whole interface works with a mouse: click tiles, mode arrows, buttons, wheel rows;

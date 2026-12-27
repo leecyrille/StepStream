@@ -144,6 +144,7 @@ enum RowId {
     MenuSounds,
     LauncherMusic,
     ResultsMusic,
+    AttractVolume,
     CoachVoice,
     AudioDevice,
     AudioBuffer,
@@ -189,6 +190,8 @@ enum RowId {
     ShowGuest,
     /// `launcher.kiosk_idle_seconds`.
     KioskIdle,
+    /// `launcher.attract_idle_seconds`.
+    AttractIdle,
     /// `update.mode`.
     UpdateMode,
     /// Check / download / restart to install.
@@ -549,6 +552,11 @@ impl SettingsScreen {
                         RowId::ResultsMusic,
                         "Results music",
                         v(pct(m.audio.results_music_volume)),
+                    ),
+                    row(
+                        RowId::AttractVolume,
+                        "Attract mode volume",
+                        v(pct(m.audio.attract_volume)),
                     ),
                     row(
                         RowId::CoachVoice,
@@ -1250,6 +1258,15 @@ impl SettingsScreen {
                 rows.insert(
                     at,
                     row(RowId::KioskIdle, "Kiosk starts over after", v(idle)),
+                );
+                let attract = match l.attract_idle_seconds {
+                    0 => "Never".to_string(),
+                    n if n % 60 == 0 => format!("{} min without a press", n / 60),
+                    n => format!("{n} s without a press"),
+                };
+                rows.insert(
+                    at,
+                    row(RowId::AttractIdle, "Attract mode after", v(attract)),
                 );
                 for p in 0..ctx.args.pads.players() {
                     rows.push(row(
@@ -2093,7 +2110,10 @@ impl SettingsScreen {
                     ctx.requests.push(Request::ApplyAudio);
                 }
             }
-            RowId::MenuSounds | RowId::LauncherMusic | RowId::ResultsMusic => {
+            RowId::MenuSounds
+            | RowId::LauncherMusic
+            | RowId::ResultsMusic
+            | RowId::AttractVolume => {
                 let (path, cur) = match id {
                     RowId::MenuSounds => (
                         "settings.audio.menu_sound_volume",
@@ -2103,6 +2123,9 @@ impl SettingsScreen {
                         "settings.audio.launcher_music_volume",
                         m.audio.launcher_music_volume,
                     ),
+                    RowId::AttractVolume => {
+                        ("settings.audio.attract_volume", m.audio.attract_volume)
+                    }
                     _ => (
                         "settings.audio.results_music_volume",
                         m.audio.results_music_volume,
@@ -2278,6 +2301,18 @@ impl SettingsScreen {
             RowId::ShowGuest => {
                 let on = !s.launcher.show_guest;
                 self.set(ctx, "settings.launcher.show_guest", json!(on));
+            }
+            RowId::AttractIdle => {
+                const ALL: [u32; 9] = [0, 60, 120, 180, 300, 600, 900, 1800, 3600];
+                let cur = s.launcher.attract_idle_seconds;
+                let next = if dir < 0 {
+                    ALL.iter().rev().find(|n| **n < cur)
+                } else {
+                    ALL.iter().find(|n| **n > cur)
+                };
+                if let Some(n) = next {
+                    self.set(ctx, "settings.launcher.attract_idle_seconds", json!(n));
+                }
             }
             RowId::KioskIdle => {
                 const ALL: [u32; 7] = [0, 30, 60, 90, 120, 180, 300];

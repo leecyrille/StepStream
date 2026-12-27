@@ -10,6 +10,9 @@
 //! Unlocked: Menu -> Preset (new / edit) -> Menu; Menu -> Settings <-> Offset tester.
 //! Back on the menu (or on the wheel without a menu), or Back + Start anywhere: quit.
 //!
+//! Nobody there for a while on Menu, Style, Wheel or Results -> Attract -> back
+//! there (Results: the Wheel) on any press.
+//!
 //! Kiosk (`--kiosk`): the menu is only the play mode, everyone is a Guest, and
 //! whatever would quit goes back to the menu ([`crate::kiosk`]).
 //!
@@ -23,6 +26,7 @@
 //! Unlocked: Style -> Settings.
 //! ```
 
+pub mod attract;
 pub mod gameplay;
 pub mod menu;
 pub mod modifiers;
@@ -44,6 +48,7 @@ use stepcraft_render::{Frame, Renderer};
 
 use crate::app::{Ctx, Input};
 
+pub use attract::AttractScreen;
 pub use gameplay::{GameplayScreen, PlayRequest, PracticeRequest};
 pub use menu::MenuScreen;
 pub use modifiers::ModifiersScreen;
@@ -80,6 +85,8 @@ pub enum Next {
     Training,
     /// Online rankings of a song, or the account without one.
     Online(Option<Box<online::Target>>),
+    /// Somebody woke attract mode.
+    Wake,
     Quit,
 }
 
@@ -99,6 +106,8 @@ pub enum Screen {
     Style(Box<StyleScreen>),
     /// Modifiers, opened from the wheel or results.
     Options(Box<ModifiersScreen>),
+    /// Nobody there: the game plays itself.
+    Attract(Box<AttractScreen>),
 }
 
 impl Screen {
@@ -153,7 +162,7 @@ impl Screen {
             Next::Training => Screen::Training(Box::new(TrainingScreen::new(ctx))),
             Next::Online(t) => Screen::Online(Box::new(OnlineScreen::new(ctx, t.map(|t| *t)))),
             Next::Offset => Screen::Offset(Box::new(OffsetScreen::new(ctx))),
-            Next::Wheel | Next::Stay | Next::Quit => Self::wheel(ctx),
+            Next::Wheel | Next::Stay | Next::Wake | Next::Quit => Self::wheel(ctx),
             Next::Play(req) => {
                 let g = GameplayScreen::new(ctx, renderer, req);
                 Self::song(ctx, g)
@@ -186,7 +195,7 @@ impl Screen {
     /// pause screen) or the offset tester (its metronome must stay clean).
     pub fn menu_sounds(&self) -> bool {
         match self {
-            Screen::Gameplay(_) | Screen::Offset(_) => false,
+            Screen::Gameplay(_) | Screen::Offset(_) | Screen::Attract(_) => false,
             Screen::Training(t) => !t.playing(),
             _ => true,
         }
@@ -208,8 +217,35 @@ impl Screen {
     pub fn takes_library(&self) -> bool {
         !matches!(
             self,
-            Screen::Gameplay(_) | Screen::Results(_) | Screen::Options(_)
+            Screen::Gameplay(_) | Screen::Results(_) | Screen::Options(_) | Screen::Attract(_)
         )
+    }
+
+    /// Attract mode may start from here: nothing is lost by it.
+    pub fn may_attract(&self) -> bool {
+        match self {
+            Screen::Menu(_) | Screen::Style(_) | Screen::Wheel(_) => true,
+            // Not over a question that is still open.
+            Screen::Results(r) => r.asking().is_none(),
+            _ => false,
+        }
+    }
+
+    /// Attract mode is over; any other screen stays.
+    pub fn wake(self, ctx: &mut Ctx, renderer: &mut Renderer) -> Self {
+        match self {
+            Screen::Attract(s) => s.wake(ctx, renderer),
+            s => s,
+        }
+    }
+
+    /// The song on screen, whoever plays it.
+    pub fn song_shown(&self) -> Option<&GameplayScreen> {
+        match self {
+            Screen::Gameplay(g) => Some(g),
+            Screen::Attract(s) => s.game(),
+            _ => None,
+        }
     }
 
     /// Menu bindings on menus, game bindings while playing.
@@ -239,6 +275,7 @@ impl Screen {
             Screen::Online(s) => s.update(ctx, inputs, renderer),
             Screen::Style(s) => s.update(ctx, inputs),
             Screen::Options(s) => s.update(ctx, inputs),
+            Screen::Attract(s) => s.update(ctx, inputs, renderer),
         }
     }
 
@@ -256,6 +293,7 @@ impl Screen {
             Screen::Online(s) => s.draw(ctx, frame),
             Screen::Style(s) => s.draw(ctx, frame),
             Screen::Options(s) => s.draw(ctx, frame),
+            Screen::Attract(s) => s.draw(ctx, frame),
         }
     }
 
@@ -264,6 +302,7 @@ impl Screen {
     pub fn lights(&self, ctx: &Ctx) -> Option<stepcraft_lights::LightState> {
         match self {
             Screen::Gameplay(s) => Some(s.lights(ctx)),
+            Screen::Attract(s) => s.game().map(|g| g.lights(ctx)),
             Screen::Training(s) => s.lights(ctx),
             _ => None,
         }
@@ -281,6 +320,7 @@ impl Screen {
             Screen::Training(t) if t.playing() => GameScreen::Gameplay,
             Screen::Training(_) => GameScreen::Select,
             Screen::Results(_) => GameScreen::Results,
+            Screen::Attract(_) => GameScreen::Attract,
             Screen::Settings(_) | Screen::Offset(_) => GameScreen::Settings,
         }
     }
@@ -288,7 +328,7 @@ impl Screen {
     /// Add this screen's own Pacto Game Signals (gameplay: beat, song and
     /// players).
     pub fn signals(&self, s: &mut stepcraft_lights::GameSignals) {
-        if let Screen::Gameplay(g) = self {
+        if let Some(g) = self.song_shown() {
             g.signals(s);
         }
     }
@@ -302,6 +342,7 @@ impl Screen {
             Screen::Training(s) => s.leave(ctx),
             Screen::Results(s) => s.leave(ctx, renderer),
             Screen::Options(s) => s.leave(renderer),
+            Screen::Attract(s) => s.leave(ctx, renderer),
             Screen::Menu(s) => s.leave(ctx),
             Screen::Preset(_)
             | Screen::Profile(_)

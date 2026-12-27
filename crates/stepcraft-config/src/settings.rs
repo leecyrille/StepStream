@@ -424,6 +424,9 @@ pub struct LauncherSettings {
     /// Kiosk (`--kiosk`): back to the start after this many seconds without
     /// a press (0 = never). A song that is being played doesn't count.
     pub kiosk_idle_seconds: u32,
+    /// Attract mode: the game plays itself after this many seconds without a
+    /// press on a menu (0 = never).
+    pub attract_idle_seconds: u32,
     /// Modern (preset launcher) or traditional (play style, then the wheel,
     /// with per-player options behind a double-tap of Start).
     pub menu_style: MenuStyle,
@@ -443,6 +446,7 @@ impl Default for LauncherSettings {
             default_preset: None,
             show_guest: true,
             kiosk_idle_seconds: 60,
+            attract_idle_seconds: 300,
             menu_style: MenuStyle::Modern,
             default_speed_p1: SpeedMod::X(1.0),
             default_speed_p2: SpeedMod::X(1.0),
@@ -949,6 +953,8 @@ pub struct MachineAudio {
     pub launcher_music_volume: u8,
     /// The song just played, replayed on the results screen, percent (0 = off).
     pub results_music_volume: u8,
+    /// Everything in attract mode, percent (0 = silent).
+    pub attract_volume: u8,
     /// Where that replay starts in the song, seconds.
     pub results_music_start_s: f64,
     /// How much the training coach says aloud.
@@ -965,6 +971,7 @@ impl Default for MachineAudio {
             menu_sound_volume: 80,
             launcher_music_volume: 40,
             results_music_volume: 50,
+            attract_volume: 60,
             results_music_start_s: 15.0,
             coach_voice: CoachVoice::Full,
         }
