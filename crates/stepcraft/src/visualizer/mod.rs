@@ -19,6 +19,7 @@ pub mod presets;
 mod projectm;
 pub mod quality;
 pub mod tint;
+mod warm;
 mod worker;
 
 use std::path::{Path, PathBuf};
@@ -69,6 +70,8 @@ pub struct Want {
     /// Start even without presets of the player's own: the song asks for some,
     /// and a few come with the game.
     cued: bool,
+    /// All the presets that song asks for, to get ready before their beat.
+    song_presets: Arc<[String]>,
 }
 
 impl Want {
@@ -106,6 +109,7 @@ impl Want {
                 budget_share: quality::BUDGET_SHARE,
             },
             cued: false,
+            song_presets: Arc::default(),
         }
     }
 
@@ -126,9 +130,11 @@ impl Want {
         self
     }
 
-    /// For a song that asks for presets: the one it wants now, if any.
-    pub fn cue(mut self, preset: Option<&str>) -> Self {
+    /// For a song that asks for presets: the one it wants now, if any, and
+    /// all of them.
+    pub fn cue(mut self, preset: Option<&str>, all: Arc<[String]>) -> Self {
         self.cued = true;
+        self.song_presets = all;
         self.config.cue = preset.map(str::to_string);
         self
     }
@@ -197,6 +203,8 @@ pub struct Visualizer {
     wanted: bool,
     /// The last [`Want`] was for a song that asks for presets.
     cued: bool,
+    /// Gets songs' presets ready.
+    warm: warm::Warm,
     logged: Vec<&'static str>,
 }
 
@@ -215,6 +223,7 @@ impl Visualizer {
             tint_at: 0.0,
             wanted: false,
             cued: false,
+            warm: warm::Warm::default(),
             logged: Vec::new(),
         }
     }
@@ -396,6 +405,10 @@ impl Visualizer {
             let tap = audio.clone();
             live.tap = tap.clone();
             let _ = live.tx.send(Msg::Audio(tap));
+        }
+        // Once projectM is up, so the two don't start at the same moment.
+        if live.shared.status() != Status::Starting {
+            self.warm.prepare(&want.song_presets, &want.config.data_dir);
         }
         if live.shared.status() != Status::Running {
             return;

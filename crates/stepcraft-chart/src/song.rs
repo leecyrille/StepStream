@@ -281,6 +281,17 @@ impl Song {
         self.preset_cues[..after].last()?.preset.as_deref()
     }
 
+    /// Every visualizer preset the song asks for, once each.
+    pub fn presets(&self) -> Vec<String> {
+        let mut names: Vec<String> = Vec::new();
+        for n in self.preset_cues.iter().filter_map(|c| c.preset.as_ref()) {
+            if !names.contains(n) {
+                names.push(n.clone());
+            }
+        }
+        names
+    }
+
     /// Charts of one style.
     pub fn charts_of<'a>(&'a self, steps_type: &'a StepsType) -> impl Iterator<Item = &'a Chart> {
         self.charts
@@ -807,6 +818,7 @@ mod tests {
         ] {
             assert_eq!(s.preset_at(beat), preset, "{beat}");
         }
+        assert_eq!(s.presets(), ["Train tunnel", "A = B"]);
         // Scores go by the steps, so the tag may come and go.
         let hashes = |t: &str| chart_hashes(t, SimfileFormat::Ssc).unwrap();
         assert_eq!(

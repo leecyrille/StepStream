@@ -352,6 +352,10 @@ pub enum Command {
         /// size worth measuring.
         #[arg(long, default_value_t = 1080)]
         max_height: u32,
+        /// Only prepare this preset for the graphics driver, as a song that
+        /// asks for it does when it starts (again for more).
+        #[arg(long)]
+        warm: Vec<String>,
     },
 }
 
@@ -632,11 +636,18 @@ pub fn run() -> Result<()> {
             out,
             calibrate,
             max_height,
+            warm,
         }) => {
             let store = open_store(cli.play.config_dir.as_ref())?;
             let mode: stepcraft_config::VisualizerPresets =
                 serde_json::from_value(serde_json::json!(presets))
                     .context("--presets: all or curated")?;
+            if !warm.is_empty() {
+                let sdl = sdl3::init().map_err(|e| anyhow::anyhow!("SDL init: {e}"))?;
+                let video = sdl.video().map_err(|e| anyhow::anyhow!("SDL video: {e}"))?;
+                let dirs = crate::visualizer::presets::preset_dirs(store.dir());
+                return crate::visualizer::bench::warm(&video, &dirs, &warm);
+            }
             if calibrate {
                 let sdl = sdl3::init().map_err(|e| anyhow::anyhow!("SDL init: {e}"))?;
                 let video = sdl.video().map_err(|e| anyhow::anyhow!("SDL video: {e}"))?;
