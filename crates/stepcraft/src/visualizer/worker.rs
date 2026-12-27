@@ -81,6 +81,9 @@ pub struct Config {
     pub lock: Option<String>,
     /// Show these instead, changing only when told to ([`Msg::NextOf`]).
     pub picks: Option<Arc<Picks>>,
+    /// Show this one while it is set (a song's `#STEPSTREAMPRESETS`, see
+    /// [`presets::named`]), then rotate on. Unknown names change nothing.
+    pub cue: Option<String>,
     /// Share of the frame period projectM may use (see `quality`).
     pub budget_share: f32,
 }
@@ -202,6 +205,10 @@ struct Sampling {
 const MIN_SAMPLES: u32 = 30;
 /// A preset this far over budget while showing is replanned at once.
 const OVERRUN: f32 = 1.5;
+/// Seconds one preset takes to blend into the next, and into or out of the
+/// one a song asks for on a beat.
+const BLEND_S: f64 = 2.5;
+const CUE_BLEND_S: f64 = 1.0;
 /// How often live costs are saved.
 const SAVE_EVERY: Duration = Duration::from_secs(30);
 
@@ -329,6 +336,20 @@ fn sdl_error() -> String {
     sdl3::get_error().to_string()
 }
 
+/// The OpenGL functions of the context current on this thread.
+///
+/// # Safety
+/// An OpenGL context is current on this thread, and stays so while they are
+/// used.
+pub(super) unsafe fn gl_functions() -> glow::Context {
+    glow::Context::from_loader_function(|name| {
+        let Ok(c) = CString::new(name) else {
+            return std::ptr::null();
+        };
+        sv::SDL_GL_GetProcAddress(c.as_ptr()).map_or(std::ptr::null(), |f| f as *const c_void)
+    })
+}
+
 fn run_inner(
     lib: &std::path::Path,
     target: &GlTarget,
@@ -353,14 +374,7 @@ fn run_inner(
         ));
     }
     // SAFETY: the context is current on this thread.
-    let gl = unsafe {
-        glow::Context::from_loader_function(|name| {
-            let Ok(c) = CString::new(name) else {
-                return std::ptr::null();
-            };
-            sv::SDL_GL_GetProcAddress(c.as_ptr()).map_or(std::ptr::null(), |f| f as *const c_void)
-        })
-    };
+    let gl = unsafe { gl_functions() };
     // SAFETY: plain GL queries on the current context.
     let (gl_version, renderer) = unsafe {
         (
@@ -418,6 +432,11 @@ fn run_inner(
     let mut readback = Readback::new(&gl, size)?;
     let mut installed: Vec<presets::Preset> = Vec::new();
     let mut list: Vec<presets::Preset> = Vec::new();
+    let shipped = presets::shipped();
+    // The song's preset looked up last, and where it is in `list` (behind
+    // the ones that rotate, if it isn't one of them).
+    let mut cue: Option<(String, Option<usize>)> = None;
+    let mut cue_showing = false;
     // Each preset's energy, when `list` is a screen's picks.
     let mut energies: Vec<Energy> = Vec::new();
     let mut energy = Energy::Calm;
@@ -481,7 +500,7 @@ fn run_inner(
             continue;
         }
         let started = Instant::now();
-        if empty_since.is_some_and(|t| started.duration_since(t) >= RESCAN_EMPTY) {
+        if !cue_showing && empty_since.is_some_and(|t| started.duration_since(t) >= RESCAN_EMPTY) {
             rescan = true;
         }
         if rescan {
@@ -508,6 +527,7 @@ fn run_inner(
             };
             rotation = Rotation::new(list.len(), shuffle, seed);
             current = None;
+            cue = None;
             plan_inputs = None; // plan again for the new list
             log::info!(
                 "visualizer: {} presets ({}) in {}",
@@ -530,6 +550,25 @@ fn run_inner(
             } else {
                 empty_since = None;
             }
+        }
+        // The preset the song asks for now.
+        let asked = config.cue.as_ref().filter(|_| config.lock.is_none());
+        if cue.as_ref().map(|(name, _)| name) != asked {
+            cue = asked.map(|name| {
+                let at = presets::named(name, &installed, &shipped).map(|p| {
+                    list.iter()
+                        .position(|q| q.path == p.path)
+                        .unwrap_or_else(|| {
+                            list.push(p.clone());
+                            plan_inputs = None; // it needs a place in the plan
+                            list.len() - 1
+                        })
+                });
+                if at.is_none() {
+                    log::info!("visualizer: the song's preset {name:?} isn't installed");
+                }
+                (name.clone(), at)
+            });
         }
         if list.is_empty() {
             // Nothing to show: don't render projectM's idle screen.
@@ -600,27 +639,48 @@ fn run_inner(
             }
             if let Some(i) = current.take() {
                 rotation.mark_bad(i);
+                if let Some((_, at)) = cue.as_mut().filter(|(_, at)| *at == Some(i)) {
+                    *at = None;
+                }
             }
             next_switch = started;
         }
-        // A locked preset (the standalone visualizer's menu) stays up.
-        if let Some(want) = config.lock.as_deref() {
-            if current.map(|i| list[i].rel.as_str()) != Some(want) {
-                if let Some(i) = list.iter().position(|p| p.rel == want) {
-                    sampling = Sampling::default();
-                    pm.load_preset(&list[i].path, showing && was_active);
-                    current = Some(i);
-                    showing = true;
-                    if let Ok(mut c) = shared.current.lock() {
-                        c.clone_from(&list[i].rel);
-                    }
-                    shared.set_status(Status::Running);
-                }
-            }
-            next_switch = started + Duration::from_secs(3600);
+        // A locked preset (the standalone visualizer's menu) stays up, and so
+        // does the song's.
+        let cued = cue.as_ref().and_then(|(_, at)| *at);
+        let held = match config.lock.as_deref() {
+            Some(want) => list.iter().position(|p| p.rel == want),
+            None => cued,
+        };
+        if cued.is_some() != cue_showing {
+            pm.set_blend(CUE_BLEND_S);
         }
-        // A locked preset never skips.
-        let skip = std::mem::take(&mut skip_now) && config.lock.is_none();
+        if let Some(i) = held.filter(|_| held != current) {
+            sampling = Sampling::default();
+            let t = Instant::now();
+            pm.load_preset(&list[i].path, showing && was_active);
+            log::debug!(
+                "visualizer: the song's preset {} (loaded in {} ms)",
+                list[i].rel,
+                t.elapsed().as_millis()
+            );
+            current = Some(i);
+            showing = true;
+            if let Ok(mut c) = shared.current.lock() {
+                c.clone_from(&list[i].rel);
+            }
+            shared.set_status(Status::Running);
+        }
+        let holds = config.lock.is_some() || cued.is_some();
+        if holds {
+            next_switch = started + Duration::from_secs(3600);
+        } else if cue_showing {
+            next_switch = started;
+        }
+        let cue_over = cue_showing && cued.is_none();
+        cue_showing = cued.is_some();
+        // Neither ever skips.
+        let skip = std::mem::take(&mut skip_now) && !holds;
         if !list.is_empty() && (current.is_none() || started >= next_switch || skip) {
             let next = if energies.is_empty() {
                 rotation.next_preset()
@@ -654,12 +714,21 @@ fn run_inner(
                     shared.set_status(Status::Running);
                 }
                 None => {
-                    log::warn!("visualizer: none of the presets could be loaded");
+                    // Without presets of the player's own there may only
+                    // have been the song's.
+                    if !cue_over {
+                        log::warn!("visualizer: none of the presets could be loaded");
+                    }
                     shared.set_status(Status::NoPresets);
                     list.clear();
+                    current = None;
+                    cue = None;
                     continue;
                 }
             }
+        }
+        if cue_over {
+            pm.set_blend(BLEND_S);
         }
         was_active = true;
 
@@ -668,10 +737,13 @@ fn run_inner(
         pm.add_pcm(&pcm);
         frame_no += 1;
         let treatment = current.map_or(Treatment::Full, |i| treatment_of(&plan, i));
-        let res = if treatment == Treatment::Lite {
-            plan_res.smaller()
-        } else {
-            plan_res
+        // Smaller, and every other frame (30 fps). The song's preset gives up
+        // size before it gives up smooth motion, and is never skipped.
+        let (res, half_rate) = match (treatment, cue_showing) {
+            (Treatment::Full, _) => (plan_res, false),
+            (Treatment::Lite, true) => (plan_res.smaller(), false),
+            (Treatment::Skip, true) => (plan_res.smaller().smaller(), true),
+            (Treatment::Lite | Treatment::Skip, false) => (plan_res.smaller(), true),
         };
         let want_size = fit(res);
         if want_size != size {
@@ -680,8 +752,7 @@ fn run_inner(
             readback.free(&gl);
             readback = Readback::new(&gl, size)?;
         }
-        // Lite presets draw every other frame (30 fps).
-        if treatment == Treatment::Lite && frame_no % 2 == 1 {
+        if half_rate && frame_no % 2 == 1 {
             let spent = started.elapsed();
             if spent < frame_time {
                 std::thread::sleep(frame_time - spent);
@@ -781,10 +852,16 @@ fn run_inner(
             lit = shown;
             black_frames += 1;
             if !lit && black_frames > BLACK_LIMIT * FPS {
-                return Err(format!(
-                    "projectM drew only black for {BLACK_LIMIT} s (the OpenGL driver may not \
-                     render into hidden windows)"
-                ));
+                if !draws_hidden(&gl) {
+                    return Err(format!(
+                        "projectM drew only black for {BLACK_LIMIT} s (the OpenGL driver doesn't \
+                         render into hidden windows)"
+                    ));
+                }
+                // Only a dark preset, or a quiet stretch: on to the next.
+                log::debug!("visualizer: {BLACK_LIMIT} s of black; the driver is fine");
+                black_frames = 0;
+                skip_now = true;
             }
         }
 
@@ -803,6 +880,34 @@ fn run_inner(
     drop(pm);
     drop(failures);
     Ok(())
+}
+
+/// Whether the driver really draws into the hidden window: a colour cleared
+/// into its back buffer reads back. (Some drivers drop everything drawn to a
+/// window nobody sees.)
+fn draws_hidden(gl: &glow::Context) -> bool {
+    let mut px = [0u8; 4];
+    // SAFETY: plain GL calls on the current context; `px` holds the one pixel
+    // read. The next frame draws over the colour.
+    unsafe {
+        gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+        gl.bind_buffer(glow::PIXEL_PACK_BUFFER, None);
+        gl.disable(glow::SCISSOR_TEST);
+        gl.clear_color(1.0, 0.0, 1.0, 1.0);
+        gl.clear(glow::COLOR_BUFFER_BIT);
+        gl.clear_color(0.0, 0.0, 0.0, 1.0);
+        gl.read_buffer(glow::BACK);
+        gl.read_pixels(
+            0,
+            0,
+            1,
+            1,
+            glow::RGBA,
+            glow::UNSIGNED_BYTE,
+            glow::PixelPackData::Slice(Some(&mut px)),
+        );
+    }
+    px[0] > 128 && px[1] < 128 && px[2] > 128
 }
 
 /// Asynchronous glReadPixels through a ring of pixel buffer objects.

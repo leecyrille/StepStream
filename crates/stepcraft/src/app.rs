@@ -428,8 +428,9 @@ pub struct Ctx {
     pub raw: Vec<RawPress>,
     /// The side each player's last press spoke for ([`crate::sides`]).
     pub hands: [Option<stepcraft_config::PlayStyle>; 4],
-    /// Profiles whose side was chosen by hand: it stays until their next song.
-    pub chosen_sides: std::collections::HashSet<String>,
+    /// Players who chose to stay on their side though they play on the other
+    /// one: not asked again until the next players are picked.
+    pub stays: [bool; 4],
     /// Connected button devices (keyboard, pads, gamepads).
     pub devices: Vec<DeviceInfo>,
     /// Connected mice with VID/PID.
@@ -478,6 +479,8 @@ pub struct Ctx {
     pub visualizer: crate::visualizer::Visualizer,
     /// Automatic updates (checks and downloads in the background).
     pub updater: crate::update::Updater,
+    /// Online rankings, and results and settings on the player's other PCs.
+    pub online: crate::online::Online,
     /// The last update status seen, to say once when a download is ready.
     update_seen: crate::update::Status,
     seed: u64,
@@ -547,7 +550,7 @@ impl Ctx {
             text_active: false,
             raw: Vec::new(),
             hands: [None; 4],
-            chosen_sides: Default::default(),
+            stays: [false; 4],
             devices: Vec::new(),
             mice: Vec::new(),
             mouse_activity: Vec::new(),
@@ -567,6 +570,7 @@ impl Ctx {
             timing,
             visualizer: crate::visualizer::Visualizer::new(None),
             updater: crate::update::Updater::disabled(),
+            online: crate::online::Online::disabled(),
             update_seen: crate::update::Status::Idle,
             skins: crate::skins::Skins::default(),
             lights: stepcraft_lights::Lights::new(),
@@ -588,6 +592,21 @@ impl Ctx {
     /// frame (screens that show it call this from their update).
     pub fn update_visualizer(&mut self, renderer: &mut Renderer) {
         let want = crate::visualizer::Want::from_store(&self.store).at(self.pace.detail());
+        self.visualizer
+            .update(&want, renderer, &self.audio.pcm_tap(), self.now);
+    }
+
+    /// The same in a song that asks for presets, with the one it wants now
+    /// and all of them.
+    pub fn update_visualizer_cued(
+        &mut self,
+        renderer: &mut Renderer,
+        cue: Option<&str>,
+        all: std::sync::Arc<[String]>,
+    ) {
+        let want = crate::visualizer::Want::from_store(&self.store)
+            .at(self.pace.detail())
+            .cue(cue, all);
         self.visualizer
             .update(&want, renderer, &self.audio.pcm_tap(), self.now);
     }
@@ -768,6 +787,7 @@ impl Ctx {
         }
         if done {
             self.scan = None;
+            crate::rescore::stamp_steps(&mut self.store, &self.library);
         }
     }
 
@@ -911,9 +931,9 @@ impl Ctx {
         let Some(s) = &mut self.session else { return };
         let mut changed = false;
         for p in s.presets.iter_mut().filter(|p| !p.guest()) {
-            if let Some(newer) = self.store.launchers().get(&p.name) {
-                if newer != p {
-                    *p = newer.clone();
+            if let Some(newer) = self.store.saved(p) {
+                if newer != *p {
+                    *p = newer;
                     changed = true;
                 }
             }
@@ -1505,6 +1525,9 @@ pub fn run(args: PlayArgs) -> Result<()> {
         let scan = crate::scan::BackgroundScan::start(roots.clone(), cache, scanned_options);
         (library, Some(scan))
     };
+    if scan.is_none() {
+        crate::rescore::stamp_steps(&mut store, &library);
+    }
 
     let sdl = sdl3::init().map_err(|e| anyhow!("SDL init: {e}"))?;
     let video = sdl.video().map_err(|e| anyhow!("SDL video: {e}"))?;
@@ -1576,6 +1599,10 @@ pub fn run(args: PlayArgs) -> Result<()> {
         }
         ctx.updater = crate::update::Updater::start(config, ctx.store.settings().update.mode);
     }
+    // Scripted runs stay offline, but for tests that name their own server.
+    if !no_offer || std::env::var_os(crate::online::SERVER_ENV).is_some() {
+        ctx.online = crate::online::Online::start(ctx.store.dir());
+    }
     update_display(&window, &mut ctx);
     startup_mark("menu sounds and visualizer");
 
@@ -1640,7 +1667,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
             tap: ctx.audio.pcm_tap(),
             sample_rate: ctx.audio.sample_rate(),
         };
-        crate::record::Recorder::new(path, Some(audio))
+        crate::record::Recorder::new(path, ctx.args.record_fps, Some(audio))
     });
     let mut first_frame_logged = false;
     // Synthetic presses and releases: (time after start, player, action, pressed).
@@ -2043,6 +2070,17 @@ pub fn run(args: PlayArgs) -> Result<()> {
             }
         }
 
+        // ---- online --------------------------------------------------------------
+        // Not while a result may still move to the profile's other side.
+        let wait = playing || matches!(&screen, Screen::Results(r) if r.asking().is_some());
+        ctx.online.update(&mut ctx.store, ctx.now, wait);
+        if ctx.online.changed {
+            // Settings or results from the player's other PC.
+            ctx.refresh_preset();
+            ctx.launchers_changed = true;
+            crate::theme::apply(&ctx.store.settings().theme);
+        }
+
         // ---- kiosk: is anybody there? -------------------------------------------
         if ctx.kiosk {
             let p = &ctx.pointer;
@@ -2102,13 +2140,6 @@ pub fn run(args: PlayArgs) -> Result<()> {
         } else {
             &inputs
         };
-        // The wheel opens again on the side a player steps on.
-        if matches!(screen, Screen::Wheel(_)) && !ctx.text_active && ctx.follow_presses() {
-            screen.leave(&mut ctx, &mut renderer);
-            // On that side's levels.
-            ctx.wheel_memory.range = None;
-            screen = Screen::enter(Next::Wheel, &mut ctx, &mut renderer);
-        }
         let next = screen.update(&mut ctx, shown, &mut renderer);
         ctx.visualizer.after_frame();
         // In a kiosk nothing the players press closes the game: it starts
@@ -2354,6 +2385,8 @@ pub fn run(args: PlayArgs) -> Result<()> {
     ctx.timing.cancel();
     drop(renderer);
     drop(window);
+    // The window is gone: nobody waits for this.
+    ctx.online.finish(&ctx.store);
     Ok(())
 }
 

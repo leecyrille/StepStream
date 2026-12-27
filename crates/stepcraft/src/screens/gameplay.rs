@@ -26,6 +26,7 @@ use stepcraft_render::{
 
 mod fastslow;
 mod full_combo;
+mod online;
 mod panel;
 pub(super) use panel::{ComboRun, Graphs, Plot};
 mod pause;
@@ -438,6 +439,8 @@ pub struct GameplayScreen {
     meta: SongMeta,
     /// The simfile, for changing level mid-song.
     simfile: Song,
+    /// The visualizer presets it asks for.
+    presets: std::sync::Arc<[String]>,
     /// `--from-sample`: where to jump once the song has started.
     pending_seek: Option<f64>,
     request: PlayRequest,
@@ -509,6 +512,10 @@ pub struct GameplayScreen {
     /// Combo milestone burst and when it started.
     burst: (Burst, f64),
 }
+
+/// A preset the song asks for starts to blend in this long (s) before its
+/// beat, so that it is half there on it.
+const CUE_LEAD: f64 = 0.5;
 
 /// Life below which the visualizer starts turning red and brighter (Lee,
 /// Dec 20: "if you are getting near fail").
@@ -773,11 +780,7 @@ pub(crate) fn windows_from(g: &GameplaySettings) -> TimingWindows {
 /// A preset as saved (the one in play may be an adaptive one with its range
 /// set from the skill).
 fn saved_preset(ctx: &Ctx, played: &Launcher) -> Launcher {
-    ctx.store
-        .launchers()
-        .get(&played.name)
-        .cloned()
-        .unwrap_or_else(|| played.clone())
+    ctx.store.saved(played).unwrap_or_else(|| played.clone())
 }
 
 /// How the life bar treats a fail setting ("Drop level" and "Slow down" act
@@ -798,7 +801,7 @@ fn saved_best(
     preset: &Launcher,
     meta: &SongMeta,
     style: ChartStyle,
-    difficulty: stepcraft_chart::Difficulty,
+    (difficulty, steps): (stepcraft_chart::Difficulty, String),
     other_speed: bool,
 ) -> Option<f64> {
     let key = ScoreKey {
@@ -809,6 +812,7 @@ fn saved_best(
         // Pace against the best in this speed's narrowest tier.
         speed: stepcraft_config::SpeedTier::for_speed_mod(&preset.speed_mod.to_string())[0],
         side: Some(preset.play_style),
+        steps,
     };
     ctx.store
         .profile()
@@ -934,7 +938,7 @@ impl GameplayScreen {
                 &preset,
                 &meta,
                 style,
-                chart.difficulty,
+                (chart.difficulty, originals.hashes(index).steps),
                 !crate::speed::is_normal(music_rate),
             );
             let pace_target =
@@ -1098,6 +1102,7 @@ impl GameplayScreen {
             // Wall-clock seconds, so song seconds at a music rate.
             visual_offset: ctx.store.machine().audio.visual_offset_ms / 1000.0 * music_rate,
             meta,
+            presets: song.presets().into(),
             simfile: song,
             pending_seek: None,
             idle: IdleWatch::default(),
@@ -1399,7 +1404,7 @@ impl GameplayScreen {
                     &pl.preset,
                     &self.meta,
                     ChartStyle::for_mode(self.mode),
-                    c.chart.difficulty,
+                    (c.chart.difficulty, self.originals.hashes(c.index).steps),
                     self.tempo.changed() || !crate::speed::is_normal(rate),
                 );
                 pl.pace_target = pace_target(
@@ -1512,6 +1517,7 @@ impl GameplayScreen {
                     skill: None,
                     skill_note: None,
                     taught: false,
+                    online: None,
                     filed: stepcraft_config::Filed {
                         player: p.preset.name.clone(),
                         ..Default::default()
@@ -1534,7 +1540,7 @@ impl GameplayScreen {
     fn sides(&self, ctx: &Ctx, rates: &[(f64, f64)]) -> Vec<(PlayStyle, Option<Ask>)> {
         use stepcraft_chart::NoteKind;
         let answers = &ctx.store.profile().sides;
-        let of = |p: &Player| {
+        let of = |(k, p): (usize, &Player)| {
             let now = p.preset.play_style;
             if p.preset.guest() {
                 return (now, None);
@@ -1547,10 +1553,10 @@ impl GameplayScreen {
                 .collect();
             let real = |t| crate::moments::real_time(rates, t);
             let fingers = crate::pressed::only_fingers(&p.replay.presses, &holds, real);
-            let chosen = ctx.chosen_sides.contains(&p.preset.name);
-            p.pressed_on.side(now, chosen, fingers, answers)
+            let stays = ctx.stays.get(k).is_some_and(|s| *s);
+            p.pressed_on.side(now, stays, fingers, answers)
         };
-        self.players.iter().map(of).collect()
+        self.players.iter().enumerate().map(of).collect()
     }
 
     /// Player `p`'s play for the skill history: `accuracy` on a chart rated
@@ -1617,7 +1623,7 @@ impl GameplayScreen {
             match ctx.store.record_skill_play(&p.preset.name, play) {
                 Ok(()) => {
                     r.taught = true;
-                    ctx.use_side(k, sides[k].0);
+                    ctx.add_side(k, sides[k].0);
                 }
                 Err(e) => log::warn!("skill play: {e}"),
             }
@@ -1831,7 +1837,12 @@ impl GameplayScreen {
                     }
                 );
             }
-            for ((r, p), side) in players.iter_mut().zip(&self.players).zip(&filed) {
+            for (i, ((r, p), side)) in players
+                .iter_mut()
+                .zip(&self.players)
+                .zip(&filed)
+                .enumerate()
+            {
                 if p.preset.guest() {
                     r.unsaved = true;
                     continue;
@@ -1871,6 +1882,7 @@ impl GameplayScreen {
                     rate_mod,
                     speed: stepcraft_config::SpeedTier::Any,
                     side: Some(*side),
+                    steps: self.originals.hashes(self.picked_chart(i)).steps,
                 };
                 // Saved in every speed tier it counts in (1X, X, ANY); the
                 // results tag names the widest tier with a record, else the
@@ -1894,9 +1906,12 @@ impl GameplayScreen {
             self.write_play_log(ctx, &players, &day, (&sessions, &filed), None);
             for (k, side) in filed.iter().enumerate() {
                 if !self.players[k].preset.guest() {
-                    ctx.use_side(k, *side);
-                    ctx.chosen_sides.remove(&self.players[k].preset.name);
+                    ctx.add_side(k, *side);
                 }
+            }
+            let sent = self.send_online(ctx, &players);
+            for (r, id) in players.iter_mut().zip(sent) {
+                r.online = id;
             }
         }
         Next::Results(Box::new(ResultsData {
@@ -1910,6 +1925,13 @@ impl GameplayScreen {
             music_rate: self.tempo.start,
             ended_at_rate: self.tempo.changed().then_some(self.music_rate),
         }))
+    }
+
+    /// The simfile chart player `p` (from 0) picked.
+    fn picked_chart(&self, p: usize) -> usize {
+        // The request may name one chart for everyone.
+        let charts = &self.request.charts;
+        charts.get(p).or(charts.first()).copied().unwrap_or(0)
     }
 
     /// One line per player in the play log (docs/SPEC.md "Play log").
@@ -1937,9 +1959,7 @@ impl GameplayScreen {
             .zip(results)
             .enumerate()
             .map(|(i, (p, r))| {
-                // The request may name one chart for everyone.
-                let charts = &self.request.charts;
-                let chart = charts.get(i).or(charts.first()).copied().unwrap_or(0);
+                let chart = self.picked_chart(i);
                 let hashes = self.originals.hashes(chart);
                 let c = &r.counts;
                 PlayRecord {
@@ -2053,7 +2073,13 @@ impl GameplayScreen {
         // The visualizer is the fallback: no image, and no video frame yet.
         let video_frame = self.video.as_ref().and_then(|v| v.texture()).is_some();
         if self.bg.is_none() && !video_frame {
-            ctx.update_visualizer(r);
+            if self.simfile.preset_cues.is_empty() {
+                ctx.update_visualizer(r);
+            } else {
+                let t = self.song_time + CUE_LEAD * self.music_rate;
+                let cue = self.simfile.preset_at(self.simfile.timing.beat_at_time(t));
+                ctx.update_visualizer_cued(r, cue, self.presets.clone());
+            }
         }
         let next = self.step(ctx, inputs, r);
         self.send_signals(ctx);

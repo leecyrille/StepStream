@@ -19,6 +19,7 @@ pub mod presets;
 mod projectm;
 pub mod quality;
 pub mod tint;
+mod warm;
 mod worker;
 
 use std::path::{Path, PathBuf};
@@ -66,6 +67,11 @@ pub struct Want {
     pub quality: Quality,
     pub kind: VisualizerKind,
     config: Config,
+    /// Start even without presets of the player's own: the song asks for some,
+    /// and a few come with the game.
+    cued: bool,
+    /// All the presets that song asks for, to get ready before their beat.
+    song_presets: Arc<[String]>,
 }
 
 impl Want {
@@ -99,8 +105,11 @@ impl Want {
                 data_dir: store.dir().to_path_buf(),
                 lock: None,
                 picks: None,
+                cue: None,
                 budget_share: quality::BUDGET_SHARE,
             },
+            cued: false,
+            song_presets: Arc::default(),
         }
     }
 
@@ -118,6 +127,15 @@ impl Want {
     /// usual presets show.
     pub fn picked(mut self, picks: Arc<presets::Picks>) -> Self {
         self.config.picks = Some(picks);
+        self
+    }
+
+    /// For a song that asks for presets: the one it wants now, if any, and
+    /// all of them.
+    pub fn cue(mut self, preset: Option<&str>, all: Arc<[String]>) -> Self {
+        self.cued = true;
+        self.song_presets = all;
+        self.config.cue = preset.map(str::to_string);
         self
     }
 
@@ -183,6 +201,10 @@ pub struct Visualizer {
     tint_mix: f32,
     tint_at: f64,
     wanted: bool,
+    /// The last [`Want`] was for a song that asks for presets.
+    cued: bool,
+    /// Gets songs' presets ready.
+    warm: warm::Warm,
     logged: Vec<&'static str>,
 }
 
@@ -200,6 +222,8 @@ impl Visualizer {
             tint_mix: 0.0,
             tint_at: 0.0,
             wanted: false,
+            cued: false,
+            warm: warm::Warm::default(),
             logged: Vec::new(),
         }
     }
@@ -300,6 +324,15 @@ impl Visualizer {
         if matches!(&self.state, State::Live(l) if want.config.window_res() < l.largest) {
             self.state = State::Idle { retry_at: now };
         }
+        // Such a song can start it where nothing else could: don't wait.
+        if want.cued && !self.cued {
+            if let State::Idle { retry_at } = &mut self.state {
+                if retry_at.is_finite() {
+                    *retry_at = retry_at.min(now);
+                }
+            }
+        }
+        self.cued = want.cued;
         match &self.state {
             State::Off => return,
             State::Idle { retry_at } => {
@@ -350,6 +383,8 @@ impl Visualizer {
                             .join(" or ")
                     )
                 });
+                // The stand-in again, without a moment of the last frame.
+                self.last_frame = f64::NEG_INFINITY;
             }
             Status::Starting | Status::Running => {}
         }
@@ -370,6 +405,13 @@ impl Visualizer {
             let tap = audio.clone();
             live.tap = tap.clone();
             let _ = live.tx.send(Msg::Audio(tap));
+        }
+        // Once projectM is up, so the two don't start at the same moment.
+        if live.shared.status() != Status::Starting {
+            if let Some(video) = &self.video {
+                self.warm
+                    .prepare(&want.song_presets, video, &want.config.dirs);
+            }
         }
         if live.shared.status() != Status::Running {
             return;
@@ -407,6 +449,7 @@ impl Visualizer {
     /// Call once per frame after the screen's update: pauses projectM when
     /// no screen asked for it this frame.
     pub fn after_frame(&mut self) {
+        self.warm.poll();
         if !std::mem::take(&mut self.wanted) {
             self.set_active(false);
         }
@@ -454,7 +497,7 @@ impl Visualizer {
             });
             return Err(None);
         };
-        if !want.config.dirs.iter().any(|d| d.is_dir()) {
+        if !want.cued && !want.config.dirs.iter().any(|d| d.is_dir()) {
             let dirs = want.config.dirs.clone();
             self.log_once("no-preset-dir", || {
                 format!(
@@ -474,41 +517,8 @@ impl Visualizer {
         // bottom-left corner at the size the quality plan picks.
         let largest = want.config.window_res();
         let size = largest.size();
-        // SAFETY: plain SDL calls on the main thread. The attributes are
-        // reset once the context exists, so nothing else is affected.
-        let window = unsafe {
-            use sv::SDL_GLAttr as A;
-            sv::SDL_GL_ResetAttributes();
-            sv::SDL_GL_SetAttribute(A::CONTEXT_MAJOR_VERSION, 3);
-            sv::SDL_GL_SetAttribute(A::CONTEXT_MINOR_VERSION, 3);
-            sv::SDL_GL_SetAttribute(A::CONTEXT_PROFILE_MASK, sv::SDL_GL_CONTEXT_PROFILE_CORE.0);
-            sv::SDL_GL_SetAttribute(A::DOUBLEBUFFER, 1);
-            sv::SDL_GL_SetAttribute(A::ALPHA_SIZE, 8);
-            let w = video
-                .window("StepStream visualizer", size[0], size[1])
-                .opengl()
-                .hidden()
-                .build();
-            if w.is_err() {
-                sv::SDL_GL_ResetAttributes();
-            }
-            w.map_err(|e| Some(format!("hidden OpenGL window: {e}")))?
-        };
-        // SAFETY: valid window; on success the context is current here and
-        // is released right away for the worker thread.
-        let context = unsafe {
-            let c = sv::SDL_GL_CreateContext(window.raw());
-            sv::SDL_GL_ResetAttributes();
-            c
-        };
-        if context.is_null() {
-            return Err(Some(format!(
-                "OpenGL 3.3 core context: {}",
-                sdl3::get_error()
-            )));
-        }
-        // SAFETY: as above.
-        unsafe { sv::SDL_GL_MakeCurrent(window.raw(), std::ptr::null_mut()) };
+        let (window, context) =
+            hidden_window(video, "StepStream visualizer", size).map_err(Some)?;
 
         let shared = Arc::new(Shared::new());
         let (tx, rx) = std::sync::mpsc::channel();
@@ -543,6 +553,48 @@ impl Visualizer {
             _window: window,
         })
     }
+}
+
+/// A hidden window for projectM and its OpenGL 3.3 context, current on no
+/// thread. Call on the main thread; the context goes before the window.
+fn hidden_window(
+    video: &sdl3::VideoSubsystem,
+    title: &str,
+    size: [u32; 2],
+) -> Result<(sdl3::video::Window, sv::SDL_GLContext), String> {
+    // SAFETY: plain SDL calls on the main thread. The attributes are
+    // reset once the context exists, so nothing else is affected.
+    let window = unsafe {
+        use sv::SDL_GLAttr as A;
+        sv::SDL_GL_ResetAttributes();
+        sv::SDL_GL_SetAttribute(A::CONTEXT_MAJOR_VERSION, 3);
+        sv::SDL_GL_SetAttribute(A::CONTEXT_MINOR_VERSION, 3);
+        sv::SDL_GL_SetAttribute(A::CONTEXT_PROFILE_MASK, sv::SDL_GL_CONTEXT_PROFILE_CORE.0);
+        sv::SDL_GL_SetAttribute(A::DOUBLEBUFFER, 1);
+        sv::SDL_GL_SetAttribute(A::ALPHA_SIZE, 8);
+        let w = video
+            .window(title, size[0], size[1])
+            .opengl()
+            .hidden()
+            .build();
+        if w.is_err() {
+            sv::SDL_GL_ResetAttributes();
+        }
+        w.map_err(|e| format!("hidden OpenGL window: {e}"))?
+    };
+    // SAFETY: valid window; on success the context is current here and
+    // is released right away for the thread that draws.
+    let context = unsafe {
+        let c = sv::SDL_GL_CreateContext(window.raw());
+        sv::SDL_GL_ResetAttributes();
+        c
+    };
+    if context.is_null() {
+        return Err(format!("OpenGL 3.3 core context: {}", sdl3::get_error()));
+    }
+    // SAFETY: as above.
+    unsafe { sv::SDL_GL_MakeCurrent(window.raw(), std::ptr::null_mut()) };
+    Ok((window, context))
 }
 
 /// Draws a projectM frame covering the canvas (cropped to its aspect,

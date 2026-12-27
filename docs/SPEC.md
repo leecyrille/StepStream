@@ -27,7 +27,8 @@ Must have (v1, Windows):
 - Play modes: SOLO, DOUBLES, 2P, 3P, 4P, 2P DOUBLE (see "Play modes").
 - Pause/exit rules (below). Background brightness setting.
 - Modifiers (StepMania 5's set, see "Modifiers"), saved per preset.
-Not doing: online, song editor, Roku.
+- Online leaderboards, and scores and settings on every PC (optional; docs/ONLINE.md).
+Not doing: song editor, Roku.
 
 ## Stack
 Rust workspace. wgpu (DX12/Vulkan/GL ES) rendering, SDL3 window + input
@@ -54,6 +55,7 @@ Pi 4, and at High with 1920x1080 elsewhere; saved settings are never changed.
 | stepcraft-render | wgpu renderer: notefield, wheel, text, logo; batched sprites |
 | stepcraft-mcp | MCP server (stdio, optional localhost HTTP) over the config API |
 | stepcraft-sync | song timing check: finds steps that are early or late against the audio, corrections, results file |
+| stepcraft-online | the online rankings' rules: judges a play from its presses, in the game and (as WebAssembly) on the server |
 | stepcraft-lights | cabinet / pad lights: one light state, SextetStream (file, pipe, serial), WLED UDP, E1.31 / sACN and Pacto Game Signals outputs |
 | stepcraft | the game binary: screens/flow, wiring |
 
@@ -199,7 +201,8 @@ menu; Up/Down choose, Start does it and closes, Back closes. Rows: Add to / Remo
 favorites, Modifiers, Practice a section (these three only on a song; see "Practice a
 section"), Show all songs / only songs in my range,
 Difficulty range (Left/Right shift it by one, the list follows), Search, Random song (not
-on the group list), Player profiles (see "Player profile screen"). Filter and range are left out while searching and in the traditional
+on the group list), Player profiles (see "Player profile screen"), Online leaderboards (only with a server, see
+docs/ONLINE.md). Filter and range are left out while searching and in the traditional
 menu. Each row names its keyboard and XInput shortcut from the live bindings. A "KEEP
 HOLDING FOR THE MENU" bar shows after 0.2 s; a shorter press still plays (Start acts on
 release). Player 1 only in multiplayer. Mouse: click the HOLD START hint, then a row.
@@ -226,9 +229,13 @@ the most advanced player (by learned skill), each player on their own closest ch
 this session, shuffled per wheel visit. The wheel still opens on the first song, so the
 suggestions show just above it; Left (up the list) reaches them. Each row carries a
 "SUGGESTED · SOLID" tag in the fit's colour, and Start plays it with every player's
-picked chart. They refresh when the library, players or range change, are hidden while
+picked chart. They refresh when the group, library, players or range change, are hidden while
 searching, never come up for RANDOM, don't count in the song totals, and are left out
-of the traditional menu and libraries under 8 songs.
+of the traditional menu, libraries under 8 songs and groups under 5.
+
+Lee (Dec 26): inside a song pack they come from that pack. The same goes for every group
+(Favorites, a collection, a folder of packs); ALL picks from the whole library. A pack with too
+few songs near the player's level lists fewer than four, never songs from elsewhere.
 
 ### Search
 Lee (Dec 20): the wheel can search. Keyboard `/` (the `search` action, rebindable in
@@ -549,6 +556,7 @@ Jukebox: with no input at all (pad, keyboard, mouse, spinner) for 5 minutes the 
 jumps to a random song (as R3 Random does) and plays it once from the top, then the
 next random song when it ends, each capped at 5 minutes. Any input stops the jukebox.
 On the group list it stays on the highlighted group and plays random songs from it.
+Neither the jukebox nor the group list picks a song with lyrics: see "Lyrics and menu music".
 A "show all songs" toggle turns the range filter off and on (keyboard Tab, XInput L3,
 Left+Right together on any device). Songs outside the range are dimmed.
 
@@ -571,8 +579,8 @@ wheel shows the old ratings meanwhile). Labels show whatever the filter; adaptiv
 profiles' range (round(Overall) - 1 to + 2) is about Solid + Spicy.
 
 Between the header and the banner each player has a slim profile strip (Lee, Dec 20):
-the profile name in the player colour (after the icon of the side in use, for a profile with
-two sides and at most two players), SKILL (learned Overall), FITNESS (a dash for
+the profile name in the player colour (after the icon and the name of the side they play on, for
+a profile with two sides and at most two players), SKILL (learned Overall), FITNESS (a dash for
 keyboard profiles), TECHNICAL and the songs learned from (LEARNING n/5 while new);
 players share the width, with shorter wording (F / T, no song count) as room runs
 out. Not in traditional mode.
@@ -596,14 +604,20 @@ for one player, One pad each / Two pads each (2P DOUBLE) for two. Start continue
 on `launcher.default_mode`, or where the player left it. With one visible mode the screen is
 left out.
 
-**What a profile plays on** (Lee, Dec 26): small icons for the side of the profile in use
-(see "Two sides"): a dance pad, or a keyboard and a game controller
-side by side, since controllers count as keyboard play. A click on the chosen profile's
-icon switches it to its other side. Guest shows all three, as anybody
+**Two entries for two sides** (Lee, Dec 26: switching was "very confusing", and picked this): a
+profile with a dance pad side and a keyboard side (see "Two sides") is in the player list twice,
+side by side, the dance pad first, each with its own speed, levels, skill and colour. Picking one
+picks the side. The first time, two players don't start on the two entries of one person. Delete
+deletes both entries and says so. `Launcher::entries`.
+
+**What an entry plays on** (Lee, Dec 26): small icons: a dance pad, or a keyboard and a game
+controller side by side, since controllers count as keyboard play. Guest shows all three, as anybody
 can walk up to it on any of them. With one player they sit on top of a closed slab and move
 beside the tags as the slab opens; with two they are beside the tags and in the list's rows
 (the P1..P4 mark of a locked-in profile takes their place); with three and four they are
-beside the speed. The profile screen's DANCE PAD / KEYBOARD boxes have the same icons.
+beside the speed, and beside the names above and below of profiles with two entries. With one or
+two players the tag of such a profile says Dance pad or Keyboard too. The profile screen's
+DANCE PAD / KEYBOARD boxes have the same icons.
 
 **Who's playing?, one player** (SOLO and DOUBLES): a row of slabs, one per profile, easiest
 on the left, that Left/Right turn (wrapping; LB / RB jump to the easiest / hardest). The
@@ -660,7 +674,8 @@ Code: `screens/profile.rs`.
 
 Music (`settings.audio.launcher_music_volume`, percent, default 40, 0 = off; Settings >
 Audio > Player select music): the last song played, from its preview part to its end, then
-random songs. The visualizer follows it, so with the music off it idles.
+random songs, only ones marked as having no lyrics ("Lyrics and menu music"). The visualizer
+follows it, so with the music off it idles.
 
 ## Player colours
 P1 pink `#EC008C`, P2 cyan `#3BC6F3`, P3 lime `#A6E64A`, P4 amber `#FFB547`, used
@@ -1078,7 +1093,7 @@ reason for a few seconds (autoplay skips that song from then on).
 ## Scores
 Every player's score is saved after a song (not in autoplay) under their preset's
 name, which acts as their profile: a best per preset per chart (song, style,
-difficulty) and side (`side = "pad"` or `"keyboard"`, see "Two sides"), kept in
+difficulty, and its steps: see "What identifies a chart") and side (`side = "pad"` or `"keyboard"`, see "Two sides"), kept in
 `profile.toml` (`[[scores]]` with `profile = "Lee"`). The
 machine record for a chart is the best of all presets' bests (earlier wins a tie).
 The wheel's stats box shows BEST (this preset's grade, percent and score, Lee, Dec 25) and
@@ -1145,6 +1160,11 @@ the key. The FAVORITE tile in the Up Next row does the same with START (Lee, Dec
 star and ADD, or a filled one and ADDED. It leaves you on Results.
 Favourites are gold stars everywhere (`ui::star`): here, on the Favorites group card, and
 right after the title of every favourited song on the wheel.
+
+### Online tag
+A connected profile's play shows its place beside the score's tags (`ONLINE #2 OF 41`, with 1
+or 2 players also what is missing to the next place), or SENDING, SENT LATER (no connection)
+or NOT RANKED. See docs/ONLINE.md.
 
 ### Up Next
 Tiles left to right: up to four songs (Comfy, Solid, Solid, Spicy), Browse (the song
@@ -1261,6 +1281,22 @@ two more, one per chart (`stepcraft_chart::ChartHashes`, `hash.rs`):
   In The Groove 2 in a public list (all equal). It leaves out stops, so `steps` is the one to
   trust. Written from what the id is known to cover, without Simply Love's (GPL) code.
 
+**Edited steps start fresh** (Lee, Dec 26: "When we edit steps the scores should reset").
+Every best is saved with the `steps` hash it was made on (`steps` on the key in `profile.toml`
+and `timing-scores.json`) and only counts for a chart with the same one, so editing a level's
+steps resets that level's bests, records, grade on the wheel and pace, and no other level's.
+- What the `steps` hash leaves out (audio, tags, artwork, title, meter, `#OFFSET`) resets
+  nothing.
+- Nothing is deleted: the old bests stay in the files and count again if the steps are changed
+  back. The play log, play counts and the learned skill are untouched.
+- The wheel knows the hashes from `song-cache.json` (`SongMeta::steps`), so an edit made while
+  the game runs shows there after the next scan. A play always counts for the steps it was
+  played on.
+- Bests from before had no hash. After the first scan (`rescore::stamp_steps`) each gets the
+  one of its play in the log, else of the next logged play on that level, else the steps the
+  level has now; plays on steps edited since then get their best from the log. Until then a
+  best without a hash counts for any steps.
+
 #### How exact press times are (Dec 26)
 On Windows the keyboard and the controllers are read on threads of their own
 (`settings.input.own_thread`, on by default, applies at once; no row in Settings), so a
@@ -1314,6 +1350,30 @@ audio, banner, background and video side by side, so packs move between those ga
 and StepStream unchanged. StepStream never writes into song folders except via the
 optimizer (its copy in `.stepcraft-optimizer`, and `.stepcraft-originals` when a copy
 replaces a pack); its own data (cache, scores) lives in the config dir.
+
+### StepStream's own song tags
+Facts about a song that StepMania has no tag for go in the .ssc or .sm itself, so they travel with the song:
+- They are ordinary tags in the song's header, before the first `#NOTEDATA` or `#NOTES`. One tag per fact, and
+  every name starts with `STEPSTREAM`.
+- StepMania and ITGmania skip .ssc header tags they don't know (checked in their loaders, Dec 2026); OutFox is
+  expected to do the same (its source isn't public). Saving a song in their editors drops the tags.
+- They never change the steps, so scores and step hashes stay the same.
+
+| Tag | Value | Meaning |
+|---|---|---|
+| `#STEPSTREAMLYRICS` | `YES` or `NO` | Whether the music has words in it, sung or spoken. Wordless voices don't count. Missing or anything else: unknown. |
+| `#STEPSTREAMPRESETS` | `beat=preset` entries with commas between | Visualizer presets to show from those beats on. An empty name goes back to the usual rotation. See "Presets a song asks for". |
+
+### Lyrics and menu music
+Lee, Dec 26: "I should never have songs with lyrics in the menus." So when the game picks the music in a menu
+itself, it goes by `#STEPSTREAMLYRICS`:
+- Player select music only plays songs marked `NO`, the last song played included. With no such song in the
+  library it stays quiet.
+- Group list previews and the jukebox play songs marked `NO` when the list they pick from has any. When it has
+  none (other packs carry no tag) they play unmarked ones, which may turn out to have words. They never play a
+  song marked `YES`; with nothing else to pick they stay quiet.
+- A song a player highlights still previews, whatever its tag says, as do the songs Up Next offers. The Random row
+  and R3 still pick from every song.
 
 ### Songs in the download
 Lee, Dec 26: "let's include our songs we did in the main download".
@@ -1411,8 +1471,9 @@ How it works (`crates/stepcraft/src/visualizer/`):
   `video.visualizer = "built_in"`, no library, no preset folder or no loadable
   preset (folders are looked at again every 10 s), the renderer itself on OpenGL
   (two GL users on one thread), no OpenGL 3.3, a failed `glewInit`, the thread
-  failing or panicking, or 15 s of only black frames (a driver that won't draw
-  into hidden windows). Nothing shows until the first lit frame arrives.
+  failing or panicking, or a driver that won't draw into hidden
+  windows (checked after 15 s of only black frames, by reading a cleared colour back; a dark preset alone only
+  brings on the next one). Nothing shows until the first lit frame arrives.
 - Wheel: the visualizer replaces the song's dark background (darker than in a
   song, so the list reads). Song: behind the notefields per `video.song_background`.
   It runs only while a screen shows it (paused elsewhere).
@@ -1450,7 +1511,7 @@ How it works (`crates/stepcraft/src/visualizer/`):
   designed at the default 0.5 and above and darker below.
 
 Presets: MilkDrop `.milk` files are user-installed (their licences are unclear,
-so none ship): anywhere under `<config>/Visualizer/` or a `Visualizer` folder next
+so none ship but our own, see "Presets a song asks for"): anywhere under `<config>/Visualizer/` or a `Visualizer` folder next
 to the executable. Images for presets are found in any folder below those; projectM only
 gets the folders that hold images, because it searches them again for every preset that
 uses one (0.6 s each with 9,795 presets in the way).
@@ -1466,6 +1527,43 @@ their own ("Behind the lessons"). Settings (Settings
 - `settings.video.visualizer_shuffle`: random order without repeats (default) or
   name order.
 - `settings.video.visualizer_preset_seconds`: 5-600, default 30 (2.5 s blends).
+
+### Presets a song asks for
+Lee, Dec 26: "Can we add info to influence the visualizer, without breaking stepmania compatibility? Is there a
+train style preset we can trigger a few times in the song?"
+
+`#STEPSTREAMPRESETS` in the song's header ("StepStream's own song tags") lists `beat=preset` entries with commas
+between:
+
+```
+#STEPSTREAMPRESETS:128=Train,
+160=,
+256=Train tunnel,
+288=;
+```
+
+- From that beat on the visualizer holds that preset, until the next entry. An empty name goes back to the usual
+  rotation. Entries can be in any order. A preset name with a comma in it can't be used.
+- Names work like a line in `curated.txt` (a file name or a path below the preset folder, with or
+  without `.milk`). The player's own presets come first, then the ones that come with the game. A name nobody has changes
+  nothing.
+- It follows the song's position, so practice loops, rewinds and song speed all land right. Blends take 1 s and
+  start 0.5 s early, so the picture is half there on the beat.
+- A combo milestone doesn't switch away from it. One too heavy for the computer is never skipped: it is drawn a
+  size smaller at the full rate, and only if that is still too heavy smaller again at every other frame.
+- It shows wherever the visualizer would: not over a song's video, not with `visualizer = "built_in"` and not on
+  the Low tier. Without any presets of the player's own, the song's still show, with the line stand-in between.
+- The first showing is on time too. A graphics driver compiles a preset's shaders the first time it sees them (2 s for
+  the train on an RTX 2080 Ti, with the picture standing still). So when such a song starts, a second projectM on its own
+  thread (`visualizer/warm.rs`) draws each of its presets a few times out of sight, once per run of the game. A
+  preset asked for in a song's first seconds can still be late the first time.
+- Our own presets are in `assets/visualizer/presets` (MIT, made for the game), and only show when a song asks:
+  **Train** (a steam engine at full speed under a neon sky) and **Train tunnel** (the same engine in a tunnel of
+  lights). Lee, Dec 26, on the first, flat drawing: "looks lame". So both are 3D scenes: the camera cuts on a
+  beat, and every beat sends a wave of light down the train and out over the land or the tunnel's walls. Beats
+  count at most three times a second, to keep the flashes gentle on people sensitive to them. About 2.5 ms a
+  frame at 1080p on an RTX 2080 Ti. Useful Engine uses both.
+- Code: `preset_cues` in `stepcraft-chart/src/song.rs`, `presets::named` and the cue in `visualizer/worker.rs`.
 
 ### Holding the frame rate
 Lee, Dec 2026: "we really need a lock on the 60FPS", at the display's own rate up to 120 and beyond.
@@ -1783,30 +1881,28 @@ played on), `screens/results/side.rs` (the question).
 - **What counts as what**: devices with the dance pad role are pads. Everything else is the
   keyboard side: keyboards, Xbox controllers, other gamepads, and arcade encoders. Settings >
   Controllers & mice can make any device a dance pad.
-- **Which side is in use**: the one used last. The one-player picker and the song wheel follow
-  what is pressed (the wheel opens again with that side's speed, levels and bests); with several
-  players the picker looks when the song wheel opens. A dance pad always counts. A keyboard or
-  controller counts only while no dance pad is connected, since people also choose
-  songs with those before they step on their pad, and only for a profile that has a keyboard
-  side. A click on the icon holds until the next song.
+- **Which side is in use**: the one picked in the player list, where the profile has an entry for
+  each side. The game never switches by itself, whatever is pressed in the menus or in a song
+  (until Dec 26 it followed the presses, but a keyboard couldn't switch back while a dance pad was
+  connected). `play_style` remembers the side used last, for the entry the list opens on.
 - **Where a result goes**: to the side of the device with most of the player's presses in that
-  song, whatever side was in use, and that side stays in use. The song was still played with
-  the speed and mods it was started with.
-- **The question**: Results asks "Saved to your keyboard side: That's right / It was a dance
-  pad" when a keyboard or controller result went to another side than the one in use, or when
-  that device was said to be a dance pad before. After "That's right" the game doesn't ask about
-  that device again, except when the dance pad side was picked by hand (the icon in the picker)
-  for that song: that is the way back after a wrong answer. How long the arrows are held is never
-  a reason to ask: many people hold the keys down between steps. Whoever
-  doesn't answer agrees; in Nonstop the countdown goes on. Moving a result moves its
+  song, whatever side was picked. The song was still played with the speed and mods of the side
+  picked. A side the profile doesn't have yet is added, and with it the second entry.
+- **The question**: when that isn't the side picked, Results says "Saved to your keyboard side"
+  and asks: Switch to keyboard / Stay on dance pad / It was a dance pad (the last one only for
+  keyboards and controllers). Back, or no answer, stays; in Nonstop the countdown goes on. After
+  "Stay" it isn't asked again until players are picked again. When the side is right but the
+  device was said to be a dance pad before, it asks That's right / It was a dance pad. How long
+  the arrows are held is never a reason to ask: many people hold the keys down between steps.
+  "It was a dance pad" moves the result with its
   bests and what the skill learned from it, and gives the side it leaves its earlier bests
   back. The plays log keeps the side it was first saved to.
 - **Homemade pads** (Lee: a gutted gamepad or an Arduino as the encoder, or an encoder in
   keyboard mode "is not too uncommon"): once a device was said to be a dance pad three times
-  in a row, its results stay on the side in use, without a question on the dance pad side and
+  in a row, its results go to the side picked, without a question on the dance pad side and
   with one on the keyboard side. Only presses that must be fingers move a result from the
   dance pad side to the keyboard side, and Results asks about that. One "it was a keyboard"
-  starts the count again. Answers are in `side-answers.json`.
+  (any other answer than "It was a dance pad") starts the count again. Answers are in `side-answers.json`.
 - **Only fingers**: a median press of 110 ms or less on steps with at least 280 ms until the
   next one, holds left out, with at least 40 such steps. Longer presses say nothing, because
   feet and fingers both do that: Lee's first two logged keyboard songs had medians of 225 and
@@ -2248,6 +2344,15 @@ stored by VID/PID and XInput slot, never OS paths. Unknown devices are kept and
 reactivate when seen. Per-machine values (audio offset, resolution, quality tier)
 are stored per platform and not overwritten on import unless asked. Song paths are
 relative to the library root. Import: GUI, `stepcraft import file.stepcraft`, or MCP.
+
+## Online leaderboard
+See [ONLINE.md](ONLINE.md): rankings, accounts, what is sent, results and settings on every
+PC, and privacy. The server and the website are in a private repository. It is optional: the whole game works without it, and nobody
+who stays offline is asked about it.
+
+### Your data
+Settings > Your data (Unlocked) shows the config folder, opens it in the file manager, and says that
+copying it is a full backup. What an account brings back is in ONLINE.md "Optional, and a backup".
 
 ## Updates
 The game keeps itself up to date from the GitHub releases of `leecyrille/StepStream`

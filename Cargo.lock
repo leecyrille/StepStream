@@ -2014,6 +2014,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9d5207175643fe365c695fd1305b42d6092df342c55a9e9468fed7f65b6ad54f"
 
 [[package]]
+name = "qrcodegen"
+version = "1.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4339fc7a1021c9c1621d87f5e3505f2805c8c105420ba2f2a4df86814590c142"
+
+[[package]]
 name = "quick-error"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2565,7 +2571,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "stepcraft"
-version = "20261225.2320.0"
+version = "20261226.1540.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2576,6 +2582,7 @@ dependencies = [
  "libc",
  "libloading",
  "log",
+ "qrcodegen",
  "sdl3",
  "serde",
  "serde_json",
@@ -2588,6 +2595,7 @@ dependencies = [
  "stepcraft-lights",
  "stepcraft-mcp",
  "stepcraft-music",
+ "stepcraft-online",
  "stepcraft-pack-optimizer",
  "stepcraft-render",
  "stepcraft-sync",
@@ -2599,7 +2607,7 @@ dependencies = [
 
 [[package]]
 name = "stepcraft-audio"
-version = "20261225.2320.0"
+version = "20261226.1540.0"
 dependencies = [
  "cpal",
  "log",
@@ -2611,7 +2619,7 @@ dependencies = [
 
 [[package]]
 name = "stepcraft-chart"
-version = "20261225.2320.0"
+version = "20261226.1540.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2622,7 +2630,7 @@ dependencies = [
 
 [[package]]
 name = "stepcraft-config"
-version = "20261225.2320.0"
+version = "20261226.1540.0"
 dependencies = [
  "directories",
  "schemars",
@@ -2637,7 +2645,7 @@ dependencies = [
 
 [[package]]
 name = "stepcraft-gameplay"
-version = "20261225.2320.0"
+version = "20261226.1540.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2648,7 +2656,7 @@ dependencies = [
 
 [[package]]
 name = "stepcraft-input"
-version = "20261225.2320.0"
+version = "20261226.1540.0"
 dependencies = [
  "env_logger",
  "log",
@@ -2659,7 +2667,7 @@ dependencies = [
 
 [[package]]
 name = "stepcraft-lights"
-version = "20261225.2320.0"
+version = "20261226.1540.0"
 dependencies = [
  "libc",
  "log",
@@ -2672,7 +2680,7 @@ dependencies = [
 
 [[package]]
 name = "stepcraft-mcp"
-version = "20261225.2320.0"
+version = "20261226.1540.0"
 dependencies = [
  "anyhow",
  "serde",
@@ -2685,10 +2693,20 @@ dependencies = [
 
 [[package]]
 name = "stepcraft-music"
-version = "20261225.2320.0"
+version = "20261226.1540.0"
 dependencies = [
  "log",
  "stepcraft-audio",
+]
+
+[[package]]
+name = "stepcraft-online"
+version = "20261226.1540.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "stepcraft-chart",
+ "stepcraft-gameplay",
 ]
 
 [[package]]
@@ -2704,7 +2722,7 @@ dependencies = [
 
 [[package]]
 name = "stepcraft-render"
-version = "20261225.2320.0"
+version = "20261226.1540.0"
 dependencies = [
  "bytemuck",
  "fontdue",
@@ -2722,7 +2740,7 @@ dependencies = [
 
 [[package]]
 name = "stepcraft-sync"
-version = "20261225.2320.0"
+version = "20261226.1540.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2731,7 +2749,7 @@ dependencies = [
 
 [[package]]
 name = "stepcraft-visualizer"
-version = "20261225.2320.0"
+version = "20261226.1540.0"
 
 [[package]]
 name = "strength_reduce"

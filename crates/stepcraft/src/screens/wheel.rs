@@ -60,7 +60,7 @@ use super::menu::look;
 use super::{Next, PlayRequest, PracticeRequest};
 use crate::app::{Ctx, Input, Session, TextKey};
 use crate::images::{Decode, ImageLoader, Job, TextureCache};
-use crate::library::SongMeta;
+use crate::library::{MenuPick, SongMeta};
 use crate::logo_colors::{LogoColors, LogoFade};
 use crate::songart;
 use crate::theme::{self, pal, player_color, rgb8, H, W};
@@ -110,6 +110,8 @@ const PREVIEW_MAX: f64 = 300.0;
 /// The selection rests this long before its preview loads (scrolling past
 /// a song doesn't start it).
 const PREVIEW_REST: f64 = 0.2;
+/// How soon the jukebox looks again when it found no song it may play.
+const JUKEBOX_RETRY: f64 = 30.0;
 /// With no input for this long the wheel turns into a jukebox.
 const JUKEBOX_IDLE: f64 = 300.0;
 /// Banner textures kept around (rows scrolled past recently).
@@ -270,6 +272,11 @@ impl PackArt {
 /// Songs in a pack collage.
 const COLLAGE: usize = 4;
 
+/// Smallest library with suggestions, and smallest group: with four songs or
+/// fewer they would only repeat the list.
+const SUGGEST_LIBRARY: usize = 8;
+const SUGGEST_GROUP: usize = 5;
+
 /// [`WheelScreen::pack_art`] key of a folder of packs (kept apart from a
 /// pack of the same name).
 fn parent_art_key(name: &str) -> String {
@@ -379,14 +386,37 @@ impl Badge {
 /// visit, so scrolling never searches the scores.
 type Badges = HashMap<String, Vec<(String, Badge)>>;
 
+/// The badges of everyone in `session`, for the steps `ctx.library` has now.
+fn all_badges(ctx: &Ctx, session: &Session, style: ChartStyle) -> Vec<Badges> {
+    let songs: HashMap<&str, &SongMeta> = ctx
+        .library
+        .songs
+        .iter()
+        .map(|m| (m.summary.id.as_str(), m))
+        .collect();
+    let current = |k: &ScoreKey| {
+        k.steps.is_empty()
+            || songs
+                .get(k.song.as_str())
+                .is_some_and(|m| m.steps_on(&k.style, &k.difficulty).any(|s| s == k.steps))
+    };
+    let of = |p| badges_of(ctx.store.profile(), p, style_name(style), current);
+    session.presets.iter().map(of).collect()
+}
+
 /// `player`'s badges in `style`, from the bests of the side in use at any scroll speed and
-/// the normal song speed.
-fn badges_of(profile: &stepcraft_config::Profile, player: &Launcher, style: &str) -> Badges {
+/// the normal song speed. `current`: whether a best is of the steps as they are now.
+fn badges_of(
+    profile: &stepcraft_config::Profile,
+    player: &Launcher,
+    style: &str,
+    current: impl Fn(&ScoreKey) -> bool,
+) -> Badges {
     let mut all = Badges::new();
     for e in profile.bests() {
         let k = &e.key;
         let mine = e.profile == player.name && k.side == Some(player.play_style);
-        if !mine || k.style != style || k.rate_mod || !k.speed.is_any() {
+        if !mine || k.style != style || k.rate_mod || !k.speed.is_any() || !current(k) {
             continue;
         }
         if let Some(b) = Badge::of(&e.score) {
@@ -438,6 +468,8 @@ pub struct WheelScreen {
     /// Spicy), and the seed that shuffles equal fits for this visit.
     suggest: Vec<super::upnext::Pick>,
     suggest_seed: u64,
+    /// The group they were picked from.
+    suggest_group: usize,
     /// Visual scroll offset in rows, eases to 0.
     anim: f32,
     /// Its speed in rows per second (see [`WheelScreen::ease_anim`]).
@@ -548,8 +580,7 @@ impl WheelScreen {
         if !session.traditional {
             for p in session.presets.iter_mut() {
                 if p.adaptive() {
-                    let saved = ctx.store.launchers().get(&p.name).cloned();
-                    let base = saved.unwrap_or_else(|| p.clone());
+                    let base = ctx.store.saved(p).unwrap_or_else(|| p.clone());
                     let eff = crate::skill::effective(ctx.store.profile(), &base);
                     p.min = eff.min;
                     p.nominal = eff.nominal;
@@ -568,12 +599,7 @@ impl WheelScreen {
                 if session.traditional || p.guest() {
                     return None;
                 }
-                let base = ctx
-                    .store
-                    .launchers()
-                    .get(&p.name)
-                    .cloned()
-                    .unwrap_or_else(|| p.clone());
+                let base = ctx.store.saved(p).unwrap_or_else(|| p.clone());
                 let keyboard = crate::skill::on_keyboard(&base);
                 Some((crate::skill::skill_of(ctx.store.profile(), &base), keyboard))
             })
@@ -585,11 +611,7 @@ impl WheelScreen {
             .map(|(p, s)| s.map_or(f64::from(p.nominal), |(s, _)| s.overall))
             .collect();
         let style = ChartStyle::for_mode(session.mode);
-        let badges = session
-            .presets
-            .iter()
-            .map(|p| badges_of(ctx.store.profile(), p, style_name(style)))
-            .collect();
+        let badges = all_badges(ctx, &session, style);
         let range = ctx
             .wheel_memory
             .range
@@ -661,6 +683,7 @@ impl WheelScreen {
             typing: false,
             suggest: Vec::new(),
             suggest_seed: ctx.random(),
+            suggest_group: 0,
             anim: 0.0,
             anim_v: 0.0,
             loader: ImageLoader::new(2),
@@ -691,7 +714,8 @@ impl WheelScreen {
 
     /// Picks the songs listed above RANDOM like Results' Up Next: Comfy,
     /// Solid, Solid and Spicy for the most advanced player, never a song
-    /// played this session (Lee, Dec 20).
+    /// played this session (Lee, Dec 20), out of the open group's songs
+    /// (Lee, Dec 26).
     fn refresh_suggestions(&mut self, ctx: &Ctx) {
         let n = self.session.players();
         let shift = self.range_shift();
@@ -703,11 +727,17 @@ impl WheelScreen {
             .collect();
         let skip: std::collections::HashSet<&str> = ctx.played.iter().map(String::as_str).collect();
         let lib = self.wheel.library();
-        let picks = if self.session.traditional || lib.songs.len() < 8 {
+        self.suggest_group = self.wheel.group_index();
+        let from = self.wheel.group_songs(self.suggest_group);
+        let picks = if self.session.traditional
+            || lib.songs.len() < SUGGEST_LIBRARY
+            || from.len() < SUGGEST_GROUP
+        {
             Vec::new()
         } else {
-            super::upnext::recommend(
-                lib.songs.iter(),
+            super::upnext::recommend_from(
+                &lib.songs,
+                &from,
                 self.style,
                 &aims,
                 &skip,
@@ -720,6 +750,13 @@ impl WheelScreen {
             .collect();
         self.suggest = picks;
         self.wheel.set_suggestions(rows);
+    }
+
+    /// Picks again when another group has been opened.
+    fn follow_group(&mut self, ctx: &Ctx) {
+        if self.wheel.group_index() != self.suggest_group {
+            self.refresh_suggestions(ctx);
+        }
     }
 
     /// Traditional menu and Guest: player `p`'s chart for the selected song
@@ -843,10 +880,17 @@ impl WheelScreen {
     fn roll_group_pick(&mut self, ctx: &mut Ctx, row: Folder, group: usize) {
         let roll = ctx.random();
         let last = self.group_pick.and_then(|p| p.song);
-        let song = self.wheel.random_in_group(group, roll, last, |s| {
+        // The game picks this one, so no song with lyrics.
+        let playable = |s: usize| {
             let m = &ctx.library.songs[s];
             m.music.is_some() && !ctx.broken_audio.contains(&m.summary.id)
-        });
+        };
+        let lyrics = |s: usize| ctx.library.songs[s].lyrics;
+        let shown = self.wheel.shown_songs(group);
+        let pick = MenuPick::among(shown.into_iter().filter(|&s| playable(s)).map(lyrics));
+        let song = self
+            .wheel
+            .random_in_group(group, roll, last, |s| playable(s) && pick.allows(lyrics(s)));
         self.group_pick = Some(GroupPick {
             row,
             group,
@@ -1263,10 +1307,32 @@ impl WheelScreen {
 
     fn select_random(&mut self, ctx: &mut Ctx) {
         let roll = ctx.random();
-        if let Some(WheelEntry::Song { song, .. }) = self.wheel.random_pick(roll) {
-            let id = self.wheel.library().songs[song].id.clone();
-            self.wheel.select_song(&id);
-        }
+        self.select_rolled(roll, |_| true);
+    }
+
+    /// The jukebox's next song: a random one without lyrics. False: none.
+    fn select_jukebox(&mut self, ctx: &mut Ctx) -> bool {
+        let roll = ctx.random();
+        let playable = |s: usize| {
+            let m = &ctx.library.songs[s];
+            m.music.is_some() && !ctx.broken_audio.contains(&m.summary.id)
+        };
+        let lyrics = |s: usize| ctx.library.songs[s].lyrics;
+        let listed = self.wheel.entries().iter().filter_map(|e| match e {
+            WheelEntry::Song { song, .. } if playable(*song) => Some(lyrics(*song)),
+            _ => None,
+        });
+        let pick = MenuPick::among(listed);
+        self.select_rolled(roll, |s| playable(s) && pick.allows(lyrics(s)))
+    }
+
+    /// Goes to a random listed song that `allowed` lets through, if any.
+    fn select_rolled(&mut self, roll: u64, allowed: impl Fn(usize) -> bool) -> bool {
+        let Some(WheelEntry::Song { song, .. }) = self.wheel.random_pick(roll, allowed) else {
+            return false;
+        };
+        let id = self.wheel.library().songs[song].id.clone();
+        self.wheel.select_song(&id)
     }
 
     /// Songs found by the background scan (or one removed): rebuild the
@@ -1283,6 +1349,7 @@ impl WheelScreen {
             ctx.library
                 .wheel_library(ctx.store.profile(), ctx.song_speed),
         );
+        self.badges = all_badges(ctx, &self.session, self.style);
         let index_of = |w: &Wheel, id: Option<String>| -> Option<usize> {
             let id = id?;
             w.library().songs.iter().position(|s| s.id == id)
@@ -1518,12 +1585,17 @@ impl WheelScreen {
             self.last_input = ctx.now;
             if self.jukebox {
                 self.jukebox = false;
+                if self.preview.since > ctx.now {
+                    // It had found nothing to play: back to the song here.
+                    self.preview.song = None;
+                }
                 log::info!("wheel: jukebox off");
             }
         }
         self.update_search_text(ctx);
         let multi = self.multi();
         for i in inputs {
+            self.follow_group(ctx);
             if self.menu.is_some() || self.keys.is_some() {
                 let n = if self.menu.is_some() {
                     self.menu_input(ctx, i)
@@ -1638,6 +1710,7 @@ impl WheelScreen {
         if !matches!(n, Next::Stay) {
             return n;
         }
+        self.follow_group(ctx);
         if let Some(r) = self.repeat {
             if ctx.now >= r.next {
                 let d = if matches!(r.action, Action::Up | Action::Left) {
@@ -1899,7 +1972,18 @@ impl WheelScreen {
                 (Some(_), Some(p)) => self.roll_group_pick(ctx, p.row, p.group),
                 (Some(_), None) => {}
                 (None, _) => {
-                    self.select_random(ctx);
+                    if !self.select_jukebox(ctx) {
+                        // Every song here has lyrics: quiet, and look again
+                        // in a while (songs may still be loading).
+                        ctx.audio.stop_preview(1.0);
+                        self.preview = Preview {
+                            song: self.preview_song(),
+                            since: ctx.now + JUKEBOX_RETRY,
+                            started: true,
+                            ..Preview::default()
+                        };
+                        return;
+                    }
                     self.anim = 0.0;
                 }
             }
@@ -2795,7 +2879,9 @@ impl WheelScreen {
             if n <= 2 && l.other_side.is_some() {
                 let on = look::plays_on(l);
                 look::play_icons(frame, on, x, cy, 18.0, pc);
-                x += look::play_icons_w(on, 18.0) + 12.0;
+                x += look::play_icons_w(on, 18.0) + 10.0;
+                let side = look::side_name(l.play_style).to_uppercase();
+                x += ui::spaced(frame, f.xbold, &side, x, cy, 14.0, 2.0, pc, Align::Left) + 18.0;
             }
             let fit = |v: f64| format!("{v:.1}");
             let songs = if sk.learning() {
@@ -3109,6 +3195,7 @@ impl WheelScreen {
                 rate_mod: false,
                 speed: SpeedTier::Any,
                 side: Some(self.session.presets[p].play_style),
+                steps: m.chart_steps(*c).into(),
             });
             let preset = &self.session.presets[p].name;
             // The tier this player's speed counts in most narrowly is
@@ -4443,6 +4530,7 @@ mod tests {
             rate_mod: false,
             speed: SpeedTier::Any,
             side: Some(PlayStyle::Pad),
+            steps: String::new(),
         };
         let score = Score {
             percent: 91.0,
@@ -4469,12 +4557,24 @@ mod tests {
             ..key("c", "Hard")
         };
         p.record_score("Lee", slowed, score.clone());
+        let edited = ScoreKey {
+            steps: "old".into(),
+            ..key("e", "Hard")
+        };
+        p.record_score("Lee", edited, score.clone());
         p.record_score("Kids", key("d", "Hard"), score);
         let lee = Launcher::new("Lee", stepcraft_config::SpeedMod::C(450), 7, 9, 11);
+        let badges_of = |p: &Profile, who: &Launcher, style: &str| {
+            super::badges_of(p, who, style, |k| k.steps != "old")
+        };
         let b = badges_of(&p, &lee, "dance-single");
         let keys = lee.on(PlayStyle::Keyboard);
         assert!(badges_of(&p, &keys, "dance-single").is_empty());
-        assert_eq!(b.len(), 1, "no fails, other speeds or other players");
+        assert_eq!(
+            b.len(),
+            1,
+            "no fails, other speeds, other players or old steps"
+        );
         let of = |d: &str| {
             b["a"]
                 .iter()

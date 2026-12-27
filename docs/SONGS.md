@@ -29,5 +29,26 @@ The first StepStream release also has the
    - Batocera: `/userdata/roms/stepcraft`
 3. Start StepStream. If it is already open, choose Settings > Songs > Rescan now in StepStream Unlocked.
 
+## Keep songs with words out of the menus
+
+StepStream never picks a song marked as having lyrics for its menu music. To mark one, open its `.ssc`
+or `.sm` file in a text editor and add this line near the top, under `#TITLE`:
+
+`#STEPSTREAMLYRICS:YES;`
+
+Write `NO` instead for a song without words: the menus prefer those. StepMania and ITGmania skip the line.
+
+## Pick the visuals for a song
+
+A song can call up visualizer presets at certain beats. Add a line like this in the same place:
+
+`#STEPSTREAMPRESETS:128=Train,160=;`
+
+It shows the preset named Train from beat 128, then goes back to the usual ones at beat 160. Use the
+file name of any preset you have, or one of the two that come with the game: `Train` and `Train tunnel`.
+StepMania and ITGmania skip this line too.
+
+## Use songs you already have
+
 Do you already have StepMania, ITGmania or OutFox? In StepStream Unlocked, open Settings > Songs and
 add its `Songs` folder. Nothing is copied.

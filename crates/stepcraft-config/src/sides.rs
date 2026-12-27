@@ -40,8 +40,6 @@ const DENIED: u32 = 3;
 pub struct SideAnswers {
     /// How often in a row a device turned out to be a dance pad.
     pub pads: BTreeMap<String, u32>,
-    /// Devices someone said are no dance pad: not asked about again.
-    pub keyboards: BTreeSet<String>,
     /// Pairs of profiles (dance pad, keyboard) not to offer to join again.
     pub apart: BTreeSet<(String, String)>,
 }
@@ -56,13 +54,9 @@ impl SideAnswers {
     /// Someone said what this device was.
     pub fn told(&mut self, device: &str, side: PlayStyle) {
         match side {
-            PlayStyle::Pad => {
-                *self.pads.entry(device.to_string()).or_default() += 1;
-                self.keyboards.remove(device);
-            }
+            PlayStyle::Pad => *self.pads.entry(device.to_string()).or_default() += 1,
             PlayStyle::Keyboard => {
                 self.pads.remove(device);
-                self.keyboards.insert(device.to_string());
             }
         }
     }
@@ -164,6 +158,47 @@ impl Launcher {
             l.put_side(s);
         }
         l
+    }
+
+    /// The settings of each side it has.
+    pub fn sides(&self) -> BTreeMap<PlayStyle, SideSettings> {
+        let other = self
+            .other_side
+            .clone()
+            .map(|s| (self.play_style.other(), s));
+        let mut all = BTreeMap::from([(self.play_style, self.side_settings())]);
+        all.extend(other);
+        all
+    }
+
+    /// Takes over what [`sides`](Self::sides) gave on another PC. The side in
+    /// use stays in use, unless it is the only one here and the other PC
+    /// hasn't got it: then it was never set up.
+    pub fn take_sides(&mut self, v: &serde_json::Value) {
+        let of = |side: PlayStyle| serde_json::from_value(v[side.key()].clone()).ok();
+        let here: Option<SideSettings> = of(self.play_style);
+        let other: Option<SideSettings> = of(self.play_style.other());
+        match (here, other) {
+            (None, Some(s)) if self.other_side.is_none() => {
+                self.play_style = self.play_style.other();
+                self.put_side(s);
+            }
+            (here, other) => {
+                if let Some(s) = here {
+                    self.put_side(s);
+                }
+                self.other_side = other.or_else(|| self.other_side.take());
+            }
+        }
+    }
+
+    /// It as the player lists show it: once for each side it has, the dance
+    /// pad first.
+    pub fn entries(&self) -> Vec<Launcher> {
+        if self.other_side.is_none() {
+            return vec![self.clone()];
+        }
+        vec![self.on(PlayStyle::Pad), self.on(PlayStyle::Keyboard)]
     }
 
     /// Whether it has this side already.
@@ -634,6 +669,23 @@ impl ConfigStore {
     pub fn answer_sides(&mut self, f: impl FnOnce(&mut SideAnswers)) -> Result<()> {
         f(&mut self.profile.sides);
         self.profile.sides.save(self.dir())
+    }
+
+    /// The saved profile that `l` is, on the side `l` is on.
+    pub fn saved(&self, l: &Launcher) -> Option<Launcher> {
+        Some(self.launchers().get(&l.name)?.on(l.play_style))
+    }
+
+    /// Gives a profile `side`, for a result played there. The side in use
+    /// stays.
+    pub fn add_side(&mut self, name: &str, side: PlayStyle) -> Result<()> {
+        let Some(l) = self.launchers.get(name).filter(|l| !l.has_side(side)) else {
+            return Ok(());
+        };
+        let now = l.play_style;
+        self.use_side(name, side)?;
+        self.use_side(name, now)?;
+        Ok(())
     }
 
     /// Puts `side` of a profile in use, as saved.
