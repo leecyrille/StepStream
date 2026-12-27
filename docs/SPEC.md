@@ -610,14 +610,20 @@ side by side, the dance pad first, each with its own speed, levels, skill and co
 picks the side. The first time, two players don't start on the two entries of one person. Delete
 deletes both entries and says so. `Launcher::entries`.
 
-**What an entry plays on** (Lee, Dec 26): small icons: a dance pad, or a keyboard and a game
-controller side by side, since controllers count as keyboard play. Guest shows all three, as anybody
-can walk up to it on any of them. With one player they sit on top of a closed slab and move
-beside the tags as the slab opens; with two they are beside the tags and in the list's rows
-(the P1..P4 mark of a locked-in profile takes their place); with three and four they are
-beside the speed, and beside the names above and below of profiles with two entries. With one or
-two players the tag of such a profile says Dance pad or Keyboard too. The profile screen's
-DANCE PAD / KEYBOARD boxes have the same icons.
+**What an entry plays on** (Lee, Dec 26: "It was hard to tell"; bigger words, bigger icons): in
+words and in icons, both big enough to read from the pad. The icons are a dance pad, or a keyboard
+with a game controller under it, since controllers count as keyboard play. Guest shows all three, as
+anybody can walk up to it on any of them, and its word is Party.
+- The chosen profile has a big tag Dance pad or Keyboard after P1. How its levels are set (Fixed,
+  Adaptive, Learning 2/5) is a small tag after that, left out where there is no room.
+- With one or two players the icons are big, right of the speed. With three and four they are in a
+  row before the speed, and small beside the names above and below of profiles with two entries.
+- A closed slab in the one-player row has the icons at the top with the word under them. As it
+  opens they fade over to the big ones.
+- The two-player list has the icons in its rows (the P1..P4 mark of a locked-in profile takes
+  their place).
+
+The profile screen's DANCE PAD / KEYBOARD boxes have the same icons.
 
 **Who's playing?, one player** (SOLO and DOUBLES): a row of slabs, one per profile, easiest
 on the left, that Left/Right turn (wrapping; LB / RB jump to the easiest / hardest). The
