@@ -336,6 +336,20 @@ fn sdl_error() -> String {
     sdl3::get_error().to_string()
 }
 
+/// The OpenGL functions of the context current on this thread.
+///
+/// # Safety
+/// An OpenGL context is current on this thread, and stays so while they are
+/// used.
+pub(super) unsafe fn gl_functions() -> glow::Context {
+    glow::Context::from_loader_function(|name| {
+        let Ok(c) = CString::new(name) else {
+            return std::ptr::null();
+        };
+        sv::SDL_GL_GetProcAddress(c.as_ptr()).map_or(std::ptr::null(), |f| f as *const c_void)
+    })
+}
+
 fn run_inner(
     lib: &std::path::Path,
     target: &GlTarget,
@@ -360,14 +374,7 @@ fn run_inner(
         ));
     }
     // SAFETY: the context is current on this thread.
-    let gl = unsafe {
-        glow::Context::from_loader_function(|name| {
-            let Ok(c) = CString::new(name) else {
-                return std::ptr::null();
-            };
-            sv::SDL_GL_GetProcAddress(c.as_ptr()).map_or(std::ptr::null(), |f| f as *const c_void)
-        })
-    };
+    let gl = unsafe { gl_functions() };
     // SAFETY: plain GL queries on the current context.
     let (gl_version, renderer) = unsafe {
         (

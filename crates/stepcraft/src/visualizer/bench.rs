@@ -305,38 +305,6 @@ pub fn run(
     Ok(rows)
 }
 
-/// Draws a few frames of each named preset (as a song names them) and stops:
-/// the graphics driver keeps the shaders it compiles on disk, so the game's
-/// own first showing is quick. See [`super::warm`].
-pub fn warm(video: &sdl3::VideoSubsystem, dirs: &[PathBuf], names: &[String]) -> Result<()> {
-    let api = load_api()?;
-    let installed = presets::installed(dirs);
-    let shipped = presets::shipped();
-    let size = Res::P540.size();
-    let g = Gl::open(video, size)?;
-    let _glew = projectm::init_glew().map_err(|e| anyhow!(e))?;
-    let pm = projectm::Instance::new(&api, g.fit(size), 60)
-        .ok_or_else(|| anyhow!("projectm_create failed"))?;
-    pm.set_texture_paths(&presets::texture_dirs(dirs));
-    let mut pcm = Vec::new();
-    for name in names {
-        let Some(p) = presets::named(name, &installed, &shipped) else {
-            continue;
-        };
-        let t = Instant::now();
-        pm.load_preset(&p.path, false);
-        for f in 0..3 {
-            beat(f * 735, 735, &mut pcm);
-            pm.add_pcm(&pcm);
-            pm.render();
-            // SAFETY: plain GL call on the current context.
-            unsafe { g.gl.finish() };
-        }
-        println!("{} ready in {} ms", p.rel, t.elapsed().as_millis());
-    }
-    Ok(())
-}
-
 /// Presets measured by [`calibrate`] at each size.
 pub const CALIBRATION_PRESETS: usize = 24;
 
