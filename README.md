@@ -237,34 +237,37 @@ At 60 Hz a 720p video held 60.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts/pi4-compare-dark.svg">
-  <img src="docs/charts/pi4-compare-light.svg" alt="Bar chart of average frame rates on a Raspberry Pi 4. The same numbers are in the table below." width="100%">
+  <img src="docs/charts/pi4-compare-light.svg" alt="Bar chart of average frame rates on a Raspberry Pi 4 with no frame limit. The same numbers are in the table below." width="100%">
 </picture>
 
 <details>
 <summary>The numbers as a table</summary>
 
-Average fps in a song, normal chart / chart full of mines:
+Average fps in a song with no frame limit, still picture / visualizer or video:
 
 | | StepStream | OutFox | ITGmania | StepMania |
 |---|---|---|---|---|
-| 1280x720, 60 Hz | 60.0 / 60.0 | 60.0 / 52.9 | 41.4 / 45.5 | 39.7 / 36.6 |
-| 1920x1080, 60 Hz | 60.0 / 60.0 | 25.8 / 23.3 | 25.9 / 27.9 | 22.6 / 21.0 |
-| 1280x720, simulated 120 Hz | 119.7 / 118.8 | 61.5 / 55.5 | 45.6 / 50.4 | 40.1 / 37.3 |
+| 1280x720 | 219 / 191 | 56 / 39 | 44 / 29 | 37 / 23 |
+| 1920x1080 | 107 / 99 | 23 / 18 | 27 / 19 | 21 / 16 |
 
 </details>
 
 We measured this ourselves in December 2026 on the overclocked Pi 4 described above, so read it with these in mind:
 
-- **Same for all four:** the songs, charts, arrow speed, a still picture behind the notes, and autoplay. We counted
-  the frames that reached the display, over 20 seconds of each song. ITGmania's 20 seconds began about 8 seconds
-  earlier in the song, and its arrows were spaced a little wider.
+- **Worst case on purpose:** every run used the same song and a chart full of mines, which costs the most to draw. On
+  an ordinary chart at 720p, OutFox held 60 fps on a 60 Hz display.
+- **Same for all four:** the arrow speed, the still picture, autoplay and close to the same 20 seconds of the song, with
+  vertical sync off. Each game counted its own frames.
+- **The visualizer:** only StepStream has one, so the other three played a 720p background video instead. With that same
+  video, StepStream ran at 164 fps at 720p and 91 at 1080p.
+- **StepMania with the video** was measured over an earlier 10 seconds of the song. It keeps every frame of the video in
+  memory, and this 4 GB Pi ran out after about 20 seconds. That stretch compares well: with the still picture it gave
+  StepMania 38 fps instead of 37 at 720p, and 22 instead of 21 at 1080p.
 - **Different:** each game drew its own default theme with its default settings, so they don't draw the same
-  things, and some may have settings that make them faster. StepStream was tuned on this very Pi.
+  things, and some may have settings that make them faster. StepStream was tuned on this very Pi, and it keeps
+  the processor from slowing down between frames, which the others don't.
 - **Versions:** StepStream's main branch of December 26, 2026; OutFox alpha 0.5.0 pre-043, its official Pi build; ITGmania
   1.3.0 and StepMania 5.1.0 (source of November 8, 2026), which have no Pi build, so we compiled them from their official source.
-- **The processor slowing down between frames** costs the others speed too; StepStream prevents it by itself. With the
-  processor kept awake, the mines chart at 720p and 60 Hz rose to 56.7 in ITGmania and 46.1 in StepMania. OutFox
-  gained about 1 fps.
 
 **Availability:** the arm64 packages above run on a Pi 4. The steady frame rate and these settings are newer than
 version 0.3.0. If you already had StepStream on a Pi, your saved settings stay as they are: set the
