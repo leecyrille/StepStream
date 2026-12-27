@@ -630,8 +630,8 @@ pub fn play_icons_stacked(
                 play_icons(frame, &[*s], x, cy, h, color);
             }
             PlayStyle::Keyboard => {
-                let small = h * 0.82;
-                let dy = small * 0.56;
+                let small = h * STACKED;
+                let dy = small * STACKED_DY;
                 x -= small * KEYBOARD_W;
                 keyboard(frame, x + dy * LEAN, cy - dy, small, color);
                 let gx = x + small * (KEYBOARD_W - GAMEPAD_W) * 0.5 - dy * LEAN;
@@ -641,6 +641,24 @@ pub fn play_icons_stacked(
         x -= h * ICON_GAP;
     }
     right - x - h * ICON_GAP
+}
+
+/// How much smaller the keyboard and the controller are than a dance pad in
+/// [`play_icons_stacked`], and how far each is from the middle, for its size.
+const STACKED: f32 = 0.82;
+const STACKED_DY: f32 = 0.56;
+
+/// The biggest [`play_icons_stacked`] for a place `w` wide and `room` tall,
+/// and their width.
+pub fn stacked_fit(on: &[PlayStyle], w: f32, room: f32) -> (f32, f32) {
+    let each = on.iter().map(|s| match s {
+        PlayStyle::Pad => (1.0, 1.0),
+        PlayStyle::Keyboard => (STACKED * KEYBOARD_W, STACKED * (1.0 + 2.0 * STACKED_DY)),
+    });
+    let gaps = ICON_GAP * on.len().saturating_sub(1) as f32;
+    let (wide, tall) = each.fold((gaps, 1.0f32), |(w, t), e| (w + e.0, t.max(e.1)));
+    let h = (w / wide).min(room / tall).max(0.0);
+    (h, h * wide)
 }
 
 /// How the level chips are laid out: chip width, and whether they had to be
@@ -819,6 +837,15 @@ pub fn shown_skill(l: &Launcher, s: &Skill, keyboard: bool) -> [Option<f64>; 2] 
     [(!keyboard).then_some(s.fitness), Some(s.technical)]
 }
 
+/// What a profile plays on, in words: the big tag on its card.
+pub fn plays_on_name(l: &Launcher) -> &'static str {
+    if l.guest() {
+        "Party"
+    } else {
+        side_name(l.play_style)
+    }
+}
+
 /// How the profile's levels are set, in a few words.
 pub fn profile_tag(l: &Launcher, s: &Skill) -> String {
     if l.guest() {
@@ -890,6 +917,25 @@ mod tests {
         l.play_style = PlayStyle::Keyboard;
         assert_eq!(plays_on(&l), [PlayStyle::Keyboard]);
         assert!(play_icons_w(plays_on(&l), 40.0) > 40.0);
+    }
+
+    #[test]
+    fn stacked_icons_fill_their_place_and_stay_in_it() {
+        use PlayStyle::{Keyboard, Pad};
+        for on in [&[Pad][..], &[Keyboard], &[Pad, Keyboard]] {
+            for (w, room) in [(250.0, 190.0), (130.0, 104.0), (90.0, 300.0)] {
+                let (h, wide) = stacked_fit(on, w, room);
+                let tall = if on.contains(&Keyboard) {
+                    h * STACKED * (1.0 + 2.0 * STACKED_DY)
+                } else {
+                    h
+                };
+                assert!(wide <= w + 0.01 && tall <= room + 0.01, "{on:?} {w} {room}");
+                assert!(wide > w - 0.01 || tall > room - 0.01, "{on:?} {w} {room}");
+            }
+        }
+        // No room at all draws nothing.
+        assert_eq!(stacked_fit(&[Pad], -5.0, 100.0).0, 0.0);
     }
 
     #[test]

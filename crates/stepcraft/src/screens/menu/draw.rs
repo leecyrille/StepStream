@@ -118,20 +118,65 @@ pub fn row_slab(d: f32) -> Slab {
 /// Width for the name and the speed on the open slab.
 const OPEN_ROOM: f32 = 590.0;
 
-/// The icons beside a "P1" tag.
-const TAG_ICON: f32 = 58.0;
+/// The icons of what a profile plays on, where there is a row for them.
+const ROW_ICON: f32 = 70.0;
 
-/// From a "P1" tag's left edge to the icons after it and the profile's tag.
-fn tags_w(frame: &Frame<'_>, f: &theme::Fonts, seat: &str, tag: &str) -> f32 {
-    look::tag_w(frame, f, seat, 48.0) + 14.0 + look::tag_w(frame, f, tag, 34.0) + 20.0
+/// Right of the speed on the open slab: where the icons end, how tall they
+/// may be, and the line they are centred on.
+const OPEN_ICONS: (f32, f32, f32) = (1024.0, 198.0, 658.0);
+
+/// How the levels are set, after the big tag: all of it, or left out.
+const SMALL_TAG: [f32; 3] = [34.0, 30.0, 26.0];
+
+/// "P1", then in big letters what the profile plays on, then how its levels
+/// are set if that fits before `right`. One person's two profiles have to be
+/// told apart from across the room (Lee, Dec 26).
+#[allow(clippy::too_many_arguments)]
+fn seat_tags(
+    frame: &mut Frame<'_>,
+    f: &theme::Fonts,
+    seat: usize,
+    l: &stepcraft_config::Launcher,
+    levels: &str,
+    (x, right): (f32, f32),
+    c: Shade,
+    a: f32,
+) {
+    let (cy, px) = (168.0, 72.0);
+    let white = Color::WHITE.with_alpha(a);
+    let dark = c.dark.with_alpha(a);
+    let ink = NEAR_BLACK.with_alpha(a);
+    let mut x = x;
+    x += look::tag(frame, f, &format!("P{seat}"), x, cy, px, white, ink) + 12.0;
+    let what = look::plays_on_name(l);
+    x += look::tag(frame, f, what, x, cy, px, dark, white) + 12.0;
+    if levels == what {
+        return;
+    }
+    // Two words go over two lines.
+    let lines = look::two_lines(levels).map_or(vec![levels.to_string()], |(a, b)| vec![a, b]);
+    let wide = |px: f32| {
+        let w = lines.iter().map(|s| look::text_w(frame, f, s, px));
+        w.fold(0.0, f32::max) + 32.0
+    };
+    if let Some(px) = SMALL_TAG.into_iter().find(|px| x + wide(*px) <= right) {
+        let (w, n) = (wide(px), lines.len() as f32);
+        let mid = x + w * 0.5;
+        Slab::at(mid, cy, w, px * n + 18.0).fill(frame, dark);
+        for (k, line) in lines.iter().enumerate() {
+            let y = cy + (k as f32 - (n - 1.0) * 0.5) * px;
+            let lx = mid + lean_x(0.0, y) - lean_x(0.0, cy);
+            text(frame, f, line, lx, y, px, white, Align::Center);
+        }
+    }
 }
 
-/// A profile's tag after its side, where it is in the list once for each.
-fn side_tag(l: &stepcraft_config::Launcher, tag: &str) -> String {
-    if l.other_side.is_none() {
-        return tag.to_string();
-    }
-    format!("{} \u{b7} {tag}", look::side_name(l.play_style))
+/// The speed on the open slab: its size, its words and how wide it is. The
+/// icons need the rest of the line.
+fn open_speed(frame: &Frame<'_>, f: &theme::Fonts, speed: &str) -> ((f32, String), f32) {
+    let (px, s) = look::fit(frame, f, speed, &[166.0, 140.0, 110.0], OPEN_ROOM - 220.0);
+    let w = look::text_w(frame, f, &s, px);
+    ((px, s), w)
 }
 
 /// The chosen profile's name: as big as it fits, long ones over two lines.
@@ -809,33 +854,34 @@ impl MenuScreen {
         if let Some(Item::Preset(i)) = item {
             let up = Upright {
                 x,
-                cy: 470.0,
+                cy: 516.0,
                 sizes: &[160.0, 140.0, 118.0, 96.0, 78.0],
-                length: 530.0,
+                length: 460.0,
             };
             let t = turn::progress(d);
             let l = &self.presets[i];
-            // What it plays on: over the name, and beside the tags once open.
+            // What it plays on: over the name in icons and a word, and big
+            // beside the speed once open. They fade over, clear of the name
+            // as it turns.
             let on = look::plays_on(l);
-            let up_rows = on.len();
-            let tag = side_tag(l, &look::profile_tag(l, &self.skills[i].0));
-            let mut open = 536.0 + dx + tags_w(frame, f, "P1", &tag);
-            for (row, style) in on.iter().enumerate() {
-                let on = &[*style];
-                // Closed: as wide as the slab allows, each way to play on a
-                // row of its own.
-                let h = (138.0 / look::play_icons_w(on, 1.0)).min(72.0);
-                let h = if up_rows > 1 { h.min(46.0) } else { h };
-                let cy = 160.0 + (row as f32 - (up_rows - 1) as f32 * 0.35) * 54.0;
-                let closed = lean_x(x, cy) - look::play_icons_w(on, h) * 0.5;
-                let at = [
-                    closed + (open - closed) * t,
-                    cy + (167.0 - cy) * t,
-                    h + (TAG_ICON - h) * t,
-                ];
-                look::play_icons(frame, on, at[0], at[1], at[2], shade.ink);
-                open += look::play_icons_w(on, TAG_ICON) + 14.0;
-            }
+            let (h0, w0) = look::stacked_fit(on, 132.0, 104.0);
+            let (right, tall, cy1) = OPEN_ICONS;
+            let speed = self.preset(ctx, i, 0).unwrap_or(l).speed_mod.to_string();
+            let (_, sw) = open_speed(frame, f, &speed);
+            // Clear of what Guest has instead of the bars.
+            let right = if l.guest() { right - 70.0 } else { right };
+            let left = 454.0 + sw + 34.0;
+            let (h1, w1) = look::stacked_fit(on, right - left, tall);
+            let fade = |a: f32| shade.ink.with_alpha(a.clamp(0.0, 1.0));
+            let word = fade(1.0 - t * 2.5);
+            let r0 = lean_x(x, 172.0) + w0 * 0.5;
+            look::play_icons_stacked(frame, on, r0, 172.0, h0, word);
+            let r1 = (left + right + w1) * 0.5 + dx;
+            look::play_icons_stacked(frame, on, r1, cy1, h1, fade(t * 2.5 - 1.5));
+            let what = look::plays_on_name(l);
+            let (px, what) = look::fit(frame, f, what, &[36.0, 33.0, 30.0], 126.0);
+            let wx = lean_x(x, 250.0);
+            text(frame, f, &what, wx, 250.0, px, word, Align::Center);
             let name = &l.name;
             turn::name(frame, f, name, &up, &open_name(dx), t, shade.ink);
         }
@@ -848,30 +894,12 @@ impl MenuScreen {
         let (skill, keyboard) = &self.skills[i];
         let ink = c.ink.with_alpha(a);
         look::big_arrow(frame, [750.0 + dx, 440.0], false, c.print().with_alpha(a));
-        let x = 536.0 + dx;
-        let tw = look::tag(
-            frame,
-            f,
-            "P1",
-            x,
-            167.0,
-            48.0,
-            Color::WHITE.with_alpha(a),
-            NEAR_BLACK.with_alpha(a),
-        );
-        look::tag(
-            frame,
-            f,
-            &side_tag(l, &look::profile_tag(l, skill)),
-            x + tw + 14.0,
-            167.0,
-            34.0,
-            c.dark.with_alpha(a),
-            Color::WHITE.with_alpha(a),
-        );
+        let levels = look::profile_tag(l, skill);
+        let span = (536.0 + dx, 1116.0 + dx);
+        seat_tags(frame, f, 1, l, &levels, span, c, a);
         text(frame, f, "Speed", 458.0 + dx, 581.0, 34.0, ink, Align::Left);
         let speed = l.speed_mod.to_string();
-        let (px, speed) = look::fit(frame, f, &speed, &[166.0, 140.0], OPEN_ROOM);
+        let ((px, speed), _) = open_speed(frame, f, &speed);
         text(frame, f, &speed, 454.0 + dx, 677.0, px, ink, Align::Left);
         look::levels(
             frame,
@@ -981,39 +1009,10 @@ impl MenuScreen {
             let nudge = v.turn[p] * 26.0;
             let x = if right { 1012.0 } else { 372.0 };
             let tx = lean_x(x, 180.0);
-            // Less room than with one player: the side is what matters.
-            let tag = if l.other_side.is_some() {
-                look::side_name(l.play_style).to_string()
-            } else {
-                look::profile_tag(l, skill)
-            };
-            let tw = look::tag(
-                frame,
-                f,
-                &format!("P{}", p + 1),
-                tx,
-                167.0,
-                48.0,
-                Color::WHITE,
-                NEAR_BLACK,
-            );
-            look::tag(
-                frame,
-                f,
-                &tag,
-                tx + tw + 14.0,
-                167.0,
-                34.0,
-                c.dark,
-                Color::WHITE,
-            );
-            let seat = format!("P{}", p + 1);
-            let ix = tx + tags_w(frame, f, &seat, &tag);
-            let on = look::plays_on(l);
             // Clear of the list on the right, of the other side on the left.
-            let room = [1000.0, 1612.0][p] - ix;
-            let h = (room / look::play_icons_w(on, 1.0)).min(TAG_ICON);
-            look::play_icons(frame, on, ix, 167.0, h, c.ink);
+            let span = (tx, [1000.0, 1630.0][p]);
+            let levels = look::profile_tag(l, skill);
+            seat_tags(frame, f, p + 1, l, &levels, span, c, 1.0);
             look::name(
                 frame,
                 f,
@@ -1032,6 +1031,10 @@ impl MenuScreen {
             text(frame, f, "Speed", sx, 487.0, 34.0, c.ink, Align::Left);
             let speed = l.speed_mod.to_string();
             text(frame, f, &speed, sx, 560.0, 120.0, c.ink, Align::Left);
+            let on = look::plays_on(l);
+            let ix = sx + look::text_w(frame, f, &speed, 120.0) + 44.0;
+            let (h, iw) = look::stacked_fit(on, [850.0, 1530.0][p] - ix, 156.0);
+            look::play_icons_stacked(frame, on, ix + iw, 550.0, h, c.ink);
             look::levels(
                 frame,
                 f,
@@ -1122,7 +1125,7 @@ impl MenuScreen {
             } else {
                 let kinds = look::plays_on(&self.presets[i]);
                 let right = cx + w * 0.5 - 18.0;
-                let iw = look::play_icons_stacked(frame, kinds, right, cy, 38.0, ink);
+                let iw = look::play_icons_stacked(frame, kinds, right, cy, 48.0, ink);
                 room -= iw + 14.0;
             }
             look::name(
@@ -1181,21 +1184,16 @@ impl MenuScreen {
             let ready = v.ready[p];
             let s = Slab::column(left, right);
             look::column(frame, s, c, if ready { 1.0 } else { 0.0 });
-            let tag = format!("P{}", p + 1);
-            let tw = look::tag_w(frame, f, &tag, 48.0);
-            look::tag(
-                frame,
-                f,
-                &tag,
-                lean_x(x, 165.0) - tw * 0.5,
-                165.0,
-                48.0,
-                Color::WHITE,
-                NEAR_BLACK,
-            );
             let i = v.cursors[p];
             let l = self.preset(ctx, i, p).unwrap_or(&self.presets[i]);
             let (skill, keyboard) = &self.skills[i];
+            // Which player, and what the chosen profile plays on.
+            let (seat, what) = (format!("P{}", p + 1), look::plays_on_name(l));
+            let px = if four { 58.0 } else { 66.0 };
+            let sw = look::tag_w(frame, f, &seat, px) + 10.0;
+            let tx = lean_x(x, 160.0) - (sw + look::tag_w(frame, f, what, px)) * 0.5;
+            look::tag(frame, f, &seat, tx, 160.0, px, Color::WHITE, NEAR_BLACK);
+            look::tag(frame, f, what, tx + sw, 160.0, px, c.dark, Color::WHITE);
             // The names slide into place as the reel turns (harder above).
             let slide = -v.turn[p] * 46.0;
             let parts = reel_parts(p, players);
@@ -1255,7 +1253,7 @@ impl MenuScreen {
             let on = look::plays_on(l);
             let sw = look::text_w(frame, f, &speed, 92.0);
             let h = (pitch - 72.0 - sw) / look::play_icons_w(on, 1.0);
-            let h = h.min(TAG_ICON);
+            let h = h.min(ROW_ICON);
             let iw = look::play_icons_w(on, h) + 22.0;
             let sx = lean_x(x, 632.0) - (iw + sw) * 0.5;
             look::play_icons(frame, on, sx, 634.0, h, c.ink);
