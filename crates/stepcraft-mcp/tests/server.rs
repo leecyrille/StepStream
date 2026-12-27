@@ -257,7 +257,7 @@ fn settings_tools() {
 
     let v = h.ok("settings_list", json!({ "prefix": "settings.audio" }));
     let items = v["settings"].as_array().unwrap();
-    assert_eq!(items.len(), 9);
+    assert_eq!(items.len(), 10);
     let off = items
         .iter()
         .find(|i| i["path"] == "settings.audio.global_offset_ms")

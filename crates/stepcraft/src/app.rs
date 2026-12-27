@@ -26,7 +26,7 @@ use stepcraft_render::{Color, RenderConfig, Renderer};
 use crate::assets;
 use crate::cli::{open_store, PlayArgs};
 use crate::library::{ScanOptions, SongLibrary, CACHE_FILE};
-use crate::screens::{Next, Screen};
+use crate::screens::{AttractScreen, Next, Screen};
 use crate::theme::Fonts;
 
 /// One resolved input, with its time on the SDL clock.
@@ -402,6 +402,8 @@ pub struct Ctx {
     /// A run that drives itself (autoplay, injected input, timed
     /// screenshots...): songs never pause on their own.
     pub scripted: bool,
+    /// Attract mode is on: it has its own volume.
+    attract: bool,
     /// Presets changed on disk since the last frame (hot reload).
     pub launchers_changed: bool,
     /// The StepStream logo (brand/out/StepStream-logo.png), if found.
@@ -539,6 +541,7 @@ impl Ctx {
             dt: 0.0,
             unfocused: false,
             scripted: false,
+            attract: false,
             launchers_changed: false,
             logo: None,
             sponsor_logo: None,
@@ -924,7 +927,7 @@ impl Ctx {
     }
 
     /// Re-reads the presets by name after a config change.
-    fn refresh_preset(&mut self) {
+    pub(crate) fn refresh_preset(&mut self) {
         if self.session.as_ref().is_some_and(|s| s.traditional) {
             return; // made-up presets, not from launchers.toml
         }
@@ -941,6 +944,12 @@ impl Ctx {
         if changed {
             self.wheel_memory.range = None;
         }
+    }
+
+    /// Attract mode starts or ends.
+    pub(crate) fn set_attract(&mut self, on: bool) {
+        self.attract = on;
+        apply_audio_focus(self);
     }
 
     /// The play mode in use (SOLO before one is picked).
@@ -1137,10 +1146,18 @@ fn apply_audio_settings(store: &ConfigStore, audio: &AudioEngine) {
     audio.set_global_offset(-store.machine().audio.global_offset_ms / 1000.0);
 }
 
-/// Mutes everything while the window is out of focus.
+/// Mutes everything while the window is out of focus; attract mode is
+/// quieter than a game.
 fn apply_audio_focus(ctx: &Ctx) {
+    let master = if ctx.unfocused {
+        0.0
+    } else if ctx.attract {
+        f32::from(ctx.store.machine().audio.attract_volume.min(100)) / 100.0
+    } else {
+        1.0
+    };
     ctx.audio.set_volumes(stepcraft_audio::Volumes {
-        master: if ctx.unfocused { 0.0 } else { 1.0 },
+        master,
         ..Default::default()
     });
 }
@@ -1700,6 +1717,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
     let mut fps_since = last_frame;
     let mut kiosk_watch = crate::kiosk::Watch::start(last_frame);
     let mut kiosk_idle = crate::kiosk::Idle::Here;
+    let mut attract_clock = crate::screens::attract::Clock::new(last_frame);
 
     'main: loop {
         // ---- events -------------------------------------------------------------
@@ -1911,9 +1929,9 @@ pub fn run(args: PlayArgs) -> Result<()> {
         ctx.pace.set_machine(&gpu, [pw, ph], paced);
         ctx.pace.frame(crate::pace::Now {
             time: frame_start,
-            in_song: playing,
-            playing: matches!(&screen, Screen::Gameplay(g) if g.moving()),
-            video: matches!(&screen, Screen::Gameplay(g) if g.plays_video()),
+            in_song: screen.song_shown().is_some(),
+            playing: screen.song_shown().is_some_and(|g| g.moving()),
+            video: screen.song_shown().is_some_and(|g| g.plays_video()),
             in_use: frame_start - last_used < IN_USE_S,
             target: paced,
             // A recording costs frames itself.
@@ -2098,7 +2116,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
             let busy = screen.playing() && !ctx.args.autoplay;
             let warned = matches!(kiosk_idle, crate::kiosk::Idle::Warning(_));
             kiosk_idle = match screen {
-                Screen::Menu(_) => {
+                Screen::Menu(_) | Screen::Attract(_) => {
                     // Whoever leaves it is there.
                     kiosk_watch = crate::kiosk::Watch::new(frame_start);
                     crate::kiosk::Idle::Here
@@ -2114,6 +2132,19 @@ pub fn run(args: PlayArgs) -> Result<()> {
                     ..Pointer::default()
                 };
             }
+        }
+
+        // ---- attract mode -------------------------------------------------------
+        let after = f64::from(ctx.store.settings().launcher.attract_idle_seconds);
+        let here = crate::screens::attract::touched(&ctx, &inputs)
+            || ctx.unfocused
+            || ctx.args.autoplay
+            || ctx.vis_bench.is_some()
+            || !screen.may_attract();
+        if attract_clock.due(frame_start, here, after) {
+            mouse.spinner.stop();
+            screen = AttractScreen::over(screen, &mut ctx, &mut renderer);
+            ctx.set_text_input(false);
         }
 
         // ---- update ---------------------------------------------------------------
@@ -2158,6 +2189,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
         match next {
             Next::Stay => {}
             Next::Quit => break 'main,
+            Next::Wake => screen = screen.wake(&mut ctx, &mut renderer),
             other => {
                 if matches!(other, Next::Menu) {
                     kiosk_watch = crate::kiosk::Watch::start(frame_start);
@@ -2289,7 +2321,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
             if let Some(scan) = ctx.scan.as_ref().filter(|_| screen.takes_library()) {
                 crate::scan::draw_indicator(scan, &ctx.fonts, ctx.now, &mut frame);
             }
-            let in_song = matches!(screen, Screen::Gameplay(_));
+            let in_song = screen.song_shown().is_some();
             if let Some(job) = ctx.vis_bench.as_ref().filter(|_| !in_song) {
                 crate::visualizer::offer::draw_tag(
                     &job.status(),

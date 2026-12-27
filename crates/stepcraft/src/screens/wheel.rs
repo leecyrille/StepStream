@@ -104,16 +104,12 @@ const AUTOPLAY_START: f64 = 3.0;
 /// A chord (Up+Down, Left+Right) undoes the first press's step when the
 /// second press follows within this long.
 const CHORD_UNDO: f64 = 0.6;
-/// Most of a song the wheel decodes for its preview (and the longest a
-/// jukebox song plays): longer songs loop their first five minutes.
+/// Most of a song the wheel decodes for its preview: longer songs loop their
+/// first five minutes.
 const PREVIEW_MAX: f64 = 300.0;
 /// The selection rests this long before its preview loads (scrolling past
 /// a song doesn't start it).
 const PREVIEW_REST: f64 = 0.2;
-/// How soon the jukebox looks again when it found no song it may play.
-const JUKEBOX_RETRY: f64 = 30.0;
-/// With no input for this long the wheel turns into a jukebox.
-const JUKEBOX_IDLE: f64 = 300.0;
 /// Banner textures kept around (rows scrolled past recently).
 const BANNER_CACHE: usize = 48;
 /// Textures uploaded per frame at most (keeps frames even while scrolling).
@@ -309,8 +305,6 @@ struct Preview {
     load: Option<PreviewLoad>,
     /// Loading has been asked for (or there is nothing to play).
     started: bool,
-    /// When playback was asked for (the jukebox waits for its end).
-    played_at: Option<f64>,
 }
 
 /// The random song playing for the highlighted row of the group list.
@@ -458,8 +452,6 @@ pub struct WheelScreen {
     last_input: f64,
     /// A public cabinet: no favorites and no profiles.
     kiosk: bool,
-    /// Jukebox: idle for [`JUKEBOX_IDLE`], playing random whole songs.
-    jukebox: bool,
     /// Song search: the query while the search lists songs (Some even
     /// when empty), and whether the box is taking typing.
     search: Option<String>,
@@ -677,7 +669,6 @@ impl WheelScreen {
             group_pick: None,
             entered: ctx.now,
             last_input: ctx.now,
-            jukebox: false,
             kiosk: ctx.kiosk,
             search: None,
             typing: false,
@@ -1307,32 +1298,11 @@ impl WheelScreen {
 
     fn select_random(&mut self, ctx: &mut Ctx) {
         let roll = ctx.random();
-        self.select_rolled(roll, |_| true);
-    }
-
-    /// The jukebox's next song: a random one without lyrics. False: none.
-    fn select_jukebox(&mut self, ctx: &mut Ctx) -> bool {
-        let roll = ctx.random();
-        let playable = |s: usize| {
-            let m = &ctx.library.songs[s];
-            m.music.is_some() && !ctx.broken_audio.contains(&m.summary.id)
-        };
-        let lyrics = |s: usize| ctx.library.songs[s].lyrics;
-        let listed = self.wheel.entries().iter().filter_map(|e| match e {
-            WheelEntry::Song { song, .. } if playable(*song) => Some(lyrics(*song)),
-            _ => None,
-        });
-        let pick = MenuPick::among(listed);
-        self.select_rolled(roll, |s| playable(s) && pick.allows(lyrics(s)))
-    }
-
-    /// Goes to a random listed song that `allowed` lets through, if any.
-    fn select_rolled(&mut self, roll: u64, allowed: impl Fn(usize) -> bool) -> bool {
-        let Some(WheelEntry::Song { song, .. }) = self.wheel.random_pick(roll, allowed) else {
-            return false;
+        let Some(WheelEntry::Song { song, .. }) = self.wheel.random_pick(roll, |_| true) else {
+            return;
         };
         let id = self.wheel.library().songs[song].id.clone();
-        self.wheel.select_song(&id)
+        self.wheel.select_song(&id);
     }
 
     /// Songs found by the background scan (or one removed): rebuild the
@@ -1571,26 +1541,8 @@ impl WheelScreen {
                 }
             }
         }
-        // Any input ends the jukebox and restarts the idle clock.
-        let p = &ctx.pointer;
-        let touched = inputs.iter().any(|i| i.pressed)
-            || p.moved
-            || p.down
-            || p.click.is_some()
-            || p.right_click
-            || p.wheel_rows != 0
-            || p.wheel_x != 0
-            || p.spin_rows != 0;
-        if touched {
+        if super::attract::touched(ctx, inputs) {
             self.last_input = ctx.now;
-            if self.jukebox {
-                self.jukebox = false;
-                if self.preview.since > ctx.now {
-                    // It had found nothing to play: back to the song here.
-                    self.preview.song = None;
-                }
-                log::info!("wheel: jukebox off");
-            }
         }
         self.update_search_text(ctx);
         let multi = self.multi();
@@ -1727,7 +1679,6 @@ impl WheelScreen {
             }
         }
         self.ease_anim(ctx.dt as f32);
-        self.update_jukebox(ctx);
         // Settled: the same song for 150 ms (fast scrolling never checks).
         let settled =
             self.selected_song() == self.preview.song && ctx.now - self.preview.since > 0.15;
@@ -1943,60 +1894,11 @@ impl WheelScreen {
         self.logo.show(logo.as_ref(), ctx.now);
     }
 
-    /// Jukebox (docs/SPEC.md "Song wheel"): after [`JUKEBOX_IDLE`] with no
-    /// input, jump to a random song and play it whole (at most
-    /// [`PREVIEW_MAX`]), then the next, until any input.
-    fn update_jukebox(&mut self, ctx: &mut Ctx) {
-        if ctx.args.autoplay || self.pending.is_some() {
-            return;
-        }
-        let next = if self.jukebox {
-            // This song is over (or had nothing to play).
-            self.preview.started
-                && self.preview.load.is_none()
-                && self
-                    .preview
-                    .played_at
-                    .is_none_or(|t| ctx.now - t > 1.0 && !ctx.audio.preview_playing())
-                && ctx.now - self.preview.since > 1.0
-        } else if ctx.now - self.last_input >= JUKEBOX_IDLE {
-            self.jukebox = true;
-            log::info!("wheel: idle, jukebox on");
-            true
-        } else {
-            false
-        };
-        if next {
-            // On the group list: another song from the highlighted group.
-            match (self.folders, self.group_pick) {
-                (Some(_), Some(p)) => self.roll_group_pick(ctx, p.row, p.group),
-                (Some(_), None) => {}
-                (None, _) => {
-                    if !self.select_jukebox(ctx) {
-                        // Every song here has lyrics: quiet, and look again
-                        // in a while (songs may still be loading).
-                        ctx.audio.stop_preview(1.0);
-                        self.preview = Preview {
-                            song: self.preview_song(),
-                            since: ctx.now + JUKEBOX_RETRY,
-                            started: true,
-                            ..Preview::default()
-                        };
-                        return;
-                    }
-                    self.anim = 0.0;
-                }
-            }
-            // Restart the preview even if the roll picked the same song.
-            self.preview.song = None;
-        }
-    }
-
     /// The preview of [`Self::preview_song`]: decoded on a worker (up to
     /// [`PREVIEW_MAX`]), it starts at the song's sample start, plays to the
-    /// end and then loops the whole song. In the jukebox it plays from the
-    /// top, once. A short clip from the start point plays first so the music
-    /// comes in within a tenth of a second ([`PreviewLoad`]).
+    /// end and then loops the whole song. A short clip from the start point
+    /// plays first so the music comes in within a tenth of a second
+    /// ([`PreviewLoad`]).
     fn update_preview(&mut self, ctx: &mut Ctx) {
         self.update_group_pick(ctx);
         let cur = self.preview_song();
@@ -2017,28 +1919,18 @@ impl WheelScreen {
             // The decoded window: the song's first five minutes, or five
             // minutes from a sample start that lies later than that.
             let sample = m.sample_start.max(0.0);
-            let window_start = if self.jukebox || sample < PREVIEW_MAX - 30.0 {
+            let window_start = if sample < PREVIEW_MAX - 30.0 {
                 0.0
             } else {
                 sample
             };
-            let config = if self.jukebox {
-                PreviewConfig {
-                    start: 0.0,
-                    fade_in: 0.5,
-                    fade_out: 2.0,
-                    looping: false,
-                    ..PreviewConfig::default()
-                }
-            } else {
-                PreviewConfig {
-                    start: sample - window_start,
-                    fade_in: 0.3,
-                    fade_out: 1.0,
-                    looping: true,
-                    loop_start: Some(0.0),
-                    ..PreviewConfig::default()
-                }
+            let config = PreviewConfig {
+                start: sample - window_start,
+                fade_in: 0.3,
+                fade_out: 1.0,
+                looping: true,
+                loop_start: Some(0.0),
+                ..PreviewConfig::default()
             };
             if let Some(music) = &m.music {
                 self.preview.load =
@@ -2050,13 +1942,19 @@ impl WheelScreen {
         }
         if let Some(load) = self.preview.load.as_mut() {
             let status = load.poll(&ctx.audio);
-            if status != PreviewStatus::Loading && self.preview.played_at.is_none() {
-                self.preview.played_at = Some(ctx.now);
-            }
             if status == PreviewStatus::Done {
                 self.preview.load = None;
             }
         }
+    }
+
+    /// Back after [`Self::leave`], as it was: the preview starts again.
+    pub fn resume(&mut self, ctx: &Ctx) {
+        self.preview = Preview::default();
+        self.held = [[false; 4]; 5];
+        self.repeat = None;
+        self.pending = None;
+        self.last_input = ctx.now;
     }
 
     pub fn leave(&mut self, ctx: &mut Ctx, renderer: &mut Renderer) {

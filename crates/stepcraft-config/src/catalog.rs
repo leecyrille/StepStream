@@ -472,6 +472,11 @@ pub(crate) const SHARED: &[Desc] = &[
         "Kiosk mode (`stepcraft --kiosk`, everyone plays as Guest): go back to the start after this many seconds without a press, with a countdown first (default 60; 0 = never). A song being played doesn't count.",
     ),
     d(
+        "launcher.attract_idle_seconds",
+        || ValueKind::Integer { min: 0, max: 3600 },
+        "Attract mode: after this many seconds without a press on a menu, the song wheel or the results the game plays itself, mostly the songs played most here, until anything is touched (default 300; 0 = never). Nothing it plays is saved.",
+    ),
+    d(
         "launcher.menu_style",
         || ValueKind::Choice {
             values: vec!["modern".into(), "traditional".into()],
@@ -626,6 +631,11 @@ pub(crate) const MACHINE: &[Desc] = &[
         "audio.results_music_volume",
         || ValueKind::Integer { min: 0, max: 100 },
         "The song just played, replayed on the results screen, in percent (0 = off). Default 50.",
+    ),
+    d(
+        "audio.attract_volume",
+        || ValueKind::Integer { min: 0, max: 100 },
+        "How loud attract mode is, in percent of a normal game (0 = silent). Default 60.",
     ),
     d(
         "audio.results_music_start_s",
