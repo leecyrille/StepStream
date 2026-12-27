@@ -1471,8 +1471,9 @@ How it works (`crates/stepcraft/src/visualizer/`):
   `video.visualizer = "built_in"`, no library, no preset folder or no loadable
   preset (folders are looked at again every 10 s), the renderer itself on OpenGL
   (two GL users on one thread), no OpenGL 3.3, a failed `glewInit`, the thread
-  failing or panicking, or 15 s of only black frames (a driver that won't draw
-  into hidden windows). Nothing shows until the first lit frame arrives.
+  failing or panicking, or a driver that won't draw into hidden
+  windows (checked after 15 s of only black frames, by reading a cleared colour back; a dark preset alone only
+  brings on the next one). Nothing shows until the first lit frame arrives.
 - Wheel: the visualizer replaces the song's dark background (darker than in a
   song, so the list reads). Song: behind the notefields per `video.song_background`.
   It runs only while a screen shows it (paused elsewhere).
@@ -1552,6 +1553,10 @@ between:
   size smaller at the full rate, and only if that is still too heavy smaller again at every other frame.
 - It shows wherever the visualizer would: not over a song's video, not with `visualizer = "built_in"` and not on
   the Low tier. Without any presets of the player's own, the song's still show, with the line stand-in between.
+- The first showing is on time too. A graphics driver compiles a preset's shaders the first time it sees them (2 s for
+  the train on an RTX 2080 Ti, with the picture standing still). So when such a song starts, a second projectM on its own
+  thread (`visualizer/warm.rs`) draws each of its presets a few times out of sight, once per run of the game. A
+  preset asked for in a song's first seconds can still be late the first time.
 - Our own presets are in `assets/visualizer/presets` (MIT, made for the game), and only show when a song asks:
   **Train** (a steam engine at full speed under a neon sky) and **Train tunnel** (the same engine in a tunnel of
   lights). Lee, Dec 26, on the first, flat drawing: "looks lame". So both are 3D scenes: the camera cuts on a

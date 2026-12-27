@@ -439,6 +439,8 @@ pub struct GameplayScreen {
     meta: SongMeta,
     /// The simfile, for changing level mid-song.
     simfile: Song,
+    /// The visualizer presets it asks for.
+    presets: std::sync::Arc<[String]>,
     /// `--from-sample`: where to jump once the song has started.
     pending_seek: Option<f64>,
     request: PlayRequest,
@@ -1100,6 +1102,7 @@ impl GameplayScreen {
             // Wall-clock seconds, so song seconds at a music rate.
             visual_offset: ctx.store.machine().audio.visual_offset_ms / 1000.0 * music_rate,
             meta,
+            presets: song.presets().into(),
             simfile: song,
             pending_seek: None,
             idle: IdleWatch::default(),
@@ -2075,7 +2078,7 @@ impl GameplayScreen {
             } else {
                 let t = self.song_time + CUE_LEAD * self.music_rate;
                 let cue = self.simfile.preset_at(self.simfile.timing.beat_at_time(t));
-                ctx.update_visualizer_cued(r, cue);
+                ctx.update_visualizer_cued(r, cue, self.presets.clone());
             }
         }
         let next = self.step(ctx, inputs, r);

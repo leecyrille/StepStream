@@ -336,6 +336,20 @@ fn sdl_error() -> String {
     sdl3::get_error().to_string()
 }
 
+/// The OpenGL functions of the context current on this thread.
+///
+/// # Safety
+/// An OpenGL context is current on this thread, and stays so while they are
+/// used.
+pub(super) unsafe fn gl_functions() -> glow::Context {
+    glow::Context::from_loader_function(|name| {
+        let Ok(c) = CString::new(name) else {
+            return std::ptr::null();
+        };
+        sv::SDL_GL_GetProcAddress(c.as_ptr()).map_or(std::ptr::null(), |f| f as *const c_void)
+    })
+}
+
 fn run_inner(
     lib: &std::path::Path,
     target: &GlTarget,
@@ -360,14 +374,7 @@ fn run_inner(
         ));
     }
     // SAFETY: the context is current on this thread.
-    let gl = unsafe {
-        glow::Context::from_loader_function(|name| {
-            let Ok(c) = CString::new(name) else {
-                return std::ptr::null();
-            };
-            sv::SDL_GL_GetProcAddress(c.as_ptr()).map_or(std::ptr::null(), |f| f as *const c_void)
-        })
-    };
+    let gl = unsafe { gl_functions() };
     // SAFETY: plain GL queries on the current context.
     let (gl_version, renderer) = unsafe {
         (
@@ -650,7 +657,13 @@ fn run_inner(
         }
         if let Some(i) = held.filter(|_| held != current) {
             sampling = Sampling::default();
+            let t = Instant::now();
             pm.load_preset(&list[i].path, showing && was_active);
+            log::debug!(
+                "visualizer: the song's preset {} (loaded in {} ms)",
+                list[i].rel,
+                t.elapsed().as_millis()
+            );
             current = Some(i);
             showing = true;
             if let Ok(mut c) = shared.current.lock() {
@@ -839,10 +852,16 @@ fn run_inner(
             lit = shown;
             black_frames += 1;
             if !lit && black_frames > BLACK_LIMIT * FPS {
-                return Err(format!(
-                    "projectM drew only black for {BLACK_LIMIT} s (the OpenGL driver may not \
-                     render into hidden windows)"
-                ));
+                if !draws_hidden(&gl) {
+                    return Err(format!(
+                        "projectM drew only black for {BLACK_LIMIT} s (the OpenGL driver doesn't \
+                         render into hidden windows)"
+                    ));
+                }
+                // Only a dark preset, or a quiet stretch: on to the next.
+                log::debug!("visualizer: {BLACK_LIMIT} s of black; the driver is fine");
+                black_frames = 0;
+                skip_now = true;
             }
         }
 
@@ -861,6 +880,34 @@ fn run_inner(
     drop(pm);
     drop(failures);
     Ok(())
+}
+
+/// Whether the driver really draws into the hidden window: a colour cleared
+/// into its back buffer reads back. (Some drivers drop everything drawn to a
+/// window nobody sees.)
+fn draws_hidden(gl: &glow::Context) -> bool {
+    let mut px = [0u8; 4];
+    // SAFETY: plain GL calls on the current context; `px` holds the one pixel
+    // read. The next frame draws over the colour.
+    unsafe {
+        gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+        gl.bind_buffer(glow::PIXEL_PACK_BUFFER, None);
+        gl.disable(glow::SCISSOR_TEST);
+        gl.clear_color(1.0, 0.0, 1.0, 1.0);
+        gl.clear(glow::COLOR_BUFFER_BIT);
+        gl.clear_color(0.0, 0.0, 0.0, 1.0);
+        gl.read_buffer(glow::BACK);
+        gl.read_pixels(
+            0,
+            0,
+            1,
+            1,
+            glow::RGBA,
+            glow::UNSIGNED_BYTE,
+            glow::PixelPackData::Slice(Some(&mut px)),
+        );
+    }
+    px[0] > 128 && px[1] < 128 && px[2] > 128
 }
 
 /// Asynchronous glReadPixels through a ring of pixel buffer objects.
