@@ -218,7 +218,8 @@ comp_22=`  float rain = pow(saturate(tex2D(sampler_noise_hq, r1).x * 1.35 - 0.38
 comp_23=`  c += float3(0.45, 0.80, 0.72) * rain * (0.09 + 0.26 * q20) * (1 - q16);
 comp_24=`  float2 vg = d * 2;
 comp_25=`  c *= 1 - 0.50 * pow(saturate(dot(vg, vg) * 0.55), 1.5);
-comp_26=`  c = c * 1.25 - 0.012;
-comp_27=`  c += (tex2D(sampler_noise_hq, uv * float2(3.1, 1.9) + rand_frame.xy).x - 0.5) * 0.018;
-comp_28=`  ret = saturate(c / (0.82 + 0.30 * c));
-comp_29=`}
+comp_26=`  // Lifted, because the game dims what is behind the notes: black stays black.
+comp_27=`  c = pow(max(c - 0.006, 0), 0.82) * 1.55;
+comp_28=`  c += (tex2D(sampler_noise_hq, uv * float2(3.1, 1.9) + rand_frame.xy).x - 0.5) * 0.018;
+comp_29=`  ret = saturate(c / (0.82 + 0.30 * c));
+comp_30=`}

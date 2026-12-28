@@ -232,15 +232,16 @@ comp_17=`    float a = atan2(d.y, d.x * asp) + q1 * 0.35;
 comp_18=`    a = abs(frac(a * 0.4775) - 0.5) / 0.4775;
 comp_19=`    float2 g = float2(cos(a) / asp, sin(a)) * (0.10 + r * 0.62);
 comp_20=`    float3 e = tex2D(sampler_main, core + g).xyz;
-comp_21=`    c = max(c, e.xzy * float3(1.0, 0.55, 0.8) * q18 * smoothstep(0.12, 0.65, r) * 0.9);
+comp_21=`    c = max(c, dot(e, float3(0.5, 0.35, 0.35)) * float3(1.0, 0.08, 0.10) * q18 * smoothstep(0.12, 0.65, r) * 0.9);
 comp_22=`    float2 z = core + d * (0.62 - 0.10 * q3);
-comp_23=`    c = max(c, tex2D(sampler_main, z).zxy * q18 * 0.30);
+comp_23=`    c = max(c, dot(tex2D(sampler_main, z).xyz, float3(0.4, 0.4, 0.4)) * float3(0.65, 0.05, 0.30) * q18 * 0.45);
 comp_24=`  }
 comp_25=`  float3 b = GetBlur1(uv) * 0.20 + GetBlur2(uv) * 0.32 + GetBlur3(uv) * (0.22 + 0.25 * q3);
 comp_26=`  c += b * b * 2.2 + b * 0.10;
 comp_27=`  float2 vg = (uv - 0.5) * 2;
 comp_28=`  c *= 1 - 0.50 * pow(saturate(dot(vg, vg) * 0.55), 1.5);
-comp_29=`  c = c * 1.25 - 0.012;
-comp_30=`  c += (tex2D(sampler_noise_hq, uv * float2(3.1, 1.9) + rand_frame.xy).x - 0.5) * 0.018;
-comp_31=`  ret = saturate(c / (0.82 + 0.30 * c));
-comp_32=`}
+comp_29=`  // Lifted, because the game dims what is behind the notes: black stays black.
+comp_30=`  c = pow(max(c - 0.006, 0), 0.82) * 1.55;
+comp_31=`  c += (tex2D(sampler_noise_hq, uv * float2(3.1, 1.9) + rand_frame.xy).x - 0.5) * 0.018;
+comp_32=`  ret = saturate(c / (0.82 + 0.30 * c));
+comp_33=`}
