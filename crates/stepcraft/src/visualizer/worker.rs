@@ -23,6 +23,7 @@ use stepcraft_audio::PcmTap;
 use stepcraft_config::VisualizerPresets;
 use stepcraft_render::FrameStream;
 
+use super::pace::{GameFrames, Pace};
 use super::presets::{self, Energy, Picks, Rotation};
 use super::projectm::{self, Api};
 use super::quality::{self, CostModel, Measured, Plan, Res, Treatment};
@@ -244,6 +245,8 @@ pub struct Shared {
     pub current: Mutex<String>,
     /// The colours of the frames showing.
     pub tint: Mutex<Tint>,
+    /// The game's own frames, to stay out of their way.
+    pub frames: GameFrames,
 }
 
 impl Shared {
@@ -256,6 +259,7 @@ impl Shared {
             gpu: Mutex::new(String::new()),
             current: Mutex::new(String::new()),
             tint: Mutex::new(Tint::default()),
+            frames: GameFrames::default(),
         }
     }
 
@@ -465,7 +469,7 @@ fn run_inner(
     // When the last scan found nothing: look again now and then.
     let mut empty_since: Option<Instant> = None;
     let mut pcm = Vec::with_capacity(stepcraft_audio::PCM_RING);
-    let frame_time = Duration::from_secs_f64(1.0 / f64::from(FPS));
+    let mut pace = Pace::new(Duration::from_secs_f64(1.0 / f64::from(FPS)));
     let mut was_active = false;
     // Seconds rendered without one lit pixel (a driver that won't draw
     // into a hidden window gives only black).
@@ -792,10 +796,7 @@ fn run_inner(
             ahead = 0;
         }
         if half_rate && frame_no % 2 == 1 {
-            let spent = started.elapsed();
-            if spent < frame_time {
-                std::thread::sleep(frame_time - spent);
-            }
+            pace.wait(&shared.frames, &shared.stop);
             continue;
         }
         let timed = match (timer.as_mut(), current) {
@@ -907,10 +908,7 @@ fn run_inner(
             }
         }
 
-        let spent = started.elapsed();
-        if spent < frame_time {
-            std::thread::sleep(frame_time - spent);
-        }
+        pace.wait(&shared.frames, &shared.stop);
     }
     readback.free(&gl);
     if let Some(t) = timer.as_mut() {

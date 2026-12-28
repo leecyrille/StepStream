@@ -15,6 +15,7 @@
 
 pub mod bench;
 pub mod offer;
+mod pace;
 pub mod presets;
 mod projectm;
 pub mod quality;
@@ -211,6 +212,17 @@ pub struct Visualizer {
 }
 
 impl Visualizer {
+    /// The game has sent a frame to the GPU: call it right after, so that
+    /// projectM draws behind it (`pace.rs`).
+    pub fn frame_sent(&self) {
+        if let State::Live(live) = &self.state {
+            live.shared.frames.sent();
+            if let Some(t) = &live.thread {
+                t.thread().unpark();
+            }
+        }
+    }
+
     /// `video` is None where no window exists (tests): only the stand-in.
     pub fn new(video: Option<sdl3::VideoSubsystem>) -> Self {
         Visualizer {

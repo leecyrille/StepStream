@@ -1712,6 +1712,10 @@ Decided with Lee (Dec 2026); the reasons are kept in
   RTX 2080 Ti) scaled by this machine's factor per size. Costs measured with an older table
   (`COST_TABLE`, bumped when the shipped projectM changes speed) start over; the time to copy a frame out is kept. A preset that runs over
   1.5x the budget while showing is re-planned at once.
+- projectM draws at 60 frames a second, each right after the game has sent one of its own frames to the GPU, the one
+  closest to when it is due (`visualizer/pace.rs`). A GPU can't leave off a preset halfway, so one that started just
+  before the game's frame held that up: at 144 Hz on the RTX 2080 Ti 4 game frames in 100 started over 1 ms late
+  while projectM ran, against 1 in 700 without it (Dec 2026). A game slower than 60 gets one preset frame per frame.
 - Benchmark: offered on the first run on a GPU ("Tune the visualizer for this
   PC?", Run it now / Later) and again when the largest useful size or the cost table changes; Settings
   > Display "Benchmark visualizer" any time. It runs `stepcraft visualizer-bench

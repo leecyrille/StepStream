@@ -2577,6 +2577,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
             if let Err(e) = frame.end() {
                 log::warn!("frame: {e}");
             }
+            ctx.visualizer.frame_sent();
         }
         if !first_frame_logged {
             first_frame_logged = true;
