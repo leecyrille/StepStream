@@ -1113,9 +1113,8 @@ Windows, Linux and Batocera. The settings keep `\\computer\share\folder` on Wind
   there is one; else as root (Batocera) `mount.cifs` puts it under `/run/stepstream/net/<computer>/<share>`,
   and as anyone else GNOME's `gio mount` does. Without the program it needs, the game says which one is missing.
 - **Signing in**: guest first, then "Sign in with a name and password". Windows keeps it in its Credential
-  Manager. On Batocera it is in `network/<computer>.cred` in the config folder, readable by root alone, but
-  Batocera shares that folder on the network itself: use an account that can only read the songs. On other
-  Linux systems `gio` hands it to the desktop's keyring. It is never in settings.toml, in the
+  Manager. On Linux it is in `network/<computer>.cred` in the config folder, readable by that user alone.
+  Batocera shares that folder on the network itself: use an account that can only read the songs. It is never in settings.toml, in the
   log or in a problem report, and reports have the computer's name taken out.
 - **Slow, asleep or offline**: the start never waits for a network folder; the wheel opens from the cache with
   the songs of every folder that was there last time. Folders are opened side by side (30 s each at most, for

@@ -208,7 +208,15 @@ pub fn connect(config: &Path, at: &Address, ip: IpAddr) -> Result<(), Fail> {
         if dir.is_dir() {
             return Ok(());
         }
-        mount_gio(&at.root().url(), cred)
+        mount_gio(&at.root().url(), cred)?;
+        // The folder shows up a moment after `gio` is done.
+        for _ in 0..20 {
+            if std::fs::read_dir(&dir).is_ok() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        Ok(())
     }
 }
 
@@ -285,6 +293,11 @@ fn mount_gio(url: &str, cred: Option<&Path>) -> Result<(), Fail> {
         return Ok(());
     }
     log::info!("gio mount {url}: {}", ran.err.trim());
+    // A wrong password: it asks again, finds no more answers and gives up
+    // without a word.
+    if ran.err.trim().is_empty() && ran.out.contains("Authentication Required") {
+        return Err(Fail::SignIn);
+    }
     Err(gio_error(&ran.err))
 }
 

@@ -788,7 +788,10 @@ fn network(config: &Path, address: Option<&str>, name: Option<String>) -> Result
     let at = Address::parse(text)
         .or_else(|| Address::parse(&format!("//{text}")))
         .with_context(|| format!("{text} isn't a network address"))?;
-    let say = |f: net::Fail| anyhow::anyhow!(f.say(&at.text()));
+    let say = |f: net::Fail| match f {
+        net::Fail::NoComputer | net::Fail::Slow => anyhow::anyhow!(f.say(&at.server)),
+        f => anyhow::anyhow!(f.say(&at.text())),
+    };
     if let Some(name) = name {
         eprintln!("Password:");
         let mut password = String::new();
