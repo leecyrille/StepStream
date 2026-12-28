@@ -541,7 +541,7 @@ impl Online {
                 let q = Queued {
                     user,
                     path: "/api/results/add".into(),
-                    body: json!({ "results": [{ "id": id, "data": item }] }),
+                    body: json!({ "results": [{ "id": id, "data": results::sent_as(item) }] }),
                     chart: None,
                 };
                 // Written before the count moves on: after a crash in between

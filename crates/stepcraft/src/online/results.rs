@@ -56,6 +56,14 @@ pub struct Best {
     pub score: stepcraft_config::Score,
 }
 
+/// An item as it is sent. Not `json!(item)`: that turns every short number (an
+/// `f32`, 8.15) into a long one (8.149999618530273), and the item is then up to
+/// twice as long as [`news`] made it, too long for the server.
+pub fn sent_as(item: &Item) -> serde_json::Value {
+    let text = serde_json::to_string(item).unwrap_or_default();
+    serde_json::from_str(&text).unwrap_or_default()
+}
+
 /// An item's id: the same for the same item, whichever copy of this folder
 /// sends it, and never the same for another. So an item that is sent twice (a
 /// crash in between, or a PC set up from another's files) counts once.
@@ -317,7 +325,8 @@ mod tests {
         assert_eq!(items.iter().map(|i| i.plays).sum::<u32>(), 150);
         assert_eq!(items.iter().map(|i| i.skill.len()).sum::<usize>(), 150);
         for i in &items {
-            assert!(serde_json::to_string(i).unwrap().len() < 60_000);
+            // What the server measures (Dec 28: Lee's first item was refused).
+            assert!(sent_as(i).to_string().len() < 45_000);
         }
     }
 }
