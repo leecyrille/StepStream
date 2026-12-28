@@ -28,6 +28,14 @@ pub const YELLOW: Color = Color::hex(0xFFE14A);
 const YELLOW_INK: Color = Color::hex(0x2A0019);
 const DARK_INK: Color = Color::hex(0x1C1300);
 
+/// The key hints along the bottom of the screens that look like the pickers.
+pub const HINTS: ui::HintStyle = ui::HintStyle {
+    min_w: 68.0,
+    gap: 12.0,
+    px: 22.0,
+    color: Color::WHITE,
+};
+
 /// Where the leaning line through `x` (at [`AXIS`]) is at height `y`.
 pub fn lean_x(x: f32, y: f32) -> f32 {
     x + (AXIS - y) * LEAN

@@ -59,11 +59,12 @@ use stepcraft_render::{
 use super::menu::look;
 use super::{Next, PlayRequest, PracticeRequest};
 use crate::app::{Ctx, Input, Session, TextKey};
+use crate::hints::Press;
 use crate::images::{Decode, ImageLoader, Job, TextureCache};
 use crate::library::{MenuPick, SongMeta};
 use crate::logo_colors::{LogoColors, LogoFade};
 use crate::theme::{self, pal, player_color, rgb8, H, W};
-use crate::ui::{self, hit, Cap};
+use crate::ui::{self, hit, HintStyle};
 use crate::visualizer;
 
 pub(crate) use menu::shortcut;
@@ -1992,7 +1993,7 @@ impl WheelScreen {
         self.draw_header(ctx, frame, &mut hits);
         self.draw_grid(ctx, frame, &mut hits);
         self.draw_menu(ctx, frame, &mut hits);
-        self.draw_footer(ctx, frame, &mut hits);
+        self.draw_footer(ctx, frame);
         self.draw_notice(ctx, frame);
         self.draw_double_tap(ctx, frame);
         ui::quit_hold(frame, ctx, self.flow.quit_progress(ctx.now));
@@ -2012,6 +2013,7 @@ impl WheelScreen {
         let f = &ctx.fonts;
         let w = 640.0;
         let r = Rect::new((W - w) * 0.5, H - 200.0, w, 72.0);
+        ctx.hints.add(r, Press::Tap(Action::Start));
         ui::card(
             frame,
             r,
@@ -2074,19 +2076,13 @@ impl WheelScreen {
     }
 
     /// Key hints along the bottom, the in-song hint and the logo on the right.
-    fn draw_footer(&self, ctx: &Ctx, frame: &mut Frame<'_>, hits: &mut Hits) {
+    fn draw_footer(&self, ctx: &Ctx, frame: &mut Frame<'_>) {
         let f = &ctx.fonts;
         let cy = H - 45.0;
         let mut x = PANEL_X;
-        for (cap, filled, text) in self.footer_items(ctx) {
-            let left = x;
-            x += ui::keycap(frame, f, x, cy, cap, filled, 68.0) + 10.0;
-            ui::label(frame, f.body, text, x, cy, 19.0, pal().muted, Align::Left);
-            x += frame.measure_text(f.body, text, 19.0)[0];
-            if matches!(cap, Cap::Text("HOLD START")) {
-                hits.more = Some(Rect::new(left, cy - 20.0, x - left, 40.0));
-            }
-            x += 36.0;
+        let look = HintStyle::small(pal().muted);
+        for item in self.footer_items(ctx) {
+            x = ui::key_hint(ctx, frame, &look, x, cy, item) + 36.0;
         }
         // The small logo in the bottom-right corner, the hint left of it.
         let lw = ui::brand_logo(
@@ -2980,11 +2976,18 @@ impl WheelScreen {
                 );
             }
             for (p, pick) in picks.iter().enumerate() {
-                if *pick != Some(c.index) {
-                    continue;
-                }
                 let sr = Rect::new(slots_x + p as f32 * (slot_w + 8.0), cy - 17.0, slot_w, 34.0);
                 let pc = player_color(p + 1);
+                if n > 1 {
+                    // Each player's place picks theirs.
+                    hits.charts.push((sr, p, c.index));
+                }
+                if *pick != Some(c.index) {
+                    if n > 1 && hit(ctx.pointer.pos, sr) {
+                        frame.round_border(sr, 8.0, 2.0, pc);
+                    }
+                    continue;
+                }
                 frame.round_rect(sr, 8.0, pc);
                 let px = if n <= 2 { 22.0 } else { 18.0 };
                 ui::spaced(
@@ -2999,7 +3002,7 @@ impl WheelScreen {
                     Align::Center,
                 );
             }
-            hits.charts.push((rr, c.index));
+            hits.charts.push((rr, 0, c.index));
             ry += row_h + gap;
         }
         if charts.len() > max_rows {
@@ -3770,10 +3773,6 @@ impl WheelScreen {
             }
             return Next::Stay;
         }
-        if inside(hits.back) {
-            self.remember(ctx);
-            return Next::Menu;
-        }
         if inside(hits.prev) {
             self.wheel.prev_group();
             self.anim = 0.0;
@@ -3801,14 +3800,14 @@ impl WheelScreen {
             self.anim = 0.0;
             return Next::Stay;
         }
-        if let Some((_, chart)) = hits.charts.iter().find(|(r, _)| r.contains(c)) {
+        if let Some(&(_, p, chart)) = hits.charts.iter().find(|h| h.0.contains(c)) {
             if let Some(song) = self.selected_song() {
                 if self.overrides_song != Some(song) {
                     self.overrides = vec![None; self.session.players()];
                     self.overrides_song = Some(song);
                 }
-                self.overrides[0] = Some(*chart);
-                self.note_nominal(0);
+                self.overrides[p] = Some(chart);
+                self.note_nominal(p);
                 self.save_nominals(ctx);
                 if ctx.pointer.double {
                     return self.play(ctx);
@@ -3864,10 +3863,6 @@ impl WheelScreen {
         if hits.filter.is_some_and(|r| r.contains(c)) {
             self.toggle_show_all();
             return Next::Stay;
-        }
-        if hits.back.is_some_and(|r| r.contains(c)) && ctx.has_launcher {
-            self.remember(ctx);
-            return Next::Menu;
         }
         for (k, _) in self.folder_visible() {
             let (r, _, al) = Self::row_rect(k as f32 + self.anim);
@@ -4280,21 +4275,30 @@ impl WheelScreen {
         self.draw_folder_art(ctx, frame, ar, row, 1.0);
         frame.round_border(ar, 4.0, 1.5, pal().outline.with_alpha(0.6));
         let mut ty = y + 250.0;
-        for t in [
-            if row == Folder::Training {
-                "START opens training"
-            } else {
-                "START opens the group"
-            },
-            "BACK on a song list comes back here",
-            if self.folder_parent.is_some() {
-                "BACK here goes up to all groups"
-            } else if self.kiosk {
-                "BACK here starts over"
-            } else {
-                "BACK here returns to the launcher"
-            },
+        let open = if row == Folder::Training {
+            "START opens training"
+        } else {
+            "START opens the group"
+        };
+        for (press, t) in [
+            (Some(Press::Tap(Action::Start)), open),
+            (None, "BACK on a song list comes back here"),
+            (
+                Some(Press::Tap(Action::Back)),
+                if self.folder_parent.is_some() {
+                    "BACK here goes up to all groups"
+                } else if self.kiosk {
+                    "BACK here starts over"
+                } else {
+                    "BACK here returns to the launcher"
+                },
+            ),
         ] {
+            if let Some(press) = press {
+                let line = Rect::new(x + 8.0, ty - 13.0, 0.0, 26.0);
+                let end = line.x + frame.measure_text(f.body, t, 21.0)[0];
+                ui::hint_press(ctx, frame, press, line, end);
+            }
             ui::label(
                 frame,
                 f.body,
@@ -4316,7 +4320,6 @@ type GroupCounts = ((DifficultyRange, bool), Vec<usize>);
 /// Clickable areas from the last draw (they depend on measured text).
 #[derive(Debug, Clone, Default)]
 struct Hits {
-    back: Option<Rect>,
     prev: Option<Rect>,
     next: Option<Rect>,
     filter: Option<Rect>,
@@ -4325,10 +4328,9 @@ struct Hits {
     /// The ESC cap in the search box (ends the search).
     search_clear: Option<Rect>,
     tabs: Vec<(Rect, usize)>,
-    /// Chart rows of the selected song: (rect, simfile chart index).
-    charts: Vec<(Rect, usize)>,
-    /// The HOLD START hint (a click opens the Start menu).
-    more: Option<Rect>,
+    /// Chart rows of the selected song: (rect, whose (0-based), simfile chart
+    /// index). A player's place in the row comes before the row.
+    charts: Vec<(Rect, usize, usize)>,
     /// Start menu rows, and its range row's arrows (true: up).
     menu: Vec<(Rect, menu::Item)>,
     range: Vec<(Rect, bool)>,

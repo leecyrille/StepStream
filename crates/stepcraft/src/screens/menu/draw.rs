@@ -9,8 +9,9 @@ use super::look::{
 use super::turn::{self, Open, Upright};
 use super::{quit_caps, Confirm, Item, MenuScreen, Step, Versus, CONFIRM_KEYS, CONFIRM_SECS};
 use crate::app::Ctx;
+use crate::hints::Press;
 use crate::theme::{self, pal, H, W};
-use crate::ui::{self, hit, Dir};
+use crate::ui::{self, hit, Cap, Dir};
 use crate::visualizer;
 use stepcraft_config::bindings::Action;
 
@@ -323,6 +324,8 @@ enum Key<'a> {
 const LEFT_RIGHT: Key<'static> = Key::Arrows(&[Dir::Left, Dir::Right]);
 const UP_DOWN: Key<'static> = Key::Arrows(&[Dir::Up, Dir::Down]);
 const START: Key<'static> = Key::Text("START");
+/// What the hint that closes the game says.
+const QUIT: &str = "Quit";
 
 /// The visualizer behind the pickers.
 pub fn backdrop(ctx: &Ctx, frame: &mut Frame<'_>) {
@@ -467,7 +470,7 @@ impl MenuScreen {
             NEAR_BLACK.with_alpha(BAR_ALPHA),
         );
         let caps = quit_caps(&ctx.footer);
-        let quit = (Key::Text(caps.last().map_or("HOLD ESC", |c| c)), "Quit");
+        let quit = (Key::Text(caps.last().map_or("HOLD ESC", |c| c)), QUIT);
         let back = (Key::Text("BACK"), "Play mode");
         let mut keys: Vec<(Key<'_>, &str)> = match (self.step, &self.versus) {
             (Step::Mode, _) => {
@@ -535,6 +538,12 @@ impl MenuScreen {
             );
             right -= frame.measure_text(f.body, by, 20.0)[0] + 24.0;
         }
+        // The mouse picks for whoever hasn't yet, as player 1's buttons do.
+        if let Some(v) = &self.versus {
+            let next = (0..v.players()).find(|&p| !v.ready[p]).unwrap_or(0);
+            let who = if v.seat(0).is_some() { 0 } else { next };
+            ctx.hints.set_player(who as u8 + 1);
+        }
         let mut x = 60.0;
         for (key, what) in keys {
             let text_w = frame.measure_text(f.body, what, 22.0)[0];
@@ -552,6 +561,26 @@ impl MenuScreen {
                 (Color::WHITE, NEAR_BLACK)
             };
             let mid = x + cap_w * 0.5;
+            let cap = Rect::new(x, cy - 20.0, cap_w, 40.0);
+            let end = x + cap_w + 14.0 + text_w;
+            match key {
+                _ if what == QUIT => ui::hint_press(ctx, frame, Press::Quit, cap, end),
+                // Player 1's BACK leaves the others' picks alone; the right
+                // mouse button undoes the last one, whoever made it.
+                Key::Text("BACK") if self.versus.is_some() => {
+                    ui::hint_press(ctx, frame, Press::RightClick, cap, end);
+                }
+                Key::Text(t) => ui::hint_area(ctx, frame, Cap::Text(t), cap, end),
+                Key::Arrows([Dir::Down]) => {
+                    ui::hint_press(ctx, frame, Press::Tap(Action::Down), cap, end);
+                }
+                Key::Arrows([Dir::Up]) => {
+                    let to = Press::Click(settings_button().center());
+                    ui::hint_press(ctx, frame, to, cap, end);
+                }
+                Key::Arrows([Dir::Up, ..]) => ui::hint_area(ctx, frame, Cap::UpDown, cap, end),
+                Key::Arrows(_) => ui::hint_area(ctx, frame, Cap::LeftRight, cap, end),
+            }
             Slab::at(mid, cy, cap_w, 40.0).fill(frame, bg);
             match key {
                 Key::Text(t) => {
@@ -1313,6 +1342,7 @@ impl MenuScreen {
     }
 
     fn draw_confirm(&self, ctx: &Ctx, frame: &mut Frame<'_>, c: &Confirm) {
+        ctx.hints.clear();
         let f = &ctx.fonts;
         frame.rect(Rect::new(0.0, 0.0, W, H), pal().background.with_alpha(0.85));
         let dw = 820.0;

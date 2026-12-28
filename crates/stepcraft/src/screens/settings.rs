@@ -38,7 +38,7 @@ use crate::app::{Ctx, Input, Request, TextKey};
 use crate::net::Fail;
 use crate::pace::Detail;
 use crate::theme::{self, pal, H, W};
-use crate::ui::{self, hit, Dir};
+use crate::ui::{self, hit, Cap, Dir};
 
 // Layout from the Settings mockup: section list on the left, one big
 // panel on the right, key hints along the bottom.
@@ -385,6 +385,8 @@ pub struct SettingsScreen {
     /// Repeats of the click being held on a value's arrows.
     held_steps: u32,
     scroll: usize,
+    /// The mouse holds the scroll bar.
+    scrolling: bool,
     slot: u8,
     layer: BindingLayer,
     listen: Option<Listen>,
@@ -444,6 +446,7 @@ impl SettingsScreen {
             message: None,
             confirm_reset: false,
             held_steps: 0,
+            scrolling: false,
             repeat: None,
             chip_cache: Default::default(),
             opt: OptState::default(),
@@ -3038,11 +3041,6 @@ impl SettingsScreen {
 
     // ---- mouse ------------------------------------------------------------------------
 
-    /// The BACK key hint in the footer (clicking it leaves Settings).
-    fn back_button() -> Rect {
-        Rect::new(BACK_HINT_X, H - 36.0 - 34.0, 160.0, 34.0)
-    }
-
     fn tab_rect(i: usize) -> Rect {
         Rect::new(TABS_X, TOP + i as f32 * (TAB_H + TAB_GAP), TABS_W, TAB_H)
     }
@@ -3123,13 +3121,63 @@ impl SettingsScreen {
         out
     }
 
+    /// Shows the rows from `first` on; the focus goes along, or it would
+    /// pull them back.
+    fn scroll_to(&mut self, first: usize, per: usize) {
+        self.scroll = first;
+        if self.column == Column::Rows && self.entry.is_none() {
+            self.row = self.row.clamp(first, first + per.max(1) - 1);
+        }
+    }
+
+    /// Where the scroll bar runs, and the height of what moves in it, when
+    /// `n` rows are more than fit.
+    fn scroll_bar(&self, n: usize) -> Option<(Rect, f32)> {
+        let per = self.per_page();
+        let x = CONTENT_X + self.content_w() + 18.0;
+        let h = per as f32 * (ROW_H + ROW_GAP) - ROW_GAP;
+        let track = Rect::new(x, self.rows_top(), 6.0, h);
+        (n > per).then(|| (track, h * per as f32 / n as f32))
+    }
+
+    /// The scroll bar: a click in it or a drag goes there. True: it has the
+    /// mouse.
+    fn scroll_mouse(&mut self, ctx: &mut Ctx) -> bool {
+        let n = self.rows(ctx).len();
+        let Some((track, h)) = self.scroll_bar(n) else {
+            self.scrolling = false;
+            return false;
+        };
+        // Easier to hit than it is wide.
+        let wide = Rect::new(track.x - 12.0, track.y, track.w + 24.0, track.h);
+        if hit(ctx.pointer.click, wide) {
+            ctx.pointer.take_click();
+            self.scrolling = true;
+        }
+        if !self.scrolling {
+            return false;
+        }
+        if let Some([_, y]) = ctx.pointer.pos {
+            let per = self.per_page();
+            let at = (y - h * 0.5 - track.y) / (track.h - h);
+            let first = at.clamp(0.0, 1.0) * (n - per) as f32;
+            self.scroll_to(first.round() as usize, per);
+        }
+        ctx.pointer.repeat = None;
+        self.scrolling = ctx.pointer.down;
+        true
+    }
+
     fn update_mouse(&mut self, ctx: &mut Ctx) -> Next {
         let scroll = ctx.pointer.take_scroll();
         if scroll != 0 {
             let n = self.rows(ctx).len();
             let per = self.per_page();
-            self.scroll =
-                (self.scroll as i32 + scroll).clamp(0, n.saturating_sub(per) as i32) as usize;
+            let last = n.saturating_sub(per) as i32;
+            self.scroll_to((self.scroll as i32 + scroll).clamp(0, last) as usize, per);
+        }
+        if self.scroll_mouse(ctx) {
+            return Next::Stay;
         }
         if ctx.pointer.take_right_click() {
             if self.entry.is_some() {
@@ -3171,9 +3219,6 @@ impl SettingsScreen {
                 }
                 return Next::Stay;
             }
-        }
-        if Self::back_button().contains(c) {
-            return Next::Menu;
         }
         for (i, tab) in TABS.iter().enumerate() {
             if Self::tab_rect(i).contains(c) {
@@ -3397,19 +3442,16 @@ impl SettingsScreen {
                 self.draw_row(ctx, frame, i, row, r);
             }
         }
-        let per = self.per_page();
-        if rows.len() > per {
-            let top = self.rows_top();
-            let track = Rect::new(
-                CONTENT_X + self.content_w() + 18.0,
-                top,
-                6.0,
-                per as f32 * (ROW_H + ROW_GAP) - ROW_GAP,
-            );
+        if let Some((track, h)) = self.scroll_bar(rows.len()) {
+            let rest = rows.len() - self.per_page();
+            let y = track.y + (track.h - h) * self.scroll as f32 / rest as f32;
             frame.round_rect(track, 3.0, pal().outline.with_alpha(0.25));
-            let h = track.h * per as f32 / rows.len() as f32;
-            let y = track.y + (track.h - h) * self.scroll as f32 / (rows.len() - per) as f32;
-            frame.round_rect(Rect::new(track.x, y, 6.0, h), 3.0, pal().outline);
+            let color = if self.scrolling {
+                pal().accent
+            } else {
+                pal().outline
+            };
+            frame.round_rect(Rect::new(track.x, y, 6.0, h), 3.0, color);
         }
 
         match self.tab() {
@@ -3476,6 +3518,16 @@ impl SettingsScreen {
                 None => frame.measure_text(f.xbold, cap, px)[0] + if filled { 24.0 } else { 20.0 },
             };
             let r = Rect::new(*x, cy - 16.0, cw, 32.0);
+            // Waiting for a button to bind, a click anywhere cancels.
+            if self.listen.is_none() {
+                let keys = match arrows {
+                    Some([Dir::Up, _]) => Cap::UpDown,
+                    Some(_) => Cap::LeftRight,
+                    None => Cap::Text(cap),
+                };
+                let end = *x + cw + 10.0 + frame.measure_text(f.body, text, px)[0];
+                ui::hint_area(ctx, frame, keys, r, end);
+            }
             if filled {
                 frame.round_rect(r, 9.0, pal().accent);
             } else {
@@ -4480,9 +4532,6 @@ fn draw_xinput_note(ctx: &Ctx, frame: &mut Frame<'_>) {
         );
     }
 }
-
-/// Where the BACK hint sits in the footer (after the arrows and START hints).
-const BACK_HINT_X: f32 = 690.0;
 
 /// A square outlined button with a triangle (the mockup's arrow buttons).
 fn square_arrow(frame: &mut Frame<'_>, r: Rect, dir: Dir, enabled: bool, hot: bool) {

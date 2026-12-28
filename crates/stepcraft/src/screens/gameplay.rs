@@ -44,6 +44,7 @@ use super::Next;
 use crate::app::{Ctx, Input};
 use crate::autoplay::{self, AutoPlayer};
 use crate::busiest::Busiest;
+use crate::hints::Press;
 use crate::images::{decode_file, Decode};
 use crate::library::SongMeta;
 use crate::notes::{self, FieldNote, Scroll};
@@ -474,6 +475,8 @@ pub struct GameplayScreen {
     can_practice: bool,
     /// Beside the pause card while its Song speed row is used.
     busiest: Busiest,
+    /// The pause card's rows from the last draw.
+    pause_hits: std::cell::RefCell<Vec<pause::Hit>>,
     /// Song background image (tone-mapped), when the setting allows images.
     /// None: the visualizer.
     bg: Option<TextureId>,
@@ -1145,6 +1148,7 @@ impl GameplayScreen {
             practice: None,
             can_practice: ctx.nonstop.is_none(),
             busiest: Default::default(),
+            pause_hits: Default::default(),
             idle_pause: false,
             rewind: None,
             paused_at: 0.0,
@@ -2371,9 +2375,13 @@ impl GameplayScreen {
             }
         }
 
-        match self.update_practice_mouse(ctx) {
-            Next::Stay => {}
-            n => return n,
+        let next = if self.practice.is_some() {
+            self.update_practice_mouse(ctx)
+        } else {
+            self.update_pause_mouse(ctx)
+        };
+        if !matches!(next, Next::Stay) {
+            return next;
         }
 
         // Start / Back (pause, exits, quit) and arrows.
@@ -2393,7 +2401,7 @@ impl GameplayScreen {
             }
             // Feet move while paused: a hold goes on (or doesn't) by where
             // they are when the song is back at the pause.
-            if matches!(self.state, State::Paused) && !self.autoplay {
+            if matches!(self.state, State::Paused) && !self.autoplay && !i.mouse {
                 let pl = usize::from(i.player).wrapping_sub(1);
                 if let (Some(pl), Some(col)) = (self.players.get_mut(pl), column(i.action, i.side))
                 {
@@ -3012,6 +3020,7 @@ impl GameplayScreen {
         let paused = idle || screen == FlowScreen::Paused;
         let key = if idle { "BACK" } else { "START" };
         frame.rect(Rect::new(0.0, 0.0, W, H), Color::rgba(0.0, 0.0, 0.0, 0.6));
+        self.pause_hits.borrow_mut().clear();
         // Room for the small logo above the title.
         let logo_h = if ctx.logo.is_some() {
             ui::BRAND_LOGO_H
@@ -3069,13 +3078,17 @@ impl GameplayScreen {
             self.draw_pause_rows(ctx, frame, r.x + 48.0, y, pw - 96.0);
             y += rows;
         }
-        let line = |frame: &mut Frame<'_>, y: f32, pre: &str, post: &str| {
+        let line = |frame: &mut Frame<'_>, y: f32, pre: &str, post: &str, press: Press| {
             let (px, kw) = (24.0, frame.measure_text(f.bold, key, 24.0)[0] + 20.0);
             let pre_w = frame.measure_text(f.semi, pre, px)[0];
             let post_w = frame.measure_text(f.semi, post, px)[0];
             let total = pre_w + 6.0 + kw + 6.0 + post_w;
             let mut x = cx - total * 0.5;
             let cy = y + 14.0;
+            if paused {
+                let words = Rect::new(x, cy - 16.0, pre_w, 32.0);
+                ui::hint_press(ctx, frame, press, words, x + total);
+            }
             ui::label(frame, f.semi, pre, x, cy, px, pal().text, Align::Left);
             x += pre_w + 6.0;
             frame.round_rect(Rect::new(x, cy - 16.0, kw, 32.0), 8.0, pal().accent);
@@ -3100,10 +3113,11 @@ impl GameplayScreen {
             } else {
                 "to change and resume"
             };
-            line(frame, y, "Tap", post);
+            line(frame, y, "Tap", post, Press::Tap(Action::Start));
             y += 29.0 + 18.0;
         }
-        line(frame, y, "Hold", "to exit song");
+        let exit = Press::Hold(if idle { Action::Back } else { Action::Start });
+        line(frame, y, "Hold", "to exit song", exit);
         y += 29.0 + 18.0;
         if idle {
             ui::label(

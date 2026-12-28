@@ -49,7 +49,7 @@ use crate::busiest::{self, Busiest};
 use crate::images::{decode_file, Decode};
 use crate::preview::{ModPreview, Pattern, PreviewSpec, Scratch};
 use crate::theme::{self, pal, player_color, H, W};
-use crate::ui::{self, Cap, Dir};
+use crate::ui::{self, Cap, Dir, HintStyle};
 
 const REPEAT_DELAY: f64 = 0.40;
 const REPEAT_EVERY: f64 = 0.06;
@@ -72,6 +72,8 @@ const EDGE: Color = Color::hex(0x24242C);
 const INK: Color = Color::hex(0x07070B);
 const OK_GREEN: Color = Color::hex(0x5BE37A);
 const LAVENDER: Color = Color::hex(0xC9CCF0);
+/// How much of a cell's end its ◀ or ▶ takes.
+const CELL_ARROW: f32 = 40.0;
 const CARD_GAP: f32 = 8.0;
 const CARD_TEXT: f32 = 13.5;
 
@@ -389,6 +391,10 @@ enum Hit {
         player: usize,
     },
     Toggle {
+        row: usize,
+    },
+    /// "NEW? TRY C150".
+    Try {
         row: usize,
     },
     /// The explainer covers whatever is beneath it.
@@ -1042,23 +1048,22 @@ impl ModifiersScreen {
             return self.leave_to(ctx, Next::Wheel);
         }
         let hit_at = |hits: &[(Rect, Hit)], pt: [f32; 2]| {
-            hits.iter()
-                .rev()
-                .find(|(r, _)| r.contains(pt))
-                .map(|(_, h)| *h)
+            hits.iter().rev().find(|(r, _)| r.contains(pt)).copied()
         };
-        if ctx.pointer.moved {
+        // Once ready, only a click changes that.
+        if ctx.pointer.moved && !self.cursors[0].ready {
             if let Some(pos) = ctx.pointer.pos {
                 let h = hit_at(&self.hits.borrow(), pos);
-                match h {
+                match h.map(|h| h.1) {
                     Some(Hit::Chip { row, opt }) => {
                         self.focus(ctx, 0, row);
                         self.cursors[0].opt = opt;
                     }
                     Some(Hit::Card { opt, .. }) => self.cursors[0].opt = opt,
-                    Some(Hit::Step { row, .. }) | Some(Hit::Toggle { row }) => {
+                    Some(Hit::Step { row, .. } | Hit::Toggle { row } | Hit::Try { row }) => {
                         self.focus(ctx, 0, row)
                     }
+                    // The others' cursors stay where they put them.
                     Some(Hit::Cell { row, player: 0 }) => self.focus(ctx, 0, row),
                     _ => {}
                 }
@@ -1067,14 +1072,21 @@ impl ModifiersScreen {
         let Some((pt, held)) = ctx.pointer.take_press() else {
             return Next::Stay;
         };
-        let h = hit_at(&self.hits.borrow(), pt);
+        let Some((at, h)) = hit_at(&self.hits.borrow(), pt) else {
+            return Next::Stay;
+        };
         let rows = self.rows();
         // A held click repeats only on the ◀ ▶ steppers.
-        if held && !matches!(h, Some(Hit::Step { .. })) {
+        let repeats = match h {
+            Hit::Step { .. } => true,
+            Hit::Cell { row, .. } => rows[row].kind() == Kind::Stepper,
+            _ => false,
+        };
+        if held && !repeats {
             return Next::Stay;
         }
         match h {
-            Some(Hit::Chip { row, opt }) | Some(Hit::Card { row, opt }) => {
+            Hit::Chip { row, opt } | Hit::Card { row, opt } => {
                 self.focus(ctx, 0, row);
                 let r = rows[row];
                 match r.kind() {
@@ -1084,28 +1096,42 @@ impl ModifiersScreen {
                 self.cursors[0].opt = opt;
                 self.apply(ctx);
             }
-            Some(Hit::Step { row, dir }) => {
+            Hit::Step { row, dir } => {
                 self.focus(ctx, 0, row);
                 self.step(rows[row], 0, dir);
                 self.apply(ctx);
             }
-            Some(Hit::Toggle { row }) => {
+            Hit::Try { row } => {
+                self.focus(ctx, 0, row);
+                self.picks[0].speed = SpeedMod::C(150);
+                self.apply(ctx);
+            }
+            Hit::Toggle { row } => {
                 self.focus(ctx, 0, row);
                 self.advanced = !self.advanced;
             }
-            Some(Hit::Cell { row, player: 0 }) => {
-                self.focus(ctx, 0, row);
-                match rows[row].kind() {
-                    Kind::Ok => return self.start(ctx, 0),
-                    Kind::Many => {
-                        let opt = self.cursors[0].opt;
-                        self.toggle(rows[row], 0, opt);
+            Hit::Cell { row, player: p } => {
+                let ready = self.cursors[p].ready;
+                self.focus(ctx, p, row);
+                // Its ◀ and ▶ at the ends; between them the next value, or
+                // on and off.
+                let dir = if pt[0] < at.x + CELL_ARROW {
+                    Some(-1)
+                } else {
+                    (pt[0] >= at.x + at.w - CELL_ARROW).then_some(1)
+                };
+                match (rows[row].kind(), dir) {
+                    (Kind::Ok, _) if ready => {}
+                    (Kind::Ok, _) => return self.start(ctx, p),
+                    (Kind::Many, None) => {
+                        let opt = self.cursors[p].opt;
+                        self.toggle(rows[row], p, opt);
                         self.apply(ctx);
                     }
-                    _ => self.side(ctx, 0, 1),
+                    _ => self.side(ctx, p, dir.unwrap_or(1)),
                 }
             }
-            _ => {}
+            Hit::Cover => {}
         }
         Next::Stay
     }
@@ -1662,11 +1688,9 @@ impl ModifiersScreen {
                     ui::tri(frame, [cr.x + 18.0, cy], 11.0, Dir::Left, col);
                     ui::tri(frame, [cr.x + cr.w - 18.0, cy], 11.0, Dir::Right, col);
                 }
-                for p in 0..self.players {
-                    self.hits
-                        .borrow_mut()
-                        .push((cr, Hit::Cell { row: i, player: p }));
-                }
+                self.hits
+                    .borrow_mut()
+                    .push((cr, Hit::Cell { row: i, player: 0 }));
                 return;
             }
             for p in 0..self.players {
@@ -1783,6 +1807,7 @@ impl ModifiersScreen {
             let t = "NEW? TRY C150";
             let tw = frame.measure_text(f.xbold, t, 15.0)[0] + 18.0;
             let pill = Rect::new(hx, cy - 13.0, tw, 26.0);
+            self.hits.borrow_mut().push((pill, Hit::Try { row: i }));
             frame.round_rect(pill, 7.0, OK_GREEN);
             ui::label(
                 frame,
@@ -2265,10 +2290,11 @@ impl ModifiersScreen {
             row.about().to_string()
         };
         // Key hints on the right; the help fills what's left.
-        let items: [(Cap<'_>, bool, &str); 3] = [
+        let items: [(Cap<'_>, bool, &str); 4] = [
             (Cap::UpDown, false, "Row"),
             (Cap::LeftRight, false, "Change"),
             (Cap::Text("START"), true, "Toggle \u{00B7} on OK, ready"),
+            (Cap::Text("BACK"), false, "Songs"),
         ];
         let mut widths = 0.0;
         for (cap, _, text) in &items {
@@ -2291,10 +2317,12 @@ impl ModifiersScreen {
             pal().text,
             Align::Left,
         );
-        for (cap, filled, text) in items {
-            x += ui::keycap(frame, f, x, cy, cap, filled, 68.0) + 10.0;
-            ui::label(frame, f.body, text, x, cy, 19.0, pal().text, Align::Left);
-            x += frame.measure_text(f.body, text, 19.0)[0] + 28.0;
+        let look = HintStyle::small(pal().text);
+        // For whoever isn't ready yet.
+        let who = (0..self.players).find(|&p| !self.cursors[p].ready);
+        ctx.hints.set_player(who.unwrap_or(0) as u8 + 1);
+        for item in items {
+            x = ui::key_hint(ctx, frame, &look, x, cy, item) + 28.0;
         }
     }
 }
