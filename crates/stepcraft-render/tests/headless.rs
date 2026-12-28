@@ -648,3 +648,36 @@ fn leaving_out_hidden_pixels_changes_nothing() {
         }
     }
 }
+
+/// Getting letters ready ahead of time is spread over frames, and ends even
+/// when there are more than the atlas holds.
+#[test]
+fn letters_are_prepared_a_few_at_a_time() {
+    let Some(mut r) = renderer() else { return };
+    let font = r
+        .load_font(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../brand/fonts/TitanOne-Regular.ttf"
+        ))
+        .unwrap();
+    let mut warm = |sizes: std::ops::Range<u32>| {
+        for frames in 1..1000 {
+            let mut frame = r.begin_frame();
+            for px in sizes.clone() {
+                let style = TextStyle::new(px as f32).soft(4, 12);
+                frame.warm_text(font, "ABCDEFGHIJKLMNOPQRSTUVWXYZ", &style);
+            }
+            let left = frame.still_warming();
+            frame.end().unwrap();
+            if !left {
+                return frames;
+            }
+        }
+        panic!("never ready");
+    };
+    let frames = warm(100..104);
+    assert!(frames > 1, "all in one frame");
+    assert_eq!(warm(100..104), 1, "the letters weren't kept");
+    // Far too many.
+    warm(100..140);
+}

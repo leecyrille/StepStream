@@ -1,6 +1,7 @@
 //! The wgpu renderer: device setup, textures, the frame API and screenshots.
 
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use raw_window_handle::{
     DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawDisplayHandle,
@@ -248,6 +249,10 @@ pub struct Renderer {
     screenshot_requested: Option<Capture>,
     /// Screen pixels per canvas pixel text is rasterized for this frame.
     text_scale: f32,
+    /// Time spent on [`Frame::warm_text`] in this frame, and whether some of
+    /// it was left for the next one.
+    warm_time: Duration,
+    warm_left: bool,
     screenshot: Option<Image>,
 }
 
@@ -488,6 +493,8 @@ impl Renderer {
             offscreen: None,
             screenshot_requested: None,
             text_scale: 1.0,
+            warm_time: Duration::ZERO,
+            warm_left: false,
             screenshot: None,
         };
 
@@ -581,8 +588,14 @@ impl Renderer {
             s.surface.configure(&self.device, &s.config);
         }
         self.fit_atlas();
-        // Dragging a window's edge asks for every letter at many sizes:
-        // drop the old ones here, between frames, before they fill the atlas.
+        // Dragging a window's edge asks for every letter at many sizes.
+        self.make_room_for_letters();
+    }
+
+    /// If the atlas is filling up, drop the letters in it now, between
+    /// frames. Call it before something that needs many new ones: running
+    /// out of room while drawing makes a whole screen's letters again at once.
+    pub fn make_room_for_letters(&mut self) {
         if self.packer.fill_ratio() > 0.6 {
             if let Some(mark) = self.text.glyphs.mark().cloned() {
                 self.packer.reset_to(&mark);
@@ -1029,6 +1042,8 @@ impl Renderer {
         self.text.poll_loaded();
         self.draw.clear();
         self.toned_size = None;
+        self.warm_time = Duration::ZERO;
+        self.warm_left = false;
         self.text_scale = self.screen_scale().clamp(0.25, 4.0);
         if self.screenshot_requested == Some(Capture::Canvas) {
             // Also drawn at the canvas size: never blurrier than that.
@@ -1761,15 +1776,42 @@ fn align_up(v: u32, a: u32) -> u32 {
     v.div_ceil(a) * a
 }
 
-/// A text style's halo and the scale to rasterize it for, on a screen with
-/// `scale` pixels per canvas pixel.
-fn on_screen(soft: Option<text::Soft>, scale: f32) -> (Option<text::Soft>, f32) {
-    match soft {
-        Some(s) => {
-            let (s, scale) = s.on_screen(scale);
-            (Some(s), scale)
+/// The most time a frame spends on [`Frame::warm_text`].
+const WARM_BUDGET: Duration = Duration::from_millis(5);
+
+/// How the glyphs of a text style are rasterized, on a screen with `scale`
+/// pixels per canvas pixel.
+struct Raster {
+    soft: Option<text::Soft>,
+    /// Their size.
+    px: f32,
+    /// The canvas pixels one of their pixels covers.
+    k: f32,
+    /// The scale of the pixels still text snaps to.
+    snap: f32,
+}
+
+impl Raster {
+    fn new(style: &TextStyle, scale: f32) -> Self {
+        let (soft, snap) = match style.soft {
+            Some(s) => {
+                let (s, scale) = s.on_screen(scale);
+                (Some(s), scale)
+            }
+            None => (None, scale),
+        };
+        if let Some(small) = soft.map(text::Soft::shrink).filter(|k| *k < 1.0) {
+            // Exactly as big as the letters over it, and just as steady.
+            let px = f32::from(text::size_key(style.px * small));
+            return Self {
+                soft,
+                px,
+                k: style.px / px,
+                snap: 1.0,
+            };
         }
-        None => (None, scale),
+        let (px, k) = text::screen_raster(style.px, snap);
+        Self { soft, px, k, snap }
     }
 }
 
@@ -2186,19 +2228,43 @@ impl Frame<'_> {
     }
 
     /// Rasterize `text`'s glyphs now, drawing nothing, so their first real
-    /// use costs no time (blurred ones take a while).
+    /// use costs no time (blurred ones take a while). A frame does only a few
+    /// milliseconds of this: ask again in the next one while
+    /// [`Frame::still_warming`] says so.
     pub fn warm_text(&mut self, font: FontId, text: &str, style: &TextStyle) {
-        let (soft, scale) = on_screen(style.soft, self.r.text_scale);
-        let (px, _) = text::screen_raster(style.px, scale);
+        let Raster { soft, px, .. } = Raster::new(style, self.r.text_scale);
         let Renderer {
-            text: ts, packer, ..
+            text: ts,
+            packer,
+            warm_time,
+            warm_left,
+            ..
         } = &mut *self.r;
         if let Some(f) = ts.fonts.get(font.0 as usize) {
             for c in text.chars() {
                 let g = f.lookup_glyph_index(c);
+                if ts.glyphs.has(font, g, px, soft) {
+                    continue;
+                }
+                // With the atlas nearly full, more would push out what was
+                // just prepared.
+                if packer.fill_ratio() > 0.9 {
+                    return;
+                }
+                if *warm_time >= WARM_BUDGET {
+                    *warm_left = true;
+                    return;
+                }
+                let start = Instant::now();
                 ts.glyphs.get(packer, font, f, g, px, soft);
+                *warm_time += start.elapsed();
             }
         }
+    }
+
+    /// Whether [`Frame::warm_text`] left letters for the next frame.
+    pub fn still_warming(&self) -> bool {
+        self.r.warm_left
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2212,8 +2278,7 @@ impl Frame<'_> {
         color: Color,
         angle: f32,
     ) {
-        let (soft, scale) = on_screen(style.soft, self.r.text_scale);
-        let (px, k) = text::screen_raster(style.px, scale);
+        let Raster { soft, px, k, snap } = Raster::new(style, self.r.text_scale);
         let Renderer {
             text: ts,
             packer,
@@ -2247,7 +2312,7 @@ impl Frame<'_> {
             pos,
             style.px,
             style.align,
-            scale,
+            snap,
             |fi, g, x, baseline| {
                 let f = &fonts[fi as usize];
                 if let Some(gl) = glyphs.get(packer, FontId(fi), f, g, px, soft) {
