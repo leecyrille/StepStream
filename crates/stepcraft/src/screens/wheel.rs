@@ -2125,7 +2125,7 @@ impl WheelScreen {
         };
         let secs = f64::from(ctx.store.settings().gameplay.hold_back_exit_ms) / 1000.0;
         let hint = format!(
-            "In a song: tap Start to pause \u{b7} hold Back (Esc) {} s to exit",
+            "In a song: tap Start or Back (Esc) to pause \u{b7} hold Back {} s to exit",
             (secs * 10.0).round() / 10.0
         );
         // Whole or not at all: half a hint helps nobody.
