@@ -123,6 +123,7 @@ Nobody has played those five yet, so their numbers are the game's own estimate.
 | The Last Watch of the Emma | Dark electro, with vocals | 4:30 |
 | The Man Who Didn't Press It | Techno, with vocals | 4:25 |
 | The Music of Erich Zann | Dark electro, with vocals | 2:59 |
+| The Water's Fine | Slow drum and bass, with vocals | 4:44 |
 | Trial by Arrow | Drum and bass | 2:05 |
 | Useful Engine | Electronic rock, with vocals | 3:46 |
 
