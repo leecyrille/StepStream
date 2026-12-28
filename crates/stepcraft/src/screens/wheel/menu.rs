@@ -406,9 +406,7 @@ impl WheelScreen {
             self.grid_press(ctx, *k);
             return Some(Next::Stay);
         }
-        let Some(sel) = self.menu else {
-            return None;
-        };
+        let sel = self.menu?;
         let rows = items(self.scene(ctx));
         let scroll = ctx.pointer.take_scroll();
         if scroll != 0 {
