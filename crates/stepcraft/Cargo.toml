@@ -67,8 +67,9 @@ windows-sys = { version = "0.61", features = [
   "Win32_UI_WindowsAndMessaging",
 ] }
 
-[target.'cfg(all(target_os = "linux", target_arch = "aarch64"))'.dependencies]
-# The keep-awake thread's idle priority (src/pace.rs).
+[target.'cfg(target_os = "linux")'.dependencies]
+# The keep-awake thread's idle priority (src/pace.rs) and the memory
+# allocator's settings (src/memory.rs).
 libc = "0.2"
 
 [dev-dependencies]
