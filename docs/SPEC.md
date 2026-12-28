@@ -1759,6 +1759,9 @@ frame used to fill the screen 2.7 times, all of it blended.
   another buffer (`stepcraft-render/src/instances.rs`). Before, the chip copied the list first, and on a Raspberry Pi 4
   (Dec 28) 42 of 241 frames came out without the background, whose pieces are the last in the list. A graphics card
   with its own memory still gets a copy.
+- When the driver calls the window's pictures suboptimal, they are made anew (`Renewal` in `renderer.rs`). A Wayland
+  desktop asks for that once the game fills the screen: it can then show them as they are, instead of drawing each a
+  second time, which took a third of a Raspberry Pi 4's graphics chip. After two tries that change nothing it stops.
 
 ### Holding the frame rate
 Lee, Dec 2026: "we really need a lock on the 60FPS", at the display's own rate up to 120 and beyond.

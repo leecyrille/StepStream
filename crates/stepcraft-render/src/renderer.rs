@@ -149,6 +149,48 @@ struct SurfaceState {
     /// [`Renderer::wait_for_display`].
     next: Option<(wgpu::SurfaceTexture, Duration)>,
     config: wgpu::SurfaceConfiguration,
+    renewal: Renewal,
+}
+
+/// When to make the window's pictures anew because the driver calls them
+/// suboptimal.
+///
+/// A Wayland desktop says so once a window fills the screen: pictures of
+/// another layout could go to the display as they are. Until then it draws
+/// each of them a second time, which took a third of a Raspberry Pi 4's
+/// graphics chip (Dec 2026). A driver that is never satisfied is left alone.
+#[derive(Debug, Default)]
+struct Renewal {
+    last: Option<Instant>,
+    /// Renewals that didn't help, in a row.
+    vain: u32,
+}
+
+impl Renewal {
+    /// It takes the desktop a few frames to say what it thinks of new ones.
+    const SETTLE: Duration = Duration::from_secs(1);
+    const TRIES: u32 = 2;
+
+    fn settled(&self, now: Instant) -> bool {
+        self.last.is_none_or(|l| now - l >= Self::SETTLE)
+    }
+
+    /// Got a picture. True: make them anew.
+    fn wanted(&mut self, suboptimal: bool, now: Instant) -> bool {
+        if !self.settled(now) {
+            return false;
+        }
+        if !suboptimal {
+            self.vain = 0;
+            return false;
+        }
+        if self.vain >= Self::TRIES {
+            return false;
+        }
+        self.vain += 1;
+        self.last = Some(now);
+        true
+    }
 }
 
 impl SurfaceState {
@@ -156,6 +198,7 @@ impl SurfaceState {
     fn configure(&mut self, device: &wgpu::Device) {
         // One of the old size or mode can't be shown any more.
         self.next = None;
+        self.renewal = Renewal::default();
         self.surface.configure(device, &self.config);
     }
 
@@ -164,13 +207,25 @@ impl SurfaceState {
         if self.config.width == 0 || self.config.height == 0 {
             return None;
         }
-        match self.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(t)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(t) => return Some(t),
-            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                self.configure(device);
+        for _ in 0..2 {
+            let (t, suboptimal) = match self.surface.get_current_texture() {
+                wgpu::CurrentSurfaceTexture::Success(t) => (t, false),
+                wgpu::CurrentSurfaceTexture::Suboptimal(t) => (t, true),
+                wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                    self.configure(device);
+                    return None;
+                }
+                other => {
+                    log::debug!("skipping frame: {other:?}");
+                    return None;
+                }
+            };
+            if !self.renewal.wanted(suboptimal, Instant::now()) {
+                return Some(t);
             }
-            other => log::debug!("skipping frame: {other:?}"),
+            log::info!("the display would rather have other pictures: making them anew");
+            drop(t);
+            self.surface.configure(device, &self.config);
         }
         None
     }
@@ -586,6 +641,7 @@ impl Renderer {
                 surface,
                 next: None,
                 config: surface_config,
+                renewal: Renewal::default(),
             });
         }
         r.fit_atlas();
@@ -2540,5 +2596,33 @@ impl Frame<'_> {
         // A layer left open is composited on top.
         self.end_tone_layer();
         self.r.render()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_driver_that_is_never_satisfied_is_left_alone() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let count = |r: &mut Renewal, from: u64, to: u64, bad: bool| {
+            (from..to)
+                .step_by(16)
+                .filter(|&ms| r.wanted(bad, at(ms)))
+                .count()
+        };
+        // Always suboptimal: two tries.
+        let mut r = Renewal::default();
+        assert_eq!(count(&mut r, 0, 20_000, true), 2);
+        // A window that becomes full screen, small and full screen again.
+        let mut r = Renewal::default();
+        for n in 0..5 {
+            let t = n * 10_000;
+            assert_eq!(count(&mut r, t, t + 2000, false), 0);
+            assert_eq!(count(&mut r, t + 2000, t + 2300, true), 1);
+            assert_eq!(count(&mut r, t + 2300, t + 10_000, false), 0);
+        }
     }
 }
