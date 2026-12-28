@@ -19,6 +19,7 @@ use anyhow::{Context, Result};
 use stepcraft_render::{Align, Color, Frame, Rect};
 
 use super::quality::{Measured, Res};
+use crate::offer::Words;
 use crate::theme::{pal, Fonts};
 use crate::ui;
 
@@ -142,78 +143,16 @@ impl Drop for Job {
     }
 }
 
-/// The offer card's buttons: run, later.
-pub fn buttons(w: f32, h: f32) -> (Rect, Rect) {
-    let bw = 300.0;
-    let y = h * 0.5 + 90.0;
-    (
-        Rect::new(w * 0.5 - bw - 15.0, y, bw, 72.0),
-        Rect::new(w * 0.5 + 15.0, y, bw, 72.0),
-    )
-}
-
-/// Draws the offer over the current screen. `focus`: 0 run, 1 later.
-pub fn draw_offer(
-    fonts: &Fonts,
-    pointer: Option<[f32; 2]>,
-    focus: usize,
-    w: f32,
-    h: f32,
-    frame: &mut Frame<'_>,
-) {
-    frame.rect(Rect::new(0.0, 0.0, w, h), pal().background.with_alpha(0.8));
-    let cw = 900.0;
-    let card = Rect::new((w - cw) * 0.5, h * 0.5 - 230.0, cw, 420.0);
-    ui::card(frame, card, 36.0, pal().card, pal().accent, 4.0);
-    ui::label(
-        frame,
-        fonts.bold,
-        "Tune the visualizer for this PC?",
-        w * 0.5,
-        card.y + 70.0,
-        40.0,
-        pal().text,
-        Align::Center,
-    );
-    let body = "A test of under a minute finds the sharpest visualizer your graphics \
-                card can draw without slowing the game down. You can run it \
-                later from Settings > Display.";
-    for (i, line) in ui::wrap(frame, fonts.body, body, 26.0, cw - 140.0)
-        .iter()
-        .enumerate()
-    {
-        ui::label(
-            frame,
-            fonts.body,
-            line,
-            w * 0.5,
-            card.y + 140.0 + i as f32 * 38.0,
-            26.0,
-            pal().text,
-            Align::Center,
-        );
+/// What the card says.
+pub fn words() -> Words {
+    Words {
+        title: "Tune the visualizer for this PC?".into(),
+        body: "A test of under a minute finds the sharpest visualizer your graphics \
+               card can draw without slowing the game down. You can run it \
+               later from Settings > Display."
+            .into(),
+        buttons: ["Run it now", "Later"],
     }
-    let (run, later) = buttons(w, h);
-    ui::text_button(
-        frame,
-        fonts,
-        run,
-        "Run it now",
-        28.0,
-        true,
-        focus == 0,
-        ui::hit(pointer, run),
-    );
-    ui::text_button(
-        frame,
-        fonts,
-        later,
-        "Later",
-        28.0,
-        false,
-        focus == 1,
-        ui::hit(pointer, later),
-    );
 }
 
 /// The small tag in the top-left corner while the benchmark runs (and

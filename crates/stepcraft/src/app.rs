@@ -357,6 +357,15 @@ pub struct VisOffer {
     pub focus: usize,
 }
 
+/// The "Use the visualizer instead of videos?" offer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MemoryOffer {
+    /// The computer's memory.
+    pub gb: u64,
+    /// 0: use the visualizer, 1: keep videos.
+    pub focus: usize,
+}
+
 /// A message shown over the song wheel for a few seconds.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Notice {
@@ -400,6 +409,9 @@ pub struct Ctx {
     pub vis_bench: Option<crate::visualizer::offer::Job>,
     /// The benchmark offer on screen (first run on a GPU / new size).
     pub vis_offer: Option<VisOffer>,
+    /// The suggestion on screen for a computer with little memory.
+    pub memory_offer: Option<MemoryOffer>,
+    memory_checked: bool,
     /// The GPU and size the offer was last checked for.
     vis_offer_checked: Option<(String, crate::visualizer::quality::Res)>,
     /// The GPU and size the running benchmark is for.
@@ -557,6 +569,8 @@ impl Ctx {
             display_hz: None,
             vis_bench: None,
             vis_offer: None,
+            memory_offer: None,
+            memory_checked: false,
             vis_offer_checked: None,
             vis_bench_for: None,
             vis_tag: None,
@@ -734,7 +748,7 @@ impl Ctx {
             }
             return;
         }
-        if !menu || scripted || self.vis_offer.is_some() {
+        if !menu || scripted || self.vis_offer.is_some() || self.memory_offer.is_some() {
             return;
         }
         let Some(gpu) = self.visualizer.gpu() else {
@@ -755,33 +769,40 @@ impl Ctx {
         self.vis_offer_checked = Some(key);
     }
 
+    /// Suggests the visualizer instead of videos where there is little
+    /// memory, before a song can start one (looked at once per run).
+    fn check_memory(&mut self, menu: bool, scripted: bool) {
+        let pretend = std::env::var_os(crate::memory::PRETEND_ENV).is_some();
+        if self.memory_checked || !menu || self.kiosk || scripted && !pretend {
+            return;
+        }
+        self.memory_checked = true;
+        let total = crate::memory::total_mb();
+        log::info!("memory: {total:?} MB");
+        self.memory_offer = crate::memory::due(&self.store, total, crate::video::can_play())
+            .map(|gb| MemoryOffer { gb, focus: 0 });
+    }
+
+    /// Handles input for that suggestion; true when it took the input.
+    fn memory_offer_input(&mut self, inputs: &[Input]) -> bool {
+        let Some(offer) = self.memory_offer.as_mut() else {
+            return false;
+        };
+        if let Some(yes) = crate::offer::input(&mut offer.focus, inputs, &mut self.pointer) {
+            let gb = offer.gb;
+            self.memory_offer = None;
+            crate::memory::answer(&mut self.store, gb, yes);
+        }
+        true
+    }
+
     /// Handles input for the benchmark offer; true when it took the input
     /// (the screen underneath gets none).
     fn vis_offer_input(&mut self, inputs: &[Input], renderer: &mut Renderer) -> bool {
         let Some(offer) = self.vis_offer.as_mut() else {
             return false;
         };
-        let mut answer = None;
-        for i in inputs.iter().filter(|i| i.pressed) {
-            match i.action {
-                stepcraft_config::bindings::Action::Left
-                | stepcraft_config::bindings::Action::Up => offer.focus = 0,
-                stepcraft_config::bindings::Action::Right
-                | stepcraft_config::bindings::Action::Down => offer.focus = 1,
-                stepcraft_config::bindings::Action::Start => answer = Some(offer.focus == 0),
-                stepcraft_config::bindings::Action::Back => answer = Some(false),
-                _ => {}
-            }
-        }
-        if let Some(p) = self.pointer.take_click() {
-            let (run, later) = crate::visualizer::offer::buttons(crate::theme::W, crate::theme::H);
-            if crate::ui::hit(Some(p), run) {
-                answer = Some(true);
-            } else if crate::ui::hit(Some(p), later) {
-                answer = Some(false);
-            }
-        }
-        if let Some(run) = answer {
+        if let Some(run) = crate::offer::input(&mut offer.focus, inputs, &mut self.pointer) {
             let offer = self.vis_offer.take().expect("offer");
             crate::visualizer::offer::answer(self.store.dir(), &offer.gpu, offer.largest, !run);
             if run {
@@ -2358,14 +2379,16 @@ pub fn run(args: PlayArgs) -> Result<()> {
                 rescan(&mut ctx);
             }
         }
-        // The visualizer benchmark: offered on menus (never mid-song), and
-        // the offer takes the input while it's up.
-        let offer_screen = screen.takes_library() && !matches!(screen, Screen::Settings(_));
+        // Doing without videos and the visualizer benchmark: offered on menus
+        // (never mid-song), and an offer takes the input while it's up.
+        let offer_screen = screen.takes_offers();
+        ctx.check_memory(offer_screen && !ctx.text_active, no_offer);
         ctx.update_vis_bench(offer_screen && !ctx.text_active, no_offer || ctx.kiosk);
         ctx.follow_updates();
         let none: Vec<Input> = Vec::new();
         let shown = if links.card_input(&mut ctx, &inputs)
-            || offer_screen && ctx.vis_offer_input(&inputs, &mut renderer)
+            || offer_screen
+                && (ctx.memory_offer_input(&inputs) || ctx.vis_offer_input(&inputs, &mut renderer))
         {
             &none
         } else {
@@ -2555,20 +2578,16 @@ pub fn run(args: PlayArgs) -> Result<()> {
                 };
                 crate::visualizer::offer::draw_tag(text, color, &ctx.fonts, &mut frame);
             }
-            if let Some(offer) = ctx
-                .vis_offer
-                .as_ref()
-                .filter(|_| screen.takes_library() && !matches!(screen, Screen::Settings(_)))
-            {
+            let memory = ctx.memory_offer.as_ref();
+            let offer = memory
+                .map(|o| (crate::memory::words(o.gb), o.focus))
+                .or_else(|| {
+                    let o = ctx.vis_offer.as_ref()?;
+                    Some((crate::visualizer::offer::words(), o.focus))
+                });
+            if let Some((words, focus)) = offer.filter(|_| screen.takes_offers()) {
                 ctx.hints.clear();
-                crate::visualizer::offer::draw_offer(
-                    &ctx.fonts,
-                    ctx.pointer.pos,
-                    offer.focus,
-                    crate::theme::W,
-                    crate::theme::H,
-                    &mut frame,
-                );
+                crate::offer::draw(&ctx.fonts, ctx.pointer.pos, focus, &words, &mut frame);
             }
             links.draw(&screen, &ctx, &mut frame);
             // Never in a showcase recording (capturing costs frames itself).

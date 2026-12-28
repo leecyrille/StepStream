@@ -235,6 +235,11 @@ impl Screen {
         )
     }
 
+    /// An offer may come up here: the menus, but not Settings.
+    pub fn takes_offers(&self) -> bool {
+        self.takes_library() && !matches!(self, Screen::Settings(_))
+    }
+
     /// Attract mode may start from here: nothing is lost by it.
     pub fn may_attract(&self) -> bool {
         match self {
