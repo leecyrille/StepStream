@@ -72,6 +72,11 @@ impl Warm {
         }
     }
 
+    /// `name` has been prepared, as far as that worked out.
+    pub fn is_ready(&self, name: &str) -> bool {
+        self.job.is_none() && self.done.iter().any(|d| d == name)
+    }
+
     /// Call every frame: closes the hidden window once its work is done.
     pub fn poll(&mut self) {
         let over = |j: &Job| j.thread.as_ref().is_none_or(JoinHandle::is_finished);

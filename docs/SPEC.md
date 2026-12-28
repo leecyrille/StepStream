@@ -1488,6 +1488,8 @@ display's own resolution (Lee, Dec 2026: "keep everything crisp"):
 - Note skins are baked for the display (128 px per note at 1080p, 192 at 1440p, 256 at
   4K), and again if the window grows. The letter atlas is 4096 px instead of 2048
   above 1.25x.
+- `--frame-log PATH` (hidden, for benchmarks) writes when every frame started, in
+  milliseconds since the first, one per line. Average and 1% lows come from it.
 - `--screenshot-path` pictures are what is on the screen, pixel for pixel. Recordings
   and clips stay 1920x1080.
 - Except on Linux on the Low tier, and on a Raspberry Pi 4 or older on any tier, full screen on a display bigger than
@@ -1507,12 +1509,16 @@ Video backgrounds (High tier, unless `video.song_background = visualizer_only`):
   entries (BGAnimations, images, later changes) are not played.
 - Decoded by FFmpeg run as a separate process (never linked; found like the pack
   optimizer finds it: `STEPCRAFT_FFMPEG`, next to the executable, `PATH`) into raw
-  RGBA at 1280x720 (cropped to cover 16:9) and 30 fps, looping (`-stream_loop`)
-  when shorter than the song. A worker thread tone-maps each frame with the
-  background brightness (the same curve as images, via look-up tables) and passes
-  it through a 3-frame queue; each frame the screen uploads the newest frame due at
-  the song clock: late frames are dropped (when far behind, every other frame skips
-  the tone map so the decoder catches up), early ones held, so it never drifts.
+  YUV 4:2:0 at 1280x720 (cropped to cover 16:9) and 30 fps, looping (`-stream_loop`)
+  when shorter than the song. A worker thread writes each frame into
+  a GPU upload buffer of its own and passes that through a 3-frame queue, so the drawing thread
+  copies no pixels; each frame the screen shows the newest frame due at
+  the song clock: late frames are dropped (when far behind, every other frame isn't even copied
+  so the decoder catches up), early ones held, so it never drifts.
+- The GPU turns a frame into colours once, when it is due (`stepcraft-render/src/yuv.rs`): through a table of
+  64x64x64 finished colours, made when the video starts, which holds the tone map for the background brightness
+  (the same curve as images) as well. FFmpeg making RGBA and the processor darkening it took about one of four
+  cores on an i5-7500T, and memory the built-in graphics needed.
 - A video that starts within 1 s of the music shows its first frame through the
   lead-in; one starting later shows the fallback until it starts.
 - Leaving the screen kills and reaps FFmpeg. Missing FFmpeg (logged once per run)
@@ -1582,7 +1588,9 @@ How it works (`crates/stepcraft/src/visualizer/`):
   `Frame::begin_tone_layer(tone)` and `end_tone_layer()`: into an offscreen canvas
   (1920x1080, or as big as the visualizer frame in it, up to the screen's size)
   composited through the same curve in a shader (`fs_tone`), so projectM frames
-  and the line stand-in are darkened per pixel every frame. Brightness b: the
+  and the line stand-in are darkened per pixel every frame. The curve is costly, so a projectM frame
+  that covers the canvas by itself goes through it at its own size when that has clearly fewer pixels than the screen
+  (under 60%), and is stretched afterwards; otherwise it goes straight to the screen without the offscreen canvas. Brightness b: the
   preset's background brightness; projectM uses 0.7 b in songs and 0.75 x 0.7 b on
   the wheel (presets are brighter than song art); the stand-in lines are as
   designed at 0.5 and above and darker below. The default is 0.45 (Lee, Dec 28: "in
@@ -1637,6 +1645,10 @@ between:
   the train on an RTX 2080 Ti, with the picture standing still). So when such a song starts, a second projectM on its own
   thread (`visualizer/warm.rs`) draws each of its presets a few times out of sight, once per run of the game. A
   preset asked for in a song's first seconds can still be late the first time.
+- Without presets of the player's own, the song's next preset is loaded as soon as that is done (and the one after
+  it when this one's part ends): a few frames of it go all the way to the screen's texture unseen, at the size it will be shown
+  at. It is timed there first, a few
+  frames at the smallest size it may get, then a size up as long as it fits, so nobody sees it change size and a GPU it is far too heavy for hardly notices. So nothing is left to load or make on the beat. That moment used to drop 2 to 4 frames at 144 Hz.
 - Our own presets are in `assets/visualizer/presets` (MIT, made for the game), and only show when a song asks:
   **Train** (a steam engine at full speed under a neon sky) and **Train tunnel** (the same engine in a tunnel of
   lights). Lee, Dec 26, on the first, flat drawing: "looks lame". So both are 3D scenes: the camera cuts on a
@@ -1644,6 +1656,24 @@ between:
   count at most three times a second, to keep the flashes gentle on people sensitive to them. About 2.5 ms a
   frame at 1080p on an RTX 2080 Ti. Useful Engine uses both.
 - Code: `preset_cues` in `stepcraft-chart/src/song.rs`, `presets::named` and the cue in `visualizer/worker.rs`.
+
+### Drawing each pixel once
+Lee, Dec 28: StepStream should be the best performing dance game, with and without visualizers. On built-in graphics
+the time goes into pixels: at 4K on an Intel HD 630 one layer over the whole screen takes about 5 ms, and a song
+frame used to fill the screen 2.7 times, all of it blended.
+- Before a frame is drawn, `stepcraft-render/src/simplify.rs` finds the last picture that hides everything under it and leaves out
+  what is below. It cuts that picture into pieces along the edges of the see-through boxes lying on it (the
+  dark lane, the stats panel, the progress bar), works the boxes' colours into each piece, and draws the pieces
+  without blending. That is about 1.5 screens a frame, less than 0.6 of it blended.
+- What lies between the picture and the boxes (the light of a combo milestone, the lines of the built-in
+  visualizer) is drawn after them instead, in the colour it had under them, cut at the edges of the pieces. This
+  is done once a frame, for what is under the first big box. After that, a box is only worked in when nothing
+  drawn since lies under it.
+- The picture stays the same: colours are within rounding (6 of 255 at most, on single pixels). Only added light that
+  went past white before a dark box came over it is a little lighter: the rings of a combo milestone under the
+  lanes, by 5% of white for half a second. A test compares both ways of drawing
+  (`leaving_out_hidden_pixels_changes_nothing`). `STEPCRAFT_SIMPLIFY=0` turns it off, for measuring.
+- Every pipeline is made at the start, so the first use of a shader never costs a frame.
 
 ### Holding the frame rate
 Lee, Dec 2026: "we really need a lock on the 60FPS", at the display's own rate up to 120 and beyond.
@@ -1686,6 +1716,12 @@ Decided with Lee (Dec 2026); the reasons are kept in
   RTX 2080 Ti) scaled by this machine's factor per size. Costs measured with an older table
   (`COST_TABLE`, bumped when the shipped projectM changes speed) start over; the time to copy a frame out is kept. A preset that runs over
   1.5x the budget while showing is re-planned at once.
+- At most two of its frames wait on the GPU. OpenGL takes any number, and a preset of 100 ms a frame (the train at
+  1080p on an Intel HD 630) kept the game at 30 frames a second long after it was gone.
+- projectM draws at 60 frames a second, each right after the game has sent one of its own frames to the GPU, the one
+  closest to when it is due (`visualizer/pace.rs`). A GPU can't leave off a preset halfway, so one that started just
+  before the game's frame held that up: at 144 Hz on the RTX 2080 Ti 4 game frames in 100 started over 1 ms late
+  while projectM ran, against 1 in 700 without it (Dec 2026). A game slower than 60 gets one preset frame per frame.
 - Benchmark: offered on the first run on a GPU ("Tune the visualizer for this
   PC?", Run it now / Later) and again when the largest useful size or the cost table changes; Settings
   > Display "Benchmark visualizer" any time. It runs `stepcraft visualizer-bench

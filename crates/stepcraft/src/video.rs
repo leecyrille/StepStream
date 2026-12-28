@@ -6,11 +6,13 @@
 //!
 //! FFmpeg decodes it as a separate process (never linked; found like the
 //! pack optimizer finds it, see [`stepcraft_pack_optimizer::ffmpeg`]) into
-//! raw RGBA frames at [`FRAME_SIZE`] and [`FPS`], already cropped to cover a
-//! 16:9 screen and looping for ever. A worker thread reads the frames,
-//! darkens them with the background tone map (the same curve as background
-//! images, through look-up tables so it is cheap per pixel) and hands them
-//! over through a small bounded queue. Each frame the gameplay screen asks
+//! raw YUV 4:2:0 frames at [`FRAME_SIZE`] and [`FPS`], already cropped to
+//! cover a 16:9 screen and looping for ever. A worker thread reads the frames,
+//! copies them into memory the GPU can read and hands them over through a
+//! small bounded queue, so the drawing thread never touches the pixels. The
+//! GPU turns them into colours through a table that the thread made first,
+//! which holds the background tone map too (the same curve as background
+//! images). Each frame the gameplay screen asks
 //! for the frame that belongs to the song clock: older frames are dropped,
 //! a frame from the future is held back, so the video never drifts from the
 //! music. Leaving the screen kills and reaps the process.
@@ -22,14 +24,14 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError};
-use std::sync::{Arc, Mutex};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TryRecvError};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
 use stepcraft_chart::{Song, TimingData};
-use stepcraft_render::{Image, Renderer, TextureId};
+use stepcraft_render::{FrameStream, Renderer, TextureId, Upload, VideoColors, VideoScreen};
 
 use crate::background::{linear_to_srgb, srgb_to_linear, ToneMap};
 
@@ -47,6 +49,10 @@ pub const FPS: f64 = 30.0;
 
 /// Frames decoded ahead of the song clock.
 const QUEUE: usize = 3;
+
+/// Frames in existence at most: the queue's, one waiting to get into it, one
+/// held back, one on its way to the screen and two the GPU isn't done with.
+const UPLOADS: usize = QUEUE + 5;
 
 /// A video starting within this many seconds of the music's start (or of
 /// the first frame on screen, when that is later) shows its first frame
@@ -158,7 +164,8 @@ impl VideoClock {
 }
 
 /// FFmpeg's arguments to decode `source` from `seek` seconds as looping raw
-/// RGBA frames of `size`, at `fps`, cropped to cover the frame.
+/// YUV 4:2:0 frames (BT.601, limited range) of `size`, at `fps`, cropped to
+/// cover the frame.
 pub fn decode_args(source: &VideoSource, seek: f64, size: [u32; 2], fps: f64) -> Vec<String> {
     let mut a: Vec<String> = ["-hide_banner", "-nostdin", "-v", "error"]
         .map(String::from)
@@ -175,7 +182,8 @@ pub fn decode_args(source: &VideoSource, seek: f64, size: [u32; 2], fps: f64) ->
     }
     vf.push(format!("fps={fps}"));
     vf.push(format!(
-        "scale={w}:{h}:force_original_aspect_ratio=increase:flags=bilinear"
+        "scale={w}:{h}:force_original_aspect_ratio=increase:flags=bilinear\
+         :out_color_matrix=bt601:out_range=tv"
     ));
     vf.push(format!("crop={w}:{h}"));
     a.extend(
@@ -186,7 +194,7 @@ pub fn decode_args(source: &VideoSource, seek: f64, size: [u32; 2], fps: f64) ->
             "-vf",
             &vf.join(","),
             "-pix_fmt",
-            "rgba",
+            "yuv420p",
             "-f",
             "rawvideo",
             "pipe:1",
@@ -270,7 +278,9 @@ fn ffmpeg_path() -> Option<PathBuf> {
 }
 
 enum Msg {
-    Frame(u64, Vec<u8>),
+    /// What the frames are to be shown in; comes before the first.
+    Colors(VideoColors),
+    Frame(u64, Upload),
     /// The stream ended (FFmpeg exited or the pipe broke) with its error text.
     End(String),
 }
@@ -279,14 +289,17 @@ enum Msg {
 pub struct VideoPlayer {
     child: Option<Child>,
     rx: Option<Receiver<Msg>>,
-    recycle: Sender<Vec<u8>>,
     thread: Option<JoinHandle<()>>,
     wanted: Arc<AtomicU64>,
+    over: Arc<AtomicBool>,
+    /// Where the frames go; known from the first [`update`](Self::update).
+    uploads: Arc<OnceLock<FrameStream>>,
     clock: VideoClock,
     /// A decoded frame for later than now.
-    pending: Option<(u64, Vec<u8>)>,
+    pending: Option<(u64, Upload)>,
     shown: Option<u64>,
-    texture: Option<TextureId>,
+    colors: Option<VideoColors>,
+    screen: Option<VideoScreen>,
     visible: bool,
     failed: bool,
     /// Block for the wanted frame (offline captures).
@@ -353,22 +366,25 @@ impl VideoPlayer {
                 .context("video log thread")?;
         }
         let (tx, rx): (SyncSender<Msg>, Receiver<Msg>) = mpsc::sync_channel(QUEUE);
-        let (recycle, recycled) = mpsc::channel::<Vec<u8>>();
         let wanted = Arc::new(AtomicU64::new(0));
-        let tone = FastToneMap::for_brightness(brightness);
-        let frame_bytes = (FRAME_SIZE[0] * FRAME_SIZE[1] * 4) as usize;
+        let over = Arc::new(AtomicBool::new(false));
+        let uploads = Arc::new(OnceLock::<FrameStream>::new());
+        let frame_bytes = (FRAME_SIZE[0] * FRAME_SIZE[1] * 3 / 2) as usize;
         let thread = {
-            let wanted = Arc::clone(&wanted);
+            let (wanted, over) = (Arc::clone(&wanted), Arc::clone(&over));
+            let uploads = Arc::clone(&uploads);
             std::thread::Builder::new()
                 .name("stepcraft-video".into())
                 .spawn(move || {
+                    let tone = FastToneMap::for_brightness(brightness);
+                    let colors = VideoColors::new(|px| tone.apply(px));
+                    if tx.send(Msg::Colors(colors)).is_err() {
+                        return;
+                    }
                     let mut index = 0u64;
                     let mut skipped = false;
+                    let mut buf = vec![0u8; frame_bytes];
                     loop {
-                        let mut buf = recycled
-                            .try_recv()
-                            .unwrap_or_else(|_| vec![0u8; frame_bytes]);
-                        buf.resize(frame_bytes, 0);
                         if stdout.read_exact(&mut buf).is_err() {
                             // Give the log thread a moment to collect the error.
                             std::thread::sleep(Duration::from_millis(50));
@@ -378,15 +394,23 @@ impl VideoPlayer {
                         }
                         let i = index;
                         index += 1;
-                        // Behind the clock: drop every other frame (no tone
-                        // map) so a slow machine catches up instead of lagging.
+                        // Behind the clock: drop every other frame so a slow
+                        // machine catches up instead of lagging.
                         if !wait && i + 1 < wanted.load(Ordering::Relaxed) && !skipped {
                             skipped = true;
                             continue;
                         }
                         skipped = false;
-                        tone.apply(&mut buf);
-                        if tx.send(Msg::Frame(i, buf)).is_err() {
+                        let frame = loop {
+                            if over.load(Ordering::Acquire) {
+                                return;
+                            }
+                            match uploads.get().and_then(|u| u.upload_video(FRAME_SIZE, &buf)) {
+                                Some(f) => break f,
+                                None => std::thread::sleep(Duration::from_millis(1)),
+                            }
+                        };
+                        if tx.send(Msg::Frame(i, frame)).is_err() {
                             return; // the player is gone
                         }
                     }
@@ -402,13 +426,15 @@ impl VideoPlayer {
         Ok(VideoPlayer {
             child: Some(child),
             rx: Some(rx),
-            recycle,
             thread: Some(thread),
             wanted,
+            over,
+            uploads,
             clock,
             pending: None,
             shown: None,
-            texture: None,
+            colors: None,
+            screen: None,
             visible: false,
             failed: false,
             wait,
@@ -419,48 +445,40 @@ impl VideoPlayer {
     /// Brings the texture up to song time `t`: drops late frames, holds
     /// early ones, uploads the newest one due.
     pub fn update(&mut self, t: f64, renderer: &mut Renderer) {
+        self.uploads.get_or_init(|| renderer.upload_stream(UPLOADS));
         let Some(want) = self.clock.frame_at(t) else {
             self.visible = false;
             return;
         };
         self.wanted.store(want, Ordering::Relaxed);
-        let mut latest: Option<(u64, Vec<u8>)> = None;
+        let mut latest: Option<(u64, Upload)> = None;
         loop {
             let next = match self.pending.take() {
                 Some(f) => Some(f),
                 None => self.receive(want, latest.as_ref().map(|l| l.0)),
             };
-            let Some((i, buf)) = next else { break };
+            let Some((i, frame)) = next else { break };
             if i > want {
-                self.pending = Some((i, buf));
+                self.pending = Some((i, frame));
                 break;
             }
-            if let Some((_, old)) = latest.replace((i, buf)) {
-                let _ = self.recycle.send(old);
-            }
+            latest = Some((i, frame));
         }
-        if let Some((i, buf)) = latest {
-            match self.texture {
-                Some(tex) => {
-                    renderer.write_texture_pixels(tex, &buf);
-                }
-                None => {
-                    self.texture = Some(renderer.create_texture(&Image {
-                        width: FRAME_SIZE[0],
-                        height: FRAME_SIZE[1],
-                        data: buf.clone(),
-                    }));
-                }
+        if let Some((i, frame)) = latest {
+            if let Some(colors) = self.colors.take() {
+                self.screen = Some(renderer.create_video(FRAME_SIZE, &colors));
             }
-            self.shown = Some(i);
-            let _ = self.recycle.send(buf);
+            if let Some(screen) = &self.screen {
+                renderer.show_video(&frame, screen);
+                self.shown = Some(i);
+            }
         }
         self.visible = self.shown.is_some();
     }
 
     /// The next decoded frame, if one is ready (or, when capturing, once
     /// it is, while the newest frame so far is older than `want`).
-    fn receive(&mut self, want: u64, newest: Option<u64>) -> Option<(u64, Vec<u8>)> {
+    fn receive(&mut self, want: u64, newest: Option<u64>) -> Option<(u64, Upload)> {
         let rx = self.rx.as_ref()?;
         let have = newest.or(self.shown).is_some_and(|n| n >= want);
         let msg = if self.wait && !have {
@@ -483,7 +501,11 @@ impl VideoPlayer {
             }
         };
         match msg {
-            Msg::Frame(i, buf) => Some((i, buf)),
+            Msg::Colors(c) => {
+                self.colors = Some(c);
+                self.receive(want, newest)
+            }
+            Msg::Frame(i, frame) => Some((i, frame)),
             Msg::End(e) => {
                 self.end(e);
                 None
@@ -517,13 +539,14 @@ impl VideoPlayer {
 
     /// The frame to draw now, if the video is on screen.
     pub fn texture(&self) -> Option<TextureId> {
-        self.texture.filter(|_| self.visible)
+        let s = self.screen.as_ref().filter(|_| self.visible)?;
+        Some(s.texture)
     }
 
     /// Stops FFmpeg, reaps it and frees the texture.
     pub fn stop(mut self, renderer: &mut Renderer) {
-        if let Some(t) = self.texture.take() {
-            renderer.free_texture(t);
+        if let Some(s) = self.screen.take() {
+            renderer.free_texture(s.texture);
         }
         self.shutdown();
     }
@@ -531,6 +554,7 @@ impl VideoPlayer {
     fn shutdown(&mut self) {
         // Unblock the reader first (a full queue), then end the process so
         // its pipe closes, then reap both.
+        self.over.store(true, Ordering::Release);
         self.rx = None;
         self.pending = None;
         if let Some(mut c) = self.child.take() {
@@ -603,9 +627,10 @@ mod tests {
         assert!(!s.contains("-ss"), "{s}");
         assert!(s.contains("-stream_loop -1 -i bg.mp4"), "{s}");
         assert!(s.contains(
-            "fps=30,scale=1280:720:force_original_aspect_ratio=increase:flags=bilinear,crop=1280:720"
+            "fps=30,scale=1280:720:force_original_aspect_ratio=increase:flags=bilinear\
+             :out_color_matrix=bt601:out_range=tv,crop=1280:720"
         ));
-        assert!(s.ends_with("-pix_fmt rgba -f rawvideo pipe:1"), "{s}");
+        assert!(s.ends_with("-pix_fmt yuv420p -f rawvideo pipe:1"), "{s}");
         let a = decode_args(&src(0.0, 2.0), 12.5, [640, 360], 30.0);
         let s = a.join(" ");
         assert!(s.contains("-ss 12.500 -stream_loop -1"), "{s}");

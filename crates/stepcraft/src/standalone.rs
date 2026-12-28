@@ -1017,6 +1017,7 @@ pub fn run(opts: Options) -> Result<()> {
         if let Err(e) = frame.end() {
             log::warn!("frame: {e}");
         }
+        vis.frame_sent();
         if let Some(img) = renderer.take_screenshot() {
             if let Some(path) = shot_pending.take() {
                 match img.save_png(&path) {

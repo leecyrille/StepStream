@@ -10,6 +10,7 @@
 //! the newest one into a wgpu texture. Preset loads
 //! (shader compiles) happen here too, so they never stall a song.
 
+use std::collections::VecDeque;
 use std::ffi::{c_char, c_void, CString};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -23,6 +24,7 @@ use stepcraft_audio::PcmTap;
 use stepcraft_config::VisualizerPresets;
 use stepcraft_render::FrameStream;
 
+use super::pace::{GameFrames, Pace};
 use super::presets::{self, Energy, Picks, Rotation};
 use super::projectm::{self, Api};
 use super::quality::{self, CostModel, Measured, Plan, Res, Treatment};
@@ -33,6 +35,17 @@ const FPS: u32 = 60;
 const PBOS: usize = 3;
 /// Seconds of nothing but black frames after which projectM is given up.
 const BLACK_LIMIT: u32 = 15;
+/// Frames drawn of the song's next preset ahead of its beat: enough to fill
+/// every buffer a frame passes through.
+const AHEAD: u32 = PBOS as u32;
+/// Frames drawn of it at most (a driver may never say how long they took).
+const UNSEEN_MOST: u32 = 60;
+/// Frames measured at each size while looking for the one it fits in.
+const CLIMB_SAMPLES: u32 = 5;
+/// Frames handed to the GPU and not finished at most. OpenGL would take any
+/// number: a preset of 100 ms a frame once kept a slow GPU busy for 20 s
+/// after the last one (HD 630, Dec 2026).
+const IN_FLIGHT: usize = 2;
 /// How often an empty preset folder is scanned again.
 const RESCAN_EMPTY: Duration = Duration::from_secs(10);
 
@@ -84,6 +97,10 @@ pub struct Config {
     /// Show this one while it is set (a song's `#STEPSTREAMPRESETS`, see
     /// [`presets::named`]), then rotate on. Unknown names change nothing.
     pub cue: Option<String>,
+    /// The one the song asks for next. With no presets of the player's own to
+    /// show until then it is loaded right away, so nothing is left to do on
+    /// its beat.
+    pub next: Option<String>,
     /// Share of the frame period projectM may use (see `quality`).
     pub budget_share: f32,
 }
@@ -184,10 +201,54 @@ impl GpuTimer {
         }
     }
 
+    /// Every frame timed has been read.
+    fn idle(&self) -> bool {
+        self.queries.iter().all(|(_, busy)| busy.is_none())
+    }
+
     fn free(&mut self, gl: &glow::Context) {
         for (q, _) in self.queries.drain(..) {
             // SAFETY: plain GL call.
             unsafe { gl.delete_query(q) };
+        }
+    }
+}
+
+/// Frames the GPU hasn't finished.
+#[derive(Default)]
+struct InFlight(VecDeque<glow::Fence>);
+
+impl InFlight {
+    /// Everything so far is one more frame; the GPU starts on it now.
+    fn push(&mut self, gl: &glow::Context) {
+        // SAFETY: plain GL calls on the current context.
+        unsafe {
+            if let Ok(f) = gl.fence_sync(glow::SYNC_GPU_COMMANDS_COMPLETE, 0) {
+                self.0.push_back(f);
+            }
+            gl.flush();
+        }
+    }
+
+    /// No room for another one yet.
+    fn full(&mut self, gl: &glow::Context) -> bool {
+        while let Some(f) = self.0.front() {
+            // SAFETY: plain GL calls; zero timeout never blocks.
+            unsafe {
+                if gl.client_wait_sync(*f, 0, 0) == glow::TIMEOUT_EXPIRED {
+                    break;
+                }
+                gl.delete_sync(*f);
+            }
+            self.0.pop_front();
+        }
+        self.0.len() >= IN_FLIGHT
+    }
+
+    fn free(&mut self, gl: &glow::Context) {
+        for f in self.0.drain(..) {
+            // SAFETY: plain GL call.
+            unsafe { gl.delete_sync(f) };
         }
     }
 }
@@ -235,6 +296,8 @@ pub struct Shared {
     pub current: Mutex<String>,
     /// The colours of the frames showing.
     pub tint: Mutex<Tint>,
+    /// The game's own frames, to stay out of their way.
+    pub frames: GameFrames,
 }
 
 impl Shared {
@@ -247,6 +310,7 @@ impl Shared {
             gpu: Mutex::new(String::new()),
             current: Mutex::new(String::new()),
             tint: Mutex::new(Tint::default()),
+            frames: GameFrames::default(),
         }
     }
 
@@ -418,6 +482,7 @@ fn run_inner(
     let mut plan: Option<Plan> = None;
     let mut plan_inputs = None;
     let mut timer = GpuTimer::new(&gl);
+    let mut in_flight = InFlight::default();
     let mut samples: Vec<(usize, f32)> = Vec::new();
     let mut sampling = Sampling::default();
     let mut last_save = Instant::now();
@@ -437,6 +502,13 @@ fn run_inner(
     // the ones that rotate, if it isn't one of them).
     let mut cue: Option<(String, Option<usize>)> = None;
     let mut cue_showing = false;
+    // Frames read of a preset loaded before its beat.
+    let mut ahead = 0;
+    // Frames drawn of it by then.
+    let mut unseen = 0;
+    // How it is being drawn while the size it fits in isn't known: smallest
+    // first, so that a GPU it is far too heavy for hardly notices.
+    let mut climb: Option<Treatment> = None;
     // Each preset's energy, when `list` is a screen's picks.
     let mut energies: Vec<Energy> = Vec::new();
     let mut energy = Energy::Calm;
@@ -452,7 +524,7 @@ fn run_inner(
     // When the last scan found nothing: look again now and then.
     let mut empty_since: Option<Instant> = None;
     let mut pcm = Vec::with_capacity(stepcraft_audio::PCM_RING);
-    let frame_time = Duration::from_secs_f64(1.0 / f64::from(FPS));
+    let mut pace = Pace::new(Duration::from_secs_f64(1.0 / f64::from(FPS)));
     let mut was_active = false;
     // Seconds rendered without one lit pixel (a driver that won't draw
     // into a hidden window gives only black).
@@ -501,7 +573,9 @@ fn run_inner(
         }
         let started = Instant::now();
         if !cue_showing && empty_since.is_some_and(|t| started.duration_since(t) >= RESCAN_EMPTY) {
-            rescan = true;
+            // Still nothing: whatever is loaded for the song stays.
+            empty_since = Some(started);
+            rescan |= presets::installed(&config.dirs) != installed;
         }
         if rescan {
             rescan = false;
@@ -551,8 +625,11 @@ fn run_inner(
                 empty_since = None;
             }
         }
-        // The preset the song asks for now.
-        let asked = config.cue.as_ref().filter(|_| config.lock.is_none());
+        // The preset the song asks for now, or the one it wants next if there
+        // is nothing else to show until then.
+        let waiting = config.cue.is_none() && empty_since.is_some();
+        let asked = if waiting { &config.next } else { &config.cue };
+        let asked = asked.as_ref().filter(|_| config.lock.is_none());
         if cue.as_ref().map(|(name, _)| name) != asked {
             cue = asked.map(|name| {
                 let at = presets::named(name, &installed, &shipped).map(|p| {
@@ -652,19 +729,37 @@ fn run_inner(
             Some(want) => list.iter().position(|p| p.rel == want),
             None => cued,
         };
-        if cued.is_some() != cue_showing {
+        let shows_cue = cued.is_some() && !waiting;
+        if shows_cue != cue_showing {
             pm.set_blend(CUE_BLEND_S);
         }
+        let mut appears = held.is_some() && shared.status() != Status::Running;
         if let Some(i) = held.filter(|_| held != current) {
             sampling = Sampling::default();
             let t = Instant::now();
-            pm.load_preset(&list[i].path, showing && was_active);
+            pm.load_preset(&list[i].path, showing && was_active && !waiting);
             log::debug!(
-                "visualizer: the song's preset {} (loaded in {} ms)",
+                "visualizer: the song's preset {} (loaded in {} ms{})",
                 list[i].rel,
-                t.elapsed().as_millis()
+                t.elapsed().as_millis(),
+                if waiting { ", ahead of its beat" } else { "" }
             );
             current = Some(i);
+            ahead = 0;
+            unseen = 0;
+            let known = plan.as_ref().is_some_and(|p| {
+                let treatment = p.treatment.get(i).copied().unwrap_or(Treatment::Full);
+                measured.knows(&list[i].rel, song_size(p.res, treatment).0)
+            });
+            let measure = waiting && !known && timer.is_some();
+            climb = (measure && config.heavy != stepcraft_config::HeavyPresets::Keep)
+                .then_some(Treatment::Skip);
+            appears = true;
+        }
+        if held.is_some() && waiting {
+            shared.set_status(Status::NoPresets);
+            showing = false;
+        } else if let Some(i) = held.filter(|_| appears) {
             showing = true;
             if let Ok(mut c) = shared.current.lock() {
                 c.clone_from(&list[i].rel);
@@ -677,8 +772,8 @@ fn run_inner(
         } else if cue_showing {
             next_switch = started;
         }
-        let cue_over = cue_showing && cued.is_none();
-        cue_showing = cued.is_some();
+        let cue_over = cue_showing && !shows_cue;
+        cue_showing = shows_cue;
         // Neither ever skips.
         let skip = std::mem::take(&mut skip_now) && !holds;
         if !list.is_empty() && (current.is_none() || started >= next_switch || skip) {
@@ -716,7 +811,7 @@ fn run_inner(
                 None => {
                     // Without presets of the player's own there may only
                     // have been the song's.
-                    if !cue_over {
+                    if !cue_over && empty_since.is_none() {
                         log::warn!("visualizer: none of the presets could be loaded");
                     }
                     shared.set_status(Status::NoPresets);
@@ -732,18 +827,31 @@ fn run_inner(
         }
         was_active = true;
 
+        if !waiting || unseen >= UNSEEN_MOST {
+            climb = None;
+        }
+        if in_flight.full(&gl) {
+            pace.wait(&shared.frames, &shared.stop);
+            continue;
+        }
         pcm.clear();
         tap.read(&mut pcm);
+        if waiting && ahead >= AHEAD && climb.is_none() && !readback.busy() {
+            // Everything is ready; the game wakes this thread every frame.
+            std::thread::park_timeout(Duration::from_millis(100));
+            continue;
+        }
+        unseen = if waiting { unseen + 1 } else { 0 };
         pm.add_pcm(&pcm);
         frame_no += 1;
-        let treatment = current.map_or(Treatment::Full, |i| treatment_of(&plan, i));
-        // Smaller, and every other frame (30 fps). The song's preset gives up
-        // size before it gives up smooth motion, and is never skipped.
-        let (res, half_rate) = match (treatment, cue_showing) {
-            (Treatment::Full, _) => (plan_res, false),
-            (Treatment::Lite, true) => (plan_res.smaller(), false),
-            (Treatment::Skip, true) => (plan_res.smaller().smaller(), true),
-            (Treatment::Lite | Treatment::Skip, false) => (plan_res.smaller(), true),
+        let treatment = climb
+            .or_else(|| current.map(|i| treatment_of(&plan, i)))
+            .unwrap_or(Treatment::Full);
+        let (res, half_rate) = match treatment {
+            _ if cued.is_some() => song_size(plan_res, treatment),
+            Treatment::Full => (plan_res, false),
+            // Smaller, and every other frame (30 fps).
+            Treatment::Lite | Treatment::Skip => (plan_res.smaller(), true),
         };
         let want_size = fit(res);
         if want_size != size {
@@ -751,16 +859,16 @@ fn run_inner(
             pm.set_size(size);
             readback.free(&gl);
             readback = Readback::new(&gl, size)?;
+            ahead = 0;
         }
-        if half_rate && frame_no % 2 == 1 {
-            let spent = started.elapsed();
-            if spent < frame_time {
-                std::thread::sleep(frame_time - spent);
-            }
+        if half_rate && climb.is_none() && frame_no % 2 == 1 {
+            pace.wait(&shared.frames, &shared.stop);
             continue;
         }
+        // Enough of this size: the last times are on their way.
+        let measured_all = climb.is_some() && sampling.n >= CLIMB_SAMPLES;
         let timed = match (timer.as_mut(), current) {
-            (Some(t), Some(i)) => t.begin(&gl, i),
+            (Some(t), Some(i)) if !measured_all => t.begin(&gl, i),
             _ => false,
         };
         pm.render();
@@ -785,6 +893,29 @@ fn run_inner(
                     }
                     sampling.sum += ms;
                     sampling.n += 1;
+                }
+            }
+            // Before its beat: one size up while it fits, then stay at the
+            // last one that did.
+            let enough = sampling.res == Some(res) && sampling.n >= CLIMB_SAMPLES && t.idle();
+            if let (Some(at), Some(p), Some(plan), true) = (climb, current, plan.as_mut(), enough) {
+                let avg = sampling.sum / sampling.n as f32;
+                sampling = Sampling::default();
+                measured.record(&list[p].rel, res, avg);
+                dirty = true;
+                ahead = 0;
+                let (stays, next) = climb_from(at, avg <= plan.budget_ms * OVERRUN);
+                climb = next;
+                if next.is_none() {
+                    plan.treatment[p] = stays;
+                    log::info!(
+                        "visualizer: {} takes {avg:.1} ms per frame at {} (budget {:.1}); it will \
+                         show at {}",
+                        list[p].rel,
+                        res.label(),
+                        plan.budget_ms,
+                        song_size(plan.res, stays).0.label()
+                    );
                 }
             }
             if let (Some(p), Some(plan)) = (sampling.preset, plan.as_mut()) {
@@ -831,13 +962,17 @@ fn run_inner(
             dirty = false;
             last_save = Instant::now();
         }
-        readback.capture(&gl);
+        if !waiting || (ahead < AHEAD && climb.is_none()) {
+            readback.capture(&gl);
+            ahead += 1;
+        }
+        in_flight.push(&gl);
         let mut shown = lit;
         let got = readback.collect(&gl, |px| {
             shown = shown || px.chunks_exact(4).step_by(97).any(|p| p[..3] != [0, 0, 0]);
             // Publish once something shows (black until then is the
             // stand-in's job).
-            if shown {
+            if shown || waiting {
                 out.push(size, px);
                 // After a pause, carry on as if there was none.
                 let dt = sampled.elapsed().as_secs_f32().min(0.1);
@@ -848,7 +983,7 @@ fn run_inner(
                 }
             }
         });
-        if got && !lit {
+        if got && !lit && !waiting {
             lit = shown;
             black_frames += 1;
             if !lit && black_frames > BLACK_LIMIT * FPS {
@@ -865,11 +1000,9 @@ fn run_inner(
             }
         }
 
-        let spent = started.elapsed();
-        if spent < frame_time {
-            std::thread::sleep(frame_time - spent);
-        }
+        pace.wait(&shared.frames, &shared.stop);
     }
+    in_flight.free(&gl);
     readback.free(&gl);
     if let Some(t) = timer.as_mut() {
         t.free(&gl);
@@ -880,6 +1013,29 @@ fn run_inner(
     drop(pm);
     drop(failures);
     Ok(())
+}
+
+/// How the preset a song asks for is drawn: size, and whether at every other
+/// frame. It gives up size before it gives up smooth motion, and is never
+/// skipped.
+fn song_size(full: Res, treatment: Treatment) -> (Res, bool) {
+    match treatment {
+        Treatment::Full => (full, false),
+        Treatment::Lite => (full.smaller(), false),
+        Treatment::Skip => (full.smaller().smaller(), true),
+    }
+}
+
+/// After measuring the song's preset drawn as `at`: how it is to be drawn as
+/// far as is known, and what to measure next.
+fn climb_from(at: Treatment, fits: bool) -> (Treatment, Option<Treatment>) {
+    match (at, fits) {
+        (Treatment::Skip, true) => (at, Some(Treatment::Lite)),
+        (Treatment::Lite, true) => (at, Some(Treatment::Full)),
+        (Treatment::Full, true) | (Treatment::Skip, false) => (at, None),
+        (Treatment::Full, false) => (Treatment::Lite, None),
+        (Treatment::Lite, false) => (Treatment::Skip, None),
+    }
 }
 
 /// Whether the driver really draws into the hidden window: a colour cleared
@@ -940,6 +1096,11 @@ impl Readback {
             fences: vec![None; PBOS],
             head: 0,
         })
+    }
+
+    /// A read is on its way.
+    fn busy(&self) -> bool {
+        self.fences.iter().any(Option::is_some)
     }
 
     /// Queues a read of the back buffer into the next free PBO.
@@ -1025,6 +1186,38 @@ impl Readback {
             for b in self.pbos.drain(..) {
                 gl.delete_buffer(b);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_song_preset_is_tried_from_the_smallest_size_up() {
+        // What a frame costs at 540p, 720p and 1080p, and where it ends.
+        for (ms, end, tried) in [
+            ([1.0, 1.5, 2.0], (Res::P1080, false), 3),
+            ([1.0, 1.5, 9.0], (Res::P720, false), 3),
+            ([2.0, 9.0, 20.0], (Res::P540, true), 2),
+            ([90.0, 160.0, 360.0], (Res::P540, true), 1),
+        ] {
+            let cost = |res| match res {
+                Res::P540 => ms[0],
+                Res::P720 => ms[1],
+                _ => ms[2],
+            };
+            let (mut at, mut n) = (Treatment::Skip, 0);
+            let stays = loop {
+                n += 1;
+                let (res, _) = song_size(Res::P1080, at);
+                match climb_from(at, cost(res) <= 5.0) {
+                    (_, Some(next)) => at = next,
+                    (stays, None) => break stays,
+                }
+            };
+            assert_eq!((song_size(Res::P1080, stays), n), (end, tried), "{ms:?}");
         }
     }
 }

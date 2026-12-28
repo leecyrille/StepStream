@@ -111,6 +111,10 @@ pub struct PlayArgs {
     /// Frames per second for --record (30 or 60).
     #[arg(long, hide = true, value_name = "FPS", default_value_t = 30, value_parser = clap::value_parser!(u32).range(30..=60))]
     pub record_fps: u32,
+    /// Benchmarks: write when every frame started, in milliseconds since
+    /// the first, one per line, to this file (added to every second).
+    #[arg(long, hide = true, value_name = "PATH")]
+    pub frame_log: Option<PathBuf>,
     /// Quit this many seconds after start.
     #[arg(long, global = true, value_name = "SECS")]
     pub quit_after: Option<f64>,

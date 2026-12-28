@@ -639,17 +639,18 @@ impl Ctx {
             .update(&want, renderer, &self.audio.pcm_tap(), self.now);
     }
 
-    /// The same in a song that asks for presets, with the one it wants now
-    /// and all of them.
+    /// The same in a song that asks for presets, with the one it wants now,
+    /// the next one and all of them.
     pub fn update_visualizer_cued(
         &mut self,
         renderer: &mut Renderer,
         cue: Option<&str>,
+        next: Option<&str>,
         all: std::sync::Arc<[String]>,
     ) {
         let want = crate::visualizer::Want::from_store(&self.store)
             .at(self.pace.detail())
-            .cue(cue, all);
+            .cue(cue, next, all);
         self.visualizer
             .update(&want, renderer, &self.audio.pcm_tap(), self.now);
     }
@@ -1850,6 +1851,11 @@ pub fn run(args: PlayArgs) -> Result<()> {
     let mut inputs: Vec<Input> = Vec::new();
     let mut fps_frames = 0u32;
     let mut late = crate::pace::LateFrames::default();
+    let mut frame_log = ctx
+        .args
+        .frame_log
+        .as_deref()
+        .and_then(crate::fps::FrameLog::create);
     let gpu = renderer.adapter_info().name;
     let mut last_used = last_frame;
     let mut held = crate::lights::Held::default();
@@ -2571,6 +2577,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
             if let Err(e) = frame.end() {
                 log::warn!("frame: {e}");
             }
+            ctx.visualizer.frame_sent();
         }
         if !first_frame_logged {
             first_frame_logged = true;
@@ -2596,6 +2603,9 @@ pub fn run(args: PlayArgs) -> Result<()> {
         }
 
         fps_frames += 1;
+        if let Some(log) = frame_log.as_mut() {
+            log.frame(frame_start);
+        }
         if frame_start - fps_since >= 5.0 {
             let (n_late, longest) = late.take();
             log::debug!(
