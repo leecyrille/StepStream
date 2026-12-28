@@ -610,6 +610,24 @@ pub struct TrainingFilm {
     pub visualizer: bool,
 }
 
+/// Textured note skins bake on worker threads: waits for player 1's, so
+/// that the first frame doesn't show the flat arrows.
+fn wait_for_skin(ctx: &mut Ctx, r: &mut Renderer) {
+    let skin = ctx.store.settings().gameplay.noteskin_for(1).to_string();
+    let t = Instant::now();
+    loop {
+        ctx.skins.update(&ctx.store, &[], r);
+        let loading = matches!(
+            ctx.skins.status(&skin),
+            crate::skins::SkinStatus::Loading | crate::skins::SkinStatus::Unknown
+        );
+        if !loading || t.elapsed() > Duration::from_secs(60) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// Plays training offline: `<out>/<course>-<seconds>.png` and
 /// `<out>/<course>.mp4`. Frames nobody asked for aren't drawn, so the end of
 /// a long run is quick to get to.
@@ -630,6 +648,7 @@ pub fn training_film(store: ConfigStore, o: &TrainingFilm) -> Result<()> {
     if let Some(sdl) = &sdl {
         ctx.visualizer = crate::visualizer::Visualizer::new(Some(sdl.video()?));
     }
+    wait_for_skin(ctx, r);
     let mut screen = crate::screens::TrainingScreen::new(ctx);
     screen.rehearse(ctx, &o.course, o.keys, o.limit)?;
     let end = o
@@ -955,20 +974,7 @@ impl Capture {
         let ctx = &mut self.ctx;
         let r = &mut self.renderer;
         ctx.session = Some(session);
-        // Textured note skins bake on worker threads: wait for them.
-        let skin = ctx.store.settings().gameplay.noteskin_for(1).to_string();
-        let t = Instant::now();
-        loop {
-            ctx.skins.update(&ctx.store, &[], r);
-            let loading = matches!(
-                ctx.skins.status(&skin),
-                crate::skins::SkinStatus::Loading | crate::skins::SkinStatus::Unknown
-            );
-            if !loading || t.elapsed() > Duration::from_secs(60) {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        wait_for_skin(ctx, r);
         let meta = ctx.library.songs[req.song].clone();
         let charts = req.charts.clone();
         let mut screen = GameplayScreen::new(ctx, r, req)?;
