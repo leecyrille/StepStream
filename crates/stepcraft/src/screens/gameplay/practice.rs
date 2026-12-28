@@ -6,6 +6,7 @@
 //! it is paused the section is picked on a screen of its own ([`setup`]);
 //! Start plays it round and round. Nothing about it is saved.
 
+mod history;
 mod setup;
 
 use std::sync::Arc;
@@ -26,11 +27,19 @@ use crate::theme::pal;
 use crate::ui;
 
 /// Music before the section's first beat (real seconds, at least): time to get in
-/// position, and to see the first arrows come.
-const LEAD_IN: f64 = 2.0;
+/// position, and to see the first arrows come. As many more beats are added as
+/// a pass needs to be whole measures.
+const LEAD_IN: f64 = 1.5;
+/// At least this much before the loop in the setup.
+const PREVIEW_LEAD: f64 = 0.8;
+/// Where that takes longer (real seconds), a pass is whole beats only.
+const LEAD_MAX: f64 = 8.0;
 /// After the last step before it goes round again (real seconds, at least): more than
 /// the widest timing window, so that step is always judged.
-const TAIL: f64 = 0.4;
+const TAIL: f64 = 0.3;
+/// A pass goes round this long before the beat (real seconds), so the
+/// crossfade is over when the beat comes.
+const SEAM: f64 = 0.04;
 /// The section it opens with is about this long (song seconds).
 const USUAL: f64 = 15.0;
 /// Beats in a measure (charts carry no time signature).
@@ -127,6 +136,8 @@ pub(super) struct Practice {
     clap: bool,
     clap_sound: Arc<Sound>,
     passes: Vec<Passes>,
+    /// How it went before, for the time bar.
+    history: Option<history::History>,
     /// Passes finished.
     count: u32,
     /// The section and speed `passes` are of.
@@ -188,6 +199,7 @@ impl Practice {
             clap: ctx.practice_clap,
             clap_sound: Arc::new(stepcraft_audio::clap(ctx.audio.sample_rate())),
             passes: vec![Passes::default(); players.len()],
+            history: None,
             count: 0,
             played: None,
             lead,
@@ -208,25 +220,39 @@ impl Practice {
         self.timing.time_at_beat(beat)
     }
 
+    /// The section's first and last beat.
+    fn beats(&self) -> (f64, f64) {
+        let beat = |m: i32| f64::from(self.first + m) * MEASURE;
+        let s = &self.section;
+        (beat(s.start), beat(s.start + s.len))
+    }
+
     /// Where a pass begins and ends (song time) at song speed `rate`, its
-    /// last step ending at `last`. Both on a beat, so the music goes round
-    /// without missing one.
+    /// last step ending at `last`. It is whole measures long, so the music
+    /// goes round without losing the beat or the one.
     fn pass(&self, last: f64, rate: f64) -> (f64, f64) {
-        let (from, to) = self.span();
-        let (from, to) = (from - LEAD_IN * rate, to.max(last + TAIL * rate));
-        let beat = |t: f64| self.timing.beat_at_time(t);
-        let lead = self.timing.time_at_beat((beat(from) + 0.01).floor());
-        let end = self.timing.time_at_beat((beat(to) - 0.01).ceil());
-        // Not where a beat takes very long (a stop, a crawl).
-        let near = |t: f64, plain: f64| (t - plain).abs() <= 1.5 * rate;
-        (
-            if near(lead, from) { lead } else { from },
-            if near(end, to) {
-                end.max(to - 0.01)
-            } else {
-                to
-            },
+        round_on_beat(
+            &self.timing,
+            self.beats(),
+            last + TAIL * rate,
+            LEAD_IN,
+            rate,
         )
+        .unwrap_or_else(|| {
+            let (from, to) = self.span();
+            (from - LEAD_IN * rate, to.max(last + TAIL * rate))
+        })
+    }
+
+    /// The section as it loops in the setup, at song speed `rate`.
+    fn preview(&self, rate: f64) -> busiest::Part {
+        let (from, to) = self.span();
+        let seam = SEAM * rate;
+        let round = round_on_beat(&self.timing, self.beats(), to - seam, PREVIEW_LEAD, rate)
+            // Not from before the music.
+            .filter(|(a, _)| *a >= 0.0)
+            .unwrap_or(((from - seam).max(0.0), to - seam));
+        busiest::Part { from, to, round }
     }
 
     /// Player `p`'s steps in the section.
@@ -281,6 +307,34 @@ impl Practice {
     }
 }
 
+/// Where to go round (song time) for a loop of the beats `from` to `to` that is
+/// a whole number of measures long: from at least `lead` real seconds before
+/// them to `over` (song time) or later. `None` where a stop or a crawl makes
+/// that take too long.
+fn round_on_beat(
+    timing: &TimingData,
+    (from, to): (f64, f64),
+    over: f64,
+    lead: f64,
+    rate: f64,
+) -> Option<(f64, f64)> {
+    let at = |beat: f64| timing.time_at_beat(beat);
+    let real = |a: f64, b: f64| (b - a) / rate;
+    let tail = (0..=8)
+        .map(f64::from)
+        .find(|n| at(to + n) - SEAM * rate >= over - 1e-6)?;
+    [MEASURE, 1.0].into_iter().find_map(|whole| {
+        let long = |n: &f64| (to - from + tail + n).rem_euclid(whole) < 1e-6;
+        let before = (1..=64)
+            .map(f64::from)
+            .filter(long)
+            .find(|n| real(at(from - n), at(from)) >= lead)?;
+        let took = real(at(from - before), at(from)) + real(at(to), at(to + tail));
+        let seam = SEAM * rate;
+        (took <= LEAD_MAX).then(|| (at(from - before) - seam, at(to + tail) - seam))
+    })
+}
+
 /// The length nearest [`USUAL`] seconds, with `seconds` giving a length's.
 fn usual_length(total: i32, seconds: impl Fn(i32) -> f64) -> i32 {
     let off = |len: &i32| (seconds(*len) - USUAL).abs();
@@ -309,7 +363,8 @@ impl GameplayScreen {
     /// Makes this song a practice of one: called once, before it loads.
     /// `None`: there are no steps to practice.
     pub(super) fn into_practice(mut self, ctx: &Ctx, upto: Option<f64>) -> Option<Self> {
-        let practice = Practice::new(ctx, &self.players, self.columns, upto)?;
+        let mut practice = Practice::new(ctx, &self.players, self.columns, upto)?;
+        practice.history = Some(history::History::load(ctx, &self, practice.whole()));
         // Nothing of it is saved, not even in the play log.
         self.recorded = true;
         self.can_practice = false;
@@ -412,20 +467,22 @@ impl GameplayScreen {
                 crate::speed::label(rate)
             );
         }
-        self.start_pass(ctx, 0.0);
+        self.start_passes(ctx);
         self.set_claps(ctx);
     }
 
-    /// To the lead-in, `into` song seconds into it.
-    fn start_pass(&mut self, ctx: &Ctx, into: f64) {
+    /// To the first lead-in. From there the music goes round by itself, on the
+    /// very sample ([`Self::update_practice`] follows it).
+    fn start_passes(&mut self, ctx: &Ctx) {
         self.reset_players(ctx);
         let Some(practice) = &self.practice else {
             return;
         };
-        let rate = self.music_rate;
-        let from = practice.lead + into;
         // The clock adds the global offset (real seconds).
-        ctx.audio.seek(from - ctx.audio.global_offset() * rate);
+        let offset = ctx.audio.global_offset() * self.music_rate;
+        let (lead, end) = (practice.lead - offset, practice.end - offset);
+        ctx.audio.set_loop(lead, end);
+        ctx.audio.seek(lead);
         self.song_time = ctx.audio.song_time();
         self.beat_index = None;
     }
@@ -449,14 +506,14 @@ impl GameplayScreen {
             .set_claps(&practice.clap_sound, &times, CLAP_VOLUME);
     }
 
-    /// Every frame while it plays: at the section's end it goes round again.
+    /// Every frame while it plays: once the end of the pass is heard, the next
+    /// one is on.
     pub(super) fn update_practice(&mut self, ctx: &Ctx) {
         let playing = matches!(self.state, State::Playing);
         let Some(practice) = self.practice.as_mut().filter(|_| playing) else {
             return;
         };
-        let over = self.song_time - practice.end;
-        if over < 0.0 {
+        if self.song_time < practice.end {
             return;
         }
         practice.count += 1;
@@ -465,10 +522,16 @@ impl GameplayScreen {
                 passes.add(pl.session.score.percent() * 100.0);
             }
         }
-        // What was heard past the end, and what is on its way to the speakers
-        // already, comes off the lead-in: the beat goes on.
-        let sent = ctx.audio.output_latency() * self.music_rate;
-        self.start_pass(ctx, (over + sent).min(LEAD_IN * 0.5));
+        let span = practice.span();
+        if let Some(h) = &mut practice.history {
+            for (p, pl) in self.players.iter().enumerate() {
+                h.add_pass(p, &pl.events, &pl.timing, span);
+            }
+        }
+        ctx.audio.next_lap();
+        self.song_time = ctx.audio.song_time();
+        self.beat_index = None;
+        self.reset_players(ctx);
     }
 
     /// An arrow held on the card repeats. `None`: it was let go.
@@ -502,6 +565,9 @@ impl GameplayScreen {
 
     /// The section's steps and music loop in the setup.
     pub(super) fn update_section_preview(&mut self, ctx: &Ctx) {
+        if let Some(h) = self.practice.as_mut().and_then(|p| p.history.as_mut()) {
+            h.poll();
+        }
         let on = self.flow_screen() == FlowScreen::Paused && !self.tempo.waiting();
         let Some(practice) = self.practice.as_ref().filter(|_| on) else {
             self.busiest.hide(ctx);
@@ -515,7 +581,7 @@ impl GameplayScreen {
             columns: self.columns,
             rate,
             music: None,
-            part: Some(practice.span()),
+            part: Some(practice.preview(rate)),
         };
         let players = &self.players;
         self.busiest.show(ctx, shown, |l| {
@@ -610,12 +676,16 @@ impl GameplayScreen {
         true
     }
 
-    /// "PRACTICE · PASS 3" in the progress bar, left end.
+    /// Which pass it is and the way back to the setup, in the progress bar,
+    /// left end.
     pub(super) fn draw_practice_tag(&self, ctx: &Ctx, frame: &mut Frame<'_>, cy: f32) {
         let Some(practice) = &self.practice else {
             return;
         };
-        let text = format!("PRACTICE \u{b7} PASS {}", practice.count + 1);
+        let text = format!(
+            "PRACTICE \u{b7} PASS {} \u{b7} BACK OPENS THE MENU",
+            practice.count + 1
+        );
         ui::outlined(
             frame,
             ctx.fonts.heavy,
@@ -696,6 +766,49 @@ mod tests {
         // 75 BPM: 3.2 s.
         assert_eq!(usual_length(100, |n| f64::from(n) * 3.2), 4);
         assert_eq!(usual_length(3, |n| f64::from(n) * 1.6), 3);
+    }
+
+    /// Every loop is whole measures long, whatever the tempo, speed and end
+    /// of the last step.
+    #[test]
+    fn it_goes_round_on_the_one() {
+        for bpm in [40.0, 90.0, 120.0, 150.0, 174.0, 200.0, 300.0] {
+            for rate in [0.5, 0.9, 1.0, 1.5] {
+                for late in [-1.0, -0.2, 0.0, 0.3] {
+                    let t = TimingData::constant(bpm, -0.1);
+                    let (from, to) = (32.0, 48.0);
+                    let over = t.time_at_beat(to) + (late + TAIL) * rate;
+                    let (a, b) = round_on_beat(&t, (from, to), over, LEAD_IN, rate).unwrap();
+                    let what = format!("{bpm} BPM, {rate}, {late}: {a} to {b}");
+                    let beats = (b - a) * bpm / 60.0;
+                    let off = (beats / MEASURE).round() * MEASURE - beats;
+                    // Slow enough, and it is only whole beats.
+                    if bpm * rate >= 60.0 {
+                        assert!(off.abs() < 1e-6, "{what}");
+                    }
+                    assert!((beats - beats.round()).abs() < 1e-6, "{what}");
+                    let lead = (t.time_at_beat(from) - a) / rate;
+                    assert!((LEAD_IN..LEAD_MAX + 0.1).contains(&lead), "{what}");
+                    assert!(b >= over - 1e-6, "{what}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_long_stop_is_not_waited_for() {
+        use stepcraft_chart::{BeatValue, TimingSegments};
+        let at = |beat, value| vec![BeatValue { beat, value }];
+        let t = TimingData::new(TimingSegments {
+            bpms: at(0.0, 120.0),
+            stops: at(30.0, 30.0),
+            ..Default::default()
+        });
+        let over = t.time_at_beat(48.0) - SEAM;
+        let to = |lead| round_on_beat(&t, (32.0, 48.0), over, lead, 1.0);
+        assert_eq!(to(1.5), None);
+        // Whole beats that don't reach back to it.
+        assert!(to(0.4).is_some());
     }
 
     #[test]

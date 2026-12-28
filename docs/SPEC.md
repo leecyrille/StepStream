@@ -2480,6 +2480,22 @@ number of players, each on their own chart, share one section. Code:
 - Across the whole screen is a time bar of the song: how busy each moment is, the section
   marked on it with its times over it, a grip at each end, and a line where the loop is now.
   The section's steps and music loop on the right at the speed picked.
+- Lines over the time bar show how accurate earlier plays of the same steps were at each moment
+  (Lee, Dec 28: "show a performance graph over the timeline so people can easily map what they
+  should practice. show multiple lines, including their best result"). Code:
+  `screens/gameplay/practice/history.rs`.
+  - Alone: the best result (gold), the last play when that isn't the best (white), the average of
+    the last 10 plays from 3 on (cyan), and this practice's passes (green: the latest pass of each
+    part). With more players: everyone's best in their own colour, else their last play.
+  - A legend over them gives each one's score and its accuracy in the section marked. A moment is
+    the steps within 2.5 s, the nearest the most. The graph's bottom is a round percent under the
+    lowest line, 80% at most. Accuracy counts steps only, by the timing chosen now.
+  - They come from the play log (read on its own thread): the same profile, side (pad or
+    keyboard), song, level and steps hash, without modifiers that change the steps. Plays at
+    normal speed; only when there are none, those at other speeds. A song left early or failed
+    counts for the last play (from 32 rows of steps on) and the average, never as the best. After
+    a drop or change of level the rest of the play is left out.
+  - With no plays yet it says so, and the steps have the bar to themselves.
 - Everything is reachable from the pad: Up/Down move between the rows, Left/Right change one
   (held, they repeat, ever faster), Start plays, Back or holding Start leaves to the wheel.
   Rows:
@@ -2498,12 +2514,17 @@ number of players, each on their own chart, share one section. Code:
 - The setup shows each player's best pass, as long as the section and speed are the same.
 - It starts on the busiest part from the wheel, and on the part leading up to the pause from
   the pause card; the length nearest 15 s.
-- A pass is at least 2 s of music with no steps (GET READY), the section, then back. Every
+- A pass is at least 1.5 s of music with no steps (GET READY), the section, then back. Every
   pass starts with a fresh score, combo and life. The next lead-in says how the last pass went
   and the best one; the pace's + / - and YOUR BEST are against the best pass. A new section or
   speed starts the count over.
-- Passes begin and end on a beat, and the jump back keeps the time already gone past the end,
-  so the beat carries on through it. The sound fades over in 30 ms.
+- The loop keeps the beat (Lee, Dec 28: "make it match up the beat when it loops"). A pass is a
+  whole number of measures long: the lead-in gets as many more beats as that takes (whole beats
+  only where it would take over 8 s; neither around a long stop). The jump back is made in the
+  mixer on the exact sample (`AudioEngine::set_loop`), 40 ms before the beat, with a 30 ms
+  crossfade that is over when the beat comes. The clock follows once the end is heard
+  (`next_lap`). The setup's loop is whole measures too: the section with a measure or so before
+  it.
 - Start or Back while playing brings the setup back; the next Start begins a new pass.
 - Life can't fail, drop the level or slow the song. Nothing is saved: no scores, skill, steps
   today or play log. SKILL and EXPECTED are hidden, as they are about whole songs, and a clean pass isn't

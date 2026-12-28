@@ -1,6 +1,6 @@
 //! The screen where a practice is set up (docs/SPEC.md "Practice a
 //! section"): the whole song on a time bar as wide as the screen with the
-//! section marked on it, the choices as rows, and the section's steps on a
+//! section marked on it and lines of how it went before, the choices as rows, and the section's steps on a
 //! loop.
 //!
 //! A dance pad reaches everything through the rows (Up/Down, Left/Right,
@@ -11,10 +11,11 @@
 
 use stepcraft_config::bindings::Action;
 use stepcraft_gameplay::{FlowCommand, Screen as FlowScreen};
-use stepcraft_render::{Align, Color, Frame, Rect};
+use stepcraft_render::{Align, Blend, Color, Frame, Rect, Shape};
 
 use super::super::pause::Row;
 use super::super::{arrows_ahead, versus, GameplayScreen, State};
+use super::history::{Kind, Line};
 use super::{Practice, Section, MEASURE};
 use crate::app::Ctx;
 use crate::busiest;
@@ -26,17 +27,24 @@ use crate::ui::{self, Cap, Dir, HintStyle};
 /// Left and right margin: small, for the longest time bar.
 const X: f32 = 40.0;
 const BANNER: Rect = Rect::new(X, 28.0, 300.0, 94.0);
-/// The time bar's card, and the bar itself in it: the section's times go
-/// above, the song's below.
-const CARD: Rect = Rect::new(X, 144.0, W - 2.0 * X, 250.0);
-const TRACK: Rect = Rect::new(X + 24.0, 196.0, W - 2.0 * X - 48.0, 150.0);
+/// The time bar's card, and the bar itself in it: what the lines are goes at
+/// the top, then the section's times, the song's below.
+const CARD: Rect = Rect::new(X, 140.0, W - 2.0 * X, 322.0);
+const TRACK: Rect = Rect::new(X + 72.0, 228.0, W - 2.0 * X - 96.0, 188.0);
+const LEGEND_Y: f32 = CARD.y + 25.0;
+/// The part of the bar the lines are in, and how high the steps go under
+/// them.
+const GRAPH: Rect = Rect::new(TRACK.x, TRACK.y + 12.0, TRACK.w, 112.0);
+const LOW_BARS: f32 = 52.0;
+/// The graph's bottom is a multiple of ten percent, this at most.
+const FLOOR_MAX: f32 = 0.8;
 /// Between the time bar and the key hints.
-const TOP: f32 = 414.0;
+const TOP: f32 = 478.0;
 const BOTTOM: f32 = 1004.0;
 const GAP: f32 = 24.0;
-const ROW_H: f32 = 104.0;
-const ROW_GAP: f32 = 12.0;
-const BUTTON_H: f32 = 118.0;
+const ROW_H: f32 = 94.0;
+const ROW_GAP: f32 = 10.0;
+const BUTTON_H: f32 = 108.0;
 const LEAVE_W: f32 = 300.0;
 /// The ◀ and ▶ of a row, and the room for the value between them.
 const STEP: f32 = 76.0;
@@ -45,6 +53,11 @@ const VALUE_W: f32 = 380.0;
 const SLICE: f32 = 12.0;
 /// How far around an end of the section the mouse grabs it.
 const GRIP: f32 = 18.0;
+/// The lines of the best result and of this practice.
+const BEST: Color = Color::rgb(1.0, 0.79, 0.16);
+const PRACTICED: Color = Color::rgb(0.32, 0.93, 0.5);
+/// Below the lines.
+const GRIP_H: f32 = 56.0;
 /// Pixels the mouse moves before a press on the bar marks a new section.
 const SLACK: f32 = 8.0;
 
@@ -96,7 +109,7 @@ impl Section {
 
 impl Practice {
     /// The song's first and last moment on the time bar.
-    fn whole(&self) -> (f64, f64) {
+    pub(super) fn whole(&self) -> (f64, f64) {
         (self.at(0), self.at(self.section.total))
     }
 
@@ -160,6 +173,13 @@ impl Practice {
         }
         self.grab = (!over).then_some(next);
     }
+}
+
+/// The accuracy at the bottom of the graph: a round one under all of `lines`.
+fn floor_of(lines: &[(&Line, Color)]) -> f32 {
+    let points = lines.iter().flat_map(|(l, _)| l.points.iter().flatten());
+    let low = points.copied().fold(FLOOR_MAX, f32::min);
+    ((low * 10.0 + 0.01).floor() / 10.0).clamp(0.0, FLOOR_MAX)
 }
 
 /// Seconds between the times under a bar for `length` seconds.
@@ -443,9 +463,16 @@ impl GameplayScreen {
         ui::glow(frame, part, 8.0, [0.0, 0.0], 22.0, c0, 0.55);
         frame.round_rect(part, 8.0, Color::hex(0x120812));
         frame.round_rect(part, 8.0, c0.with_alpha(0.2));
+        let lines = self.graph_lines(practice);
+        // The steps make room for the lines.
+        let tallest = if lines.is_empty() {
+            TRACK.h - 12.0
+        } else {
+            LOW_BARS
+        };
         let w = TRACK.w / practice.map.len() as f32;
         for (k, v) in practice.map.iter().enumerate() {
-            let h = (TRACK.h - 12.0) * v;
+            let h = tallest * v;
             if h < 1.0 {
                 continue;
             }
@@ -461,10 +488,13 @@ impl GameplayScreen {
             while y < h {
                 let slice = SLICE.min(h - y);
                 let bar = Rect::new(x + 1.0, below - y - slice, w - 2.0, slice);
-                frame.rect(bar, ui::gradient_at(&hot, y / TRACK.h));
+                frame.rect(bar, ui::gradient_at(&hot, y / tallest));
                 y += SLICE;
             }
         }
+
+        draw_graph(ctx, frame, &lines, (a, b));
+        self.draw_legend(ctx, frame, practice, &lines);
 
         // Where the loop is.
         if let Some(t) = self.busiest.position(ctx.now) {
@@ -489,13 +519,13 @@ impl GameplayScreen {
             (a, matches!(under, Some(Grab::Start))),
             (b, matches!(under, Some(Grab::End)) || on(Row::Length)),
         ] {
-            let grip = Rect::new(x - 8.0, TRACK.y + TRACK.h * 0.5 - 32.0, 16.0, 64.0);
+            let grip = Rect::new(x - 8.0, below - GRIP_H - 6.0, 16.0, GRIP_H);
             if lit {
                 ui::glow(frame, grip, 8.0, [0.0, 0.0], 16.0, c2, 0.9);
             }
             frame.round_rect(grip, 8.0, if lit { c2 } else { white });
             for dx in [-2.5, 2.5] {
-                let line = Rect::new(x + dx - 1.0, grip.y + 20.0, 2.0, 24.0);
+                let line = Rect::new(x + dx - 1.0, grip.y + 16.0, 2.0, GRIP_H - 32.0);
                 frame.rect(line, Color::rgba(0.0, 0.0, 0.0, 0.7));
             }
         }
@@ -541,6 +571,88 @@ impl GameplayScreen {
                 Align::Center,
             );
         }
+    }
+
+    /// The lines over the time bar and their colours, the most important
+    /// last: everything there is of one player, or everyone's best.
+    fn graph_lines<'a>(&self, practice: &'a Practice) -> Vec<(&'a Line, Color)> {
+        let Some(history) = &practice.history else {
+            return Vec::new();
+        };
+        let alone = self.players.len() == 1;
+        let of = |p: usize| {
+            let lines = history.lines(p, !alone).into_iter();
+            lines.map(move |l| match l.kind {
+                _ if !alone => (l, player_color(p + 1)),
+                Kind::Best => (l, BEST),
+                Kind::Last => (l, Color::WHITE),
+                Kind::Average(_) => (l, pal().accent2),
+                Kind::Practice => (l, PRACTICED),
+            })
+        };
+        (0..self.players.len()).rev().flat_map(of).collect()
+    }
+
+    /// Over the time bar: what each line is, its score, and its accuracy in
+    /// the section.
+    fn draw_legend(
+        &self,
+        ctx: &Ctx,
+        frame: &mut Frame<'_>,
+        practice: &Practice,
+        lines: &[(&Line, Color)],
+    ) {
+        let f = &ctx.fonts;
+        let white = pal().text;
+        let (cy, px) = (LEGEND_Y, 20.0);
+        if lines.is_empty() {
+            if practice.history.as_ref().is_some_and(|h| h.is_empty()) {
+                let text = "Play this level once, and how it went shows here";
+                ui::label(frame, f.body, text, TRACK.x, cy, px, white, Align::Left);
+            }
+            return;
+        }
+        let (from, to) = practice.span();
+        let alone = self.players.len() == 1;
+        let mut x = TRACK.x;
+        if !alone {
+            ui::label(frame, f.xbold, "BEST", x, cy, px, white, Align::Left);
+            x += frame.measure_text(f.xbold, "BEST", px)[0] + 24.0;
+        }
+        for (k, (line, color)) in lines.iter().rev().enumerate() {
+            let what = match line.kind {
+                // Everyone has one line, in order.
+                _ if !alone => {
+                    let name = &self.players[self.line_owner(practice, k)].preset.name;
+                    theme::fit_text(frame, f.bold, name, px, 120.0)
+                }
+                Kind::Best => "BEST".to_string(),
+                Kind::Last => "LAST PLAY".to_string(),
+                Kind::Average(n) => format!("AVERAGE OF {n}"),
+                Kind::Practice => "THIS PRACTICE".to_string(),
+            };
+            let score = line.percent.map(|p| format!(" {p:.2}%"));
+            let name = what + &score.unwrap_or_default();
+            frame.round_rect(Rect::new(x, cy - 3.0, 30.0, 6.0), 3.0, *color);
+            x += 40.0;
+            ui::label(frame, f.bold, &name, x, cy, px, white, Align::Left);
+            x += frame.measure_text(f.bold, &name, px)[0] + 10.0;
+            if let Some(a) = line.within(from, to) {
+                let here = format!("{:.0}% in section", a * 100.0);
+                ui::label(frame, f.body, &here, x, cy, px, white, Align::Left);
+                x += frame.measure_text(f.body, &here, px)[0];
+            }
+            x += 36.0;
+        }
+    }
+
+    /// Whose the `k`th line is, with one line for everyone who has any.
+    fn line_owner(&self, practice: &Practice, k: usize) -> usize {
+        let has = |p: &usize| {
+            let h = practice.history.as_ref();
+            h.is_some_and(|h| !h.lines(*p, true).is_empty())
+        };
+        (0..self.players.len()).filter(has).nth(k).unwrap_or(0)
     }
 
     fn draw_setup_row(
@@ -761,6 +873,69 @@ impl GameplayScreen {
             ui::label(frame, f.body, tip, W - X, cy, px, pal().text, Align::Right);
         }
     }
+}
+
+/// The accuracy of earlier plays along the time bar, brightest in the
+/// section (from `a` to `b`).
+fn draw_graph(ctx: &Ctx, frame: &mut Frame<'_>, lines: &[(&Line, Color)], (a, b): (f32, f32)) {
+    if lines.is_empty() {
+        return;
+    }
+    let white = pal().text;
+    let floor = floor_of(lines);
+    let y_of = |v: f32| GRAPH.y + GRAPH.h * (1.0 - ((v - floor) / (1.0 - floor)).clamp(0.0, 1.0));
+    for v in [1.0, (1.0 + floor) * 0.5, floor] {
+        let y = y_of(v);
+        frame.rect(
+            Rect::new(GRAPH.x, y - 0.5, GRAPH.w, 1.0),
+            white.with_alpha(0.18),
+        );
+        let text = format!("{:.0}%", v * 100.0);
+        let x = GRAPH.x - 10.0;
+        ui::label(
+            frame,
+            ctx.fonts.semi,
+            &text,
+            x,
+            y,
+            16.0,
+            white,
+            Align::Right,
+        );
+    }
+    // A dark edge keeps the lines apart where they cross.
+    for (line, color) in lines {
+        let px = match line.kind {
+            Kind::Average(_) => 2.5,
+            _ => 4.0,
+        };
+        let each = GRAPH.w / line.points.len() as f32;
+        let at = |k: usize| GRAPH.x + (k as f32 + 0.5) * each;
+        for (grow, edge) in [(3.0, true), (0.0, false)] {
+            for (k, pair) in line.points.windows(2).enumerate() {
+                let [Some(v0), Some(v1)] = pair else { continue };
+                let (p, q) = ([at(k), y_of(*v0)], [at(k + 1), y_of(*v1)]);
+                let inside = (a..=b).contains(&((p[0] + q[0]) * 0.5));
+                let color = match (edge, inside) {
+                    (true, _) => Color::rgba(0.0, 0.0, 0.0, 0.7),
+                    (false, true) => *color,
+                    (false, false) => color.lerp(Color::BLACK, 0.35),
+                };
+                stroke(frame, p, q, px + grow, color);
+            }
+        }
+    }
+}
+
+/// A line from `p` to `q`, its ends round enough to join the next.
+fn stroke(frame: &mut Frame<'_>, p: [f32; 2], q: [f32; 2], px: f32, color: Color) {
+    let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
+    let long = dx.hypot(dy) + px * 0.35;
+    // (Told to be at an angle, it has smooth edges.)
+    let angle = dy.atan2(dx);
+    let angle = if angle == 0.0 { 1e-4 } else { angle };
+    let mid = [(p[0] + q[0]) * 0.5, (p[1] + q[1]) * 0.5];
+    frame.shape(Shape::White, mid, [long, px], angle, color, Blend::Alpha);
 }
 
 /// A row's ◀ and ▶.

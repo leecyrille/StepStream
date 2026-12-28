@@ -25,6 +25,9 @@ struct ClockState {
     paused: bool,
     /// Last output latency seen from the device.
     latency: f64,
+    /// The loop's length in frames, and how many the clock has gone back by.
+    loop_frames: Option<i64>,
+    gone_back: i64,
 }
 
 /// A song clock moved only by [`AudioEngine::advance`] (offline captures
@@ -79,6 +82,8 @@ impl AudioEngine {
                 active: false,
                 paused: false,
                 latency: 0.0,
+                loop_frames: None,
+                gone_back: 0,
             }),
             global_offset: Mutex::new(0.0),
             manual: Mutex::new(None),
@@ -217,6 +222,7 @@ impl AudioEngine {
         });
         let mut st = self.state.lock().unwrap();
         st.epoch += 1;
+        (st.loop_frames, st.gone_back) = (None, 0);
         st.active = true;
         st.paused = false;
         let latency = st.latency;
@@ -244,6 +250,7 @@ impl AudioEngine {
         });
         let mut st = self.state.lock().unwrap();
         st.epoch += 1;
+        (st.loop_frames, st.gone_back) = (None, 0);
         st.active = true;
         st.paused = false;
         let latency = st.latency;
@@ -273,6 +280,7 @@ impl AudioEngine {
             m.end = Some(end);
         });
         st.epoch += 1;
+        (st.loop_frames, st.gone_back) = (None, 0);
         let last = st.clock.last();
         st.clock.reset(last * ratio);
         self.send(Command::Switch {
@@ -287,6 +295,7 @@ impl AudioEngine {
         self.with_manual(|m| m.active = false);
         let mut st = self.state.lock().unwrap();
         st.epoch += 1;
+        (st.loop_frames, st.gone_back) = (None, 0);
         st.active = false;
         self.send(Command::Stop { epoch: st.epoch });
     }
@@ -297,6 +306,7 @@ impl AudioEngine {
         self.with_manual(|m| m.time = time);
         let mut st = self.state.lock().unwrap();
         st.epoch += 1;
+        st.gone_back = 0;
         let latency = st.latency;
         st.clock.reset(time - latency);
         let frame = (time * self.sample_rate as f64).round() as i64;
@@ -304,6 +314,34 @@ impl AudioEngine {
             frame,
             epoch: st.epoch,
         });
+    }
+
+    /// Plays song time `from` to `to` round and round: whenever the music
+    /// gets to `to` it goes on from `from`, on the very sample and with a short
+    /// crossfade. The times are the music's own, without the global offset.
+    ///
+    /// The song clock doesn't jump by itself, as what is heard is behind what
+    /// is mixed: it runs on past `to`, until [`next_lap`](Self::next_lap).
+    /// Holds through [`seek`](Self::seek); a play, a stop and
+    /// [`switch_rate`](Self::switch_rate) end it.
+    pub fn set_loop(&self, from: f64, to: f64) {
+        let scale = f64::from(self.sample_rate) / *self.rate.lock().unwrap();
+        let from = (from * scale).round() as i64;
+        let to = (to * scale).round() as i64;
+        self.state.lock().unwrap().loop_frames = (to > from).then_some(to - from);
+        self.send(Command::Loop(Some((from, to))));
+    }
+
+    /// The song clock goes back by a loop's length: call it once song time
+    /// (less the global offset) is past the loop's end.
+    pub fn next_lap(&self) {
+        let mut st = self.state.lock().unwrap();
+        let Some(frames) = st.loop_frames else { return };
+        let by = frames as f64 / f64::from(self.sample_rate);
+        st.gone_back += frames;
+        st.clock.shift(-by);
+        // By hand there is no mixer that goes round.
+        self.with_manual(|m| m.time -= by);
     }
 
     /// Pause the transport; the clock freezes.
@@ -376,7 +414,8 @@ impl AudioEngine {
             return st.clock.last() + offset;
         }
         let raw = RawPosition {
-            time: report.frame as f64 / self.sample_rate as f64 - report.timing.output_latency,
+            time: (report.frame - st.gone_back) as f64 / self.sample_rate as f64
+                - report.timing.output_latency,
             at: report.timing.callback_at,
             running: report.running,
         };
@@ -548,6 +587,39 @@ mod tests {
         e.play(None, 0.0);
         e.advance(0.5);
         assert!((e.song_time() - 0.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_loop_keeps_the_time() {
+        let e = AudioEngine::null(48_000);
+        let song = Arc::new(Sound::from_stereo(vec![0.0; 48_000 * 2 * 4], 48_000));
+        e.play(Some(song), 1.0);
+        e.set_loop(1.0, 1.1);
+        let t0 = Instant::now();
+        let first = e.song_time();
+        let mut laps = 0;
+        while t0.elapsed() < Duration::from_millis(450) {
+            if e.song_time() >= 1.1 {
+                e.next_lap();
+                laps += 1;
+            }
+            let t = e.song_time();
+            assert!((0.99..1.13).contains(&t), "{t}");
+            // No time is lost or won by going round.
+            let want = first + t0.elapsed().as_secs_f64();
+            let gone = t + f64::from(laps) * 0.1;
+            assert!((gone - want).abs() < 0.03, "{gone} vs {want}");
+            sleep(Duration::from_millis(3));
+        }
+        assert!((3..=5).contains(&laps), "{laps}");
+
+        let e = AudioEngine::null(48_000);
+        e.set_manual_clock(true);
+        e.play_at_rate(None, 2.0, 0.5);
+        e.set_loop(2.0, 3.0);
+        e.advance(2.5);
+        e.next_lap();
+        assert!((e.song_time() - 2.25).abs() < 1e-6);
     }
 
     #[test]

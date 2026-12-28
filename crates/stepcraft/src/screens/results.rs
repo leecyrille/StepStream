@@ -466,6 +466,7 @@ fn play_results_music(ctx: &Ctx, song: Option<Arc<Sound>>) {
             fade_out: 2.0,
             looping: false,
             loop_start: None,
+            seamless: false,
             volume: f32::from(a.results_music_volume.min(100)) / 100.0,
         },
     );
