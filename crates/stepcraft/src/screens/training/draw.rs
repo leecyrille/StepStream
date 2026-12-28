@@ -586,6 +586,7 @@ impl TrainingScreen {
                     flash: l.flash,
                     flash_color: l.color,
                     explosion: l.explosion,
+                    blast: l.blast,
                     ..LaneView::new(FIELD_X + (i as f32 - 1.5) * LANE, dance_rotation(i))
                 }
             })
@@ -636,7 +637,9 @@ impl TrainingScreen {
                 let alive = run.judge.hold_life(a.row, a.column).is_some();
                 match (a.kind, judged) {
                     (NoteKind::Mine, _) => {
-                        if run.judge.is_resolved(a.row, a.column) && head < RECEPTOR_Y {
+                        if run.judge.went_off(a.row, a.column)
+                            || run.judge.is_resolved(a.row, a.column) && head < RECEPTOR_Y
+                        {
                             continue;
                         }
                     }

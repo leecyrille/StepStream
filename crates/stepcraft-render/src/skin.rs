@@ -44,12 +44,15 @@
 //!   drawn. `HoldLetGoGrayPercent` greys dropped holds.
 //! * Sizes come from the textures: `doubleres` art is half its pixel size,
 //!   `(res WxH)` sets it, 64 units = one arrow.
+//! * A skin without a mine of its own, and Cyber, get StepStream's
+//!   [`bomb`](crate::bomb); its blast is used with every skin.
 //! * Not used: lifts, fakes, the mine hit explosion, per-column art
 //!   (everything uses Down) and Lua logic (see [`crate::smskin`]).
 
 use std::path::{Path, PathBuf};
 
 use crate::atlas::ShelfPacker;
+use crate::bomb;
 use crate::color::{Color, Quant};
 use crate::math::UvRect;
 use crate::shapes::Image;
@@ -134,8 +137,15 @@ pub struct SkinTable {
     pub tap_beats: f32,
     /// Tap tile size in notes.
     pub tap_size: f32,
-    /// Mine phases.
+    /// Mine phases, or the glow levels of StepStream's bomb.
     pub mine: Vec<UvRect>,
+    /// `mine` is StepStream's own [`bomb`], not the skin's.
+    pub mine_is_bomb: bool,
+    /// `mine` is in the taps' texture (drawn together with them), not in
+    /// the parts'.
+    pub mine_with_taps: bool,
+    /// A bomb going off: its fire and its ring, in the parts' texture.
+    pub blast: [UvRect; 2],
     /// Mine tile size in notes.
     pub mine_size: f32,
     /// Mine animation loop in beats.
@@ -185,6 +195,9 @@ impl SkinTable {
 
     /// Mine tile at `beat`, and its clockwise rotation in radians.
     pub fn mine_uv(&self, beat: f32) -> (UvRect, f32) {
+        if self.mine_is_bomb {
+            return (self.mine[bomb::level(beat)], bomb::turn(beat));
+        }
         let p = (beat / self.mine_beats.max(1e-3)).rem_euclid(1.0);
         let i = ((p * self.mine.len() as f32) as usize).min(self.mine.len() - 1);
         let turn = (beat * self.mine_spin).rem_euclid(1.0) * std::f32::consts::TAU;
@@ -224,6 +237,33 @@ pub struct SkinImages {
     pub parts: Image,
     /// UVs ([`SkinTable::taps_texture`] / `parts_texture` are placeholders).
     pub table: SkinTable,
+}
+
+/// Adds `tiles` (all the same square size) under `sheet`, as many in a row
+/// as fit, and returns where they are. Nothing (an empty list) when it would
+/// get taller than any graphics chip is sure to take.
+fn add_rows(sheet: &mut Image, tiles: &[Image]) -> Vec<UvRect> {
+    const TALLEST: u32 = 4096;
+    let side = tiles[0].width;
+    let cols = (sheet.width / side).max(1);
+    let top = sheet.height;
+    let height = top + (tiles.len() as u32).div_ceil(cols) * side;
+    if height > TALLEST || sheet.width < side {
+        return Vec::new();
+    }
+    let size = [sheet.width, height];
+    sheet.height = height;
+    sheet.data.resize((size[0] * size[1] * 4) as usize, 0);
+    tiles
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            let i = i as u32;
+            let (x, y) = ((i % cols) * side, top + (i / cols) * side);
+            sheet.blit(x, y, side, side, &t.data);
+            UvRect::from_pixels(x, y, side, side, size)
+        })
+        .collect()
 }
 
 // ---- MilkShape 3D ASCII ---------------------------------------------------------------------
@@ -1088,38 +1128,56 @@ impl SkinImages {
 
         let mut parts = Parts::default();
 
-        // ---- mine
-        let mine_actor = visible(chain.element("Down", elements::TAP_MINE))
-            .ok_or("no Tap Mine in the skin or its fallbacks")?;
-        let mscene = Scene::build(&mine_actor, true).map_err(|e| format!("Tap Mine: {e}"))?;
-        let mine_notes = mscene.side_notes();
-        let mside = (tile as f32 * mine_notes).round() as u32;
-        let mraster = Raster::new(&mscene, mside, 2, mside as f32 / (mine_notes * UNITS));
-        let mphases = if mscene.animated() { MINE_PHASES } else { 1 };
+        // ---- mine: the skin's own, else StepStream's bomb (Cyber too).
+        let own_mine = visible(chain.own_element("Down", elements::TAP_MINE, "cyber"));
+        let mut mine_uv = Vec::new();
         let mut mine_idx = Vec::new();
-        for i in 0..mphases {
-            let p = i as f32 / mphases as f32;
-            let mut img = Image::new(mside, mside);
-            mraster.render(
-                &mscene.mats,
-                |m, _, v| {
-                    let vel = mscene.mats[m].velocity;
-                    let a = mscene.anims[m].at(p);
-                    // Only the lower half of a scrolling texture moves.
-                    let k = if v >= 0.5 { p } else { 0.0 };
-                    [vel[0] * k + a[0], vel[1] * k + a[1]]
-                },
-                &mut img,
-                0,
-                0,
-            );
-            mine_idx.push(parts.add(img, false));
-        }
-        let mine_spin = if mscene.bones {
-            0.25
+        let (mut mine_notes, mut mine_spin) = (1.0, 0.0);
+        if let Some(actor) = &own_mine {
+            let mscene = Scene::build(actor, true).map_err(|e| format!("Tap Mine: {e}"))?;
+            mine_notes = mscene.side_notes();
+            let mside = (tile as f32 * mine_notes).round() as u32;
+            let mraster = Raster::new(&mscene, mside, 2, mside as f32 / (mine_notes * UNITS));
+            let mphases = if mscene.animated() { MINE_PHASES } else { 1 };
+            for i in 0..mphases {
+                let p = i as f32 / mphases as f32;
+                let mut img = Image::new(mside, mside);
+                mraster.render(
+                    &mscene.mats,
+                    |m, _, v| {
+                        let vel = mscene.mats[m].velocity;
+                        let a = mscene.anims[m].at(p);
+                        // Only the lower half of a scrolling texture moves.
+                        let k = if v >= 0.5 { p } else { 0.0 };
+                        [vel[0] * k + a[0], vel[1] * k + a[1]]
+                    },
+                    &mut img,
+                    0,
+                    0,
+                );
+                mine_idx.push(parts.add(img, false));
+            }
+            mine_spin = if mscene.bones {
+                0.25
+            } else {
+                mscene.cmds.spin.map_or(0.0, |deg| deg / 360.0 * 0.5)
+            };
         } else {
-            mscene.cmds.spin.map_or(0.0, |deg| deg / 360.0 * 0.5)
-        };
+            let bombs: Vec<Image> = (0..bomb::LEVELS).map(|l| bomb::bomb(tile, l)).collect();
+            mine_uv = add_rows(&mut taps, &bombs);
+            if mine_uv.is_empty() {
+                mine_idx = bombs.into_iter().map(|b| parts.add(b, false)).collect();
+            } else {
+                // The taps moved up in a taller picture.
+                let k = tsize[1] as f32 / taps.height as f32;
+                for uv in tap_uv.iter_mut().flatten() {
+                    uv.v0 *= k;
+                    uv.v1 *= k;
+                }
+            }
+        }
+        // A blast is up to two notes wide.
+        let blast = [bomb::fire(tile * 2), bomb::ring(tile * 2)].map(|b| parts.add(b, false));
 
         // ---- receptor
         let rec = visible(chain.element("Down", elements::RECEPTOR))
@@ -1275,12 +1333,19 @@ impl SkinImages {
                 .filter(|b| *b > 0.0)
                 .unwrap_or(1.0),
             tap_size: notes,
-            mine: mine_idx.iter().map(|&i| uvs[i]).collect(),
+            mine_with_taps: !mine_uv.is_empty(),
+            mine: if mine_uv.is_empty() {
+                mine_idx.iter().map(|&i| uvs[i]).collect()
+            } else {
+                mine_uv
+            },
+            mine_is_bomb: own_mine.is_none(),
             mine_size: mine_notes,
             mine_beats: metric("TapMineAnimationLength")
                 .filter(|b| *b > 0.0)
                 .unwrap_or(1.0),
             mine_spin,
+            blast: blast.map(|i| uvs[i]),
             receptor: anim(&receptor),
             receptor_ramp: ramp,
             receptor_press: press.map(part),
@@ -1385,9 +1450,16 @@ mod tests {
         // The fill scrolls: phases differ; the loop is 2 beats.
         assert_ne!(t.tap_uv(Quant::Q4, 0.0), t.tap_uv(Quant::Q4, 0.5));
         assert_eq!(t.tap_uv(Quant::Q4, 0.0), t.tap_uv(Quant::Q4, 2.0));
-        // Mine: 16 phases, one turn per 4 beats.
-        assert_eq!(t.mine.len(), MINE_PHASES);
-        let (_, r) = t.mine_uv(2.0);
+        // Mine: StepStream's bomb, under the taps in their picture, one
+        // turn per 2 beats.
+        assert!(t.mine_is_bomb && t.mine_with_taps);
+        assert_eq!(t.mine.len(), bomb::LEVELS);
+        assert!(t.mine_size == 1.0 && t.mine[0].v1 <= 1.0);
+        let last_tap = t.tap.iter().flatten().fold(0.0f32, |v, r| v.max(r.v1));
+        assert!(t.mine.iter().all(|r| r.v0 >= last_tap - 1e-6));
+        let core = px(t.mine_uv(0.0).0, 0.5, 0.5);
+        assert!(core[0] > 240 && core[3] == 255, "{core:?}");
+        let (_, r) = t.mine_uv(1.0);
         assert!((r - std::f32::consts::PI).abs() < 1e-4);
         // Receptor: 4 frames, one per beat, pulsing.
         assert_eq!(t.receptor.frames.len(), 4);
@@ -1546,6 +1618,7 @@ mod tests {
             "{:?}",
             t.warnings
         );
+        assert!(!t.mine_is_bomb && !t.mine_with_taps, "the skin's own");
         assert_eq!(t.mine.len(), 1);
         assert_eq!(t.mine_spin, 0.0);
         // No roll parts: the hold's are used; caps: active <- inactive.
@@ -1571,6 +1644,7 @@ mod tests {
         assert_eq!(t.tap.len(), 1);
         assert_eq!(t.tap[0].len(), 1);
         assert_eq!(t.receptor.frames.len(), 4);
-        assert_eq!(t.mine.len(), MINE_PHASES);
+        assert!(t.mine_is_bomb);
+        assert_eq!(t.mine.len(), bomb::LEVELS);
     }
 }

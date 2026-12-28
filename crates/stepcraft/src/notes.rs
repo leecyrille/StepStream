@@ -145,8 +145,10 @@ pub fn visible_notes(
                 }
             }
             NoteKind::Mine => {
-                if judge.is_resolved(n.row, n.column) && y < scroll.receptor_y {
-                    // Passed or stepped on: gone once it crosses the receptor.
+                // Gone the moment it goes off, or once it has gone by.
+                if judge.went_off(n.row, n.column)
+                    || judge.is_resolved(n.row, n.column) && y < scroll.receptor_y
+                {
                     continue;
                 }
             }
@@ -291,7 +293,9 @@ pub fn visible_notes_fx(
                 }
             }
             NoteKind::Mine => {
-                if judge.is_resolved(n.row, n.column) && head < 0.0 {
+                if judge.went_off(n.row, n.column)
+                    || judge.is_resolved(n.row, n.column) && head < 0.0
+                {
                     continue;
                 }
             }

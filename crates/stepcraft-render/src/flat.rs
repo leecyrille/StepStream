@@ -243,48 +243,6 @@ pub fn cap(striped: bool) -> Pixmap {
     pm
 }
 
-/// Mine: flat red core with one highlight, ink outline, flat spikes.
-pub fn mine() -> Pixmap {
-    let s = NOTE_TEX as f32;
-    let c = s * 0.5;
-    let mut pm = Pixmap::new(NOTE_TEX, NOTE_TEX).expect("pixmap");
-    let mut pb = PathBuilder::new();
-    for i in 0..8 {
-        let a = i as f32 * std::f32::consts::TAU / 8.0 + std::f32::consts::FRAC_PI_8;
-        let (sa, ca) = a.sin_cos();
-        let (sb, cb) = (a + 0.38).sin_cos();
-        let (sc, cc) = (a - 0.38).sin_cos();
-        pb.move_to(c + ca * s * 0.47, c + sa * s * 0.47);
-        pb.line_to(c + cb * s * 0.24, c + sb * s * 0.24);
-        pb.line_to(c + cc * s * 0.24, c + sc * s * 0.24);
-        pb.close();
-    }
-    if let Some(p) = pb.finish() {
-        fill(&mut pm, &p, &solid(Color::hex(0x8A8A96)), None);
-        outline(&mut pm, &p, s * 0.04, FLAT_INK);
-    }
-    if let Some(core) = PathBuilder::from_circle(c, c, s * 0.29) {
-        fill(&mut pm, &core, &solid(Color::hex(0xE0203A)), None);
-        if let (Some(mask), Some(hl)) = (
-            mask_of(&core, NOTE_TEX, NOTE_TEX),
-            PathBuilder::from_circle(c - s * 0.07, c - s * 0.07, s * 0.2),
-        ) {
-            // Lighter disc offset up-left, cut back by the base colour:
-            // leaves a crescent highlight.
-            fill(&mut pm, &hl, &solid(Color::hex(0xFF7A8C)), Some(&mask));
-            if let Some(cut) = PathBuilder::from_circle(c - s * 0.02, c - s * 0.02, s * 0.19) {
-                fill(&mut pm, &cut, &solid(Color::hex(0xE0203A)), Some(&mask));
-            }
-        }
-        outline(&mut pm, &core, s * 0.075, FLAT_INK);
-    }
-    if let Some(dot) = PathBuilder::from_circle(c, c, s * 0.07) {
-        fill(&mut pm, &dot, &solid(Color::WHITE), None);
-        outline(&mut pm, &dot, s * 0.03, FLAT_INK);
-    }
-    pm
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -330,7 +288,6 @@ mod tests {
             roll_body(),
             cap(false),
             cap(true),
-            mine(),
         ] {
             assert!(pm.pixels().iter().any(|p| p.alpha() > 0));
         }

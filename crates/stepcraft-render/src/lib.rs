@@ -24,6 +24,7 @@
 //! ```
 
 mod atlas;
+pub mod bomb;
 mod color;
 mod error;
 mod flat;

@@ -20,8 +20,8 @@ use stepcraft_gameplay::{
 use stepcraft_input::column;
 use stepcraft_lights::pgs::{self, Event as Signal};
 use stepcraft_render::{
-    layout_fields, Align, Color, Explosion, Frame, HoldState, LaneView, NoteView, NotefieldView,
-    PathPoint, Rect, Renderer, TextureId,
+    bomb, layout_fields, Align, Color, Explosion, Frame, HoldState, LaneView, NoteView,
+    NotefieldView, PathPoint, Rect, Renderer, TextureId,
 };
 
 mod fastslow;
@@ -397,6 +397,7 @@ impl Player {
                     lane.explosion = None;
                 }
             }
+            bomb::age(&mut lane.blast, dt as f32);
             // A quick flash on each step (set on the press), settling to a
             // faint glow while the panel stays down.
             let floor = if self.session.judge.is_held(c as u8) {
@@ -1349,8 +1350,7 @@ impl GameplayScreen {
                         .push(crate::playlog::StepLog::mine(time, row, column));
                     mine_hit = true;
                     if let Some(l) = pl.lanes.get_mut(usize::from(column)) {
-                        l.flash = 1.0;
-                        l.flash_color = pal().judgment_miss;
+                        l.blast = Some(bomb::blast_again(l.blast));
                     }
                 }
                 JudgeEvent::Mine { .. } => {}
