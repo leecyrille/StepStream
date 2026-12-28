@@ -7,10 +7,13 @@
 //! before a frame is drawn, this
 //! * drops everything under the last picture that hides the whole canvas;
 //! * cuts that picture into pieces along the edges of the plain boxes above
-//!   it and works the boxes into the pieces' colours, as long as nothing is
-//!   drawn between the two. Each pixel is then written once, unblended.
+//!   it and works the boxes into the pieces' colours. Each pixel is then
+//!   written once, unblended. What was drawn between the two (the light of a
+//!   combo, the lines of the built-in visualizer) comes after that, as dark
+//!   as the boxes over it would have made it.
 //!
-//! The result is the same up to the rounding of 8-bit colours.
+//! The result is the same up to the rounding of 8-bit colours, except that
+//! added light which went past white under a box is a little lighter.
 
 use crate::math::UvRect;
 use crate::sprite::{Batch, BatchKind, DrawList, Instance, Shader, TextureId};
@@ -21,6 +24,10 @@ const MIN_BOX: f32 = 0.004;
 const BIG_BOX: f32 = 0.03;
 /// Pieces at most (a stop for odd screens; a song has about 40).
 const MAX_PIECES: usize = 200;
+/// Boxes this big are worth moving what lies under them.
+const HUGE_BOX: f32 = 0.1;
+/// Quads to move at most.
+const MAX_MOVED: usize = 2000;
 
 /// Cells of the map of what has been drawn so far.
 const COLS: usize = 128;
@@ -33,17 +40,56 @@ fn overlap(a: Edges, b: Edges) -> bool {
     a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
 }
 
-/// A part of the picture and what the boxes over it do to it:
-/// `min(texture * tint + light, 1) * keep + add`.
+/// What boxes do to something under them: `colour * keep + add * alpha`.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Piece {
-    at: Edges,
-    light: [f32; 3],
+struct Shade {
     keep: f32,
     add: [f32; 3],
 }
 
+impl Shade {
+    const NONE: Shade = Shade {
+        keep: 1.0,
+        add: [0.0; 3],
+    };
+
+    /// One more box, of the premultiplied colour `c`.
+    fn cover(&mut self, c: [f32; 4]) {
+        let k = 1.0 - c[3];
+        self.keep *= k;
+        for (a, c) in self.add.iter_mut().zip(c) {
+            *a = *a * k + c;
+        }
+    }
+
+    /// The premultiplied colour `c` under the boxes.
+    fn over(&self, c: [f32; 4]) -> [f32; 4] {
+        let rgb = |n: usize| c[n] * self.keep + self.add[n] * c[3];
+        [rgb(0), rgb(1), rgb(2), c[3]]
+    }
+}
+
+/// A part of the picture and what the boxes over it do to it:
+/// `min(texture * tint + light, 1)` under `shade`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Piece {
+    at: Edges,
+    light: [f32; 3],
+    shade: Shade,
+    /// What the boxes do to the quads between them and the picture.
+    between: Shade,
+}
+
 impl Piece {
+    fn whole([w, h]: [f32; 2]) -> Self {
+        Self {
+            at: [0.0, 0.0, w, h],
+            light: [0.0; 3],
+            shade: Shade::NONE,
+            between: Shade::NONE,
+        }
+    }
+
     fn cover(&mut self, c: [f32; 4]) {
         if c[3] == 0.0 {
             for (l, c) in self.light.iter_mut().zip(c) {
@@ -51,12 +97,17 @@ impl Piece {
             }
             return;
         }
-        let k = 1.0 - c[3];
-        self.keep *= k;
-        for (a, c) in self.add.iter_mut().zip(c) {
-            *a = *a * k + c;
-        }
+        self.shade.cover(c);
     }
+}
+
+/// A quad that is still drawn by itself.
+struct Quad {
+    at: Edges,
+    instance: u32,
+    batch: usize,
+    /// Of one colour.
+    solid: bool,
 }
 
 /// Which cells something was drawn in.
@@ -165,17 +216,17 @@ pub(crate) fn simplify(draw: &mut DrawList, look: &Look<'_>) {
     let picture = draw.batches[first];
     let back = draw.instances[at as usize];
     let [w, h] = look.canvas;
-    let mut pieces = vec![Piece {
-        at: [0.0, 0.0, w, h],
-        light: [0.0; 3],
-        keep: 1.0,
-        add: [0.0; 3],
-    }];
+    let mut pieces = vec![Piece::whole(look.canvas)];
     let mut drawn = Drawn::new(look.canvas);
-    // Instances (and their bounds) left as they are, for the exact look.
-    let mut left: Vec<Edges> = Vec::with_capacity(draw.instances.len());
-    for b in &draw.batches[first..] {
+    // What is left as it is, for the exact look.
+    let mut left: Vec<Quad> = Vec::with_capacity(draw.instances.len());
+    let mut movable = true;
+    // Those of them that go between the picture and later boxes, and the
+    // first instance after them.
+    let mut moved: Option<(Vec<Quad>, u32)> = None;
+    for (n, b) in draw.batches.iter().enumerate().skip(first) {
         if b.kind == BatchKind::Layer {
+            movable = false;
             continue;
         }
         for i in b.start.max(at + 1)..b.end {
@@ -186,20 +237,38 @@ pub(crate) fn simplify(draw: &mut DrawList, look: &Look<'_>) {
                 continue;
             }
             let share = (e[2] - e[0]) * (e[3] - e[1]) / (w * h);
-            let free = |drawn: &Drawn, left: &[Edges]| {
-                !drawn.touches(e) || (share >= BIG_BOX && !left.iter().any(|l| overlap(*l, e)))
-            };
-            if share >= MIN_BOX
-                && pieces.len() < MAX_PIECES
-                && look.is_box(b, inst)
-                && free(&drawn, &left)
-                && work_in(&mut pieces, e, inst.color)
-            {
-                inst.size = [0.0; 2];
-                continue;
+            if share >= MIN_BOX && pieces.len() < MAX_PIECES && look.is_box(b, inst) {
+                let mut free = !drawn.touches(e)
+                    || (share >= BIG_BOX && !left.iter().any(|l| overlap(l.at, e)));
+                if !free
+                    && moved.is_none()
+                    && movable
+                    && share >= HUGE_BOX
+                    && left.len() <= MAX_MOVED
+                {
+                    moved = Some((std::mem::take(&mut left), i));
+                    drawn = Drawn::new(look.canvas);
+                    free = true;
+                }
+                // A colour can't be worked into a quad of many colours.
+                let mixes = inst.color[..3] == [0.0; 3]
+                    || !moved
+                        .iter()
+                        .flat_map(|m| &m.0)
+                        .any(|q| !q.solid && overlap(q.at, e));
+                if free && mixes && work_in(&mut pieces, e, inst.color, moved.is_some()) {
+                    inst.size = [0.0; 2];
+                    continue;
+                }
             }
+            movable &= b.kind == BatchKind::Main && b.clip.is_none();
             drawn.mark(e);
-            left.push(e);
+            left.push(Quad {
+                at: e,
+                instance: i,
+                batch: n,
+                solid: inst.solid(look.white),
+            });
         }
     }
 
@@ -209,10 +278,6 @@ pub(crate) fn simplify(draw: &mut DrawList, look: &Look<'_>) {
     let solid = look.is_white(&picture, &back);
     draw.instances
         .extend(pieces.iter().map(|p| encode(p, &back, place, solid)));
-    let rest = Batch {
-        start: at + 1,
-        ..picture
-    };
     let backdrop = Batch {
         start,
         end: draw.instances.len() as u32,
@@ -223,24 +288,71 @@ pub(crate) fn simplify(draw: &mut DrawList, look: &Look<'_>) {
         },
         ..picture
     };
+    let (quads, rest) = moved.unwrap_or((Vec::new(), at + 1));
+    let between = move_quads(draw, &pieces, &quads);
     // What fills the tone layer stays if the picture is made from it.
     let needs_layer = picture.texture == TextureId::LAYER;
-    let layer = draw.batches[..first]
+    let rest = draw.batches[first..]
+        .iter()
+        .filter(|b| b.end > rest)
+        .map(|b| Batch {
+            start: b.start.max(rest),
+            ..*b
+        });
+    draw.batches = draw.batches[..first]
         .iter()
         .filter(|b| b.kind == BatchKind::Layer && needs_layer)
         .copied()
         .chain([backdrop])
-        .chain((rest.start < rest.end).then_some(rest))
-        .collect::<Vec<_>>();
-    draw.batches.splice(..=first, layer);
+        .chain(between)
+        .chain(rest)
+        .collect();
+}
+
+/// Draws the `quads` that lie between the picture and the boxes worked into
+/// its `pieces` again, each with the colours it has under those boxes.
+/// Returns the batches.
+fn move_quads(draw: &mut DrawList, pieces: &[Piece], quads: &[Quad]) -> Vec<Batch> {
+    let inside = |a: Edges, b: Edges| a[0] >= b[0] && a[1] >= b[1] && a[2] <= b[2] && a[3] <= b[3];
+    let mut whole = Vec::new();
+    let mut cut = Vec::new();
+    for p in pieces.iter().filter(|p| p.between.keep > 0.0) {
+        let here = || quads.iter().filter(|q| overlap(q.at, p.at));
+        let pane = here().any(|q| !inside(q.at, p.at)).then_some(p.at);
+        let batches = if pane.is_some() { &mut cut } else { &mut whole };
+        for q in here() {
+            batches.push((q.batch, q.instance, p.between, pane));
+        }
+    }
+    let mut batches: Vec<Batch> = Vec::new();
+    for (batch, instance, shade, pane) in whole.into_iter().chain(cut) {
+        let b = draw.batches[batch];
+        let mut i = draw.instances[instance as usize];
+        i.color = shade.over(i.color);
+        let n = draw.instances.len() as u32;
+        draw.instances.push(i);
+        match batches.last_mut() {
+            Some(l) if (l.texture, l.shader, l.pane) == (b.texture, b.shader, pane) => {
+                l.end = n + 1;
+            }
+            _ => batches.push(Batch {
+                start: n,
+                end: n + 1,
+                pane,
+                ..b
+            }),
+        }
+    }
+    batches
 }
 
 /// Works a box of colour `c` into the `pieces` it lies over, cutting those
 /// it covers in part. False (and nothing changed) if it can't be done.
-fn work_in(pieces: &mut Vec<Piece>, e: Edges, c: [f32; 4]) -> bool {
+/// `between`: there are quads under it that aren't part of the picture.
+fn work_in(pieces: &mut Vec<Piece>, e: Edges, c: [f32; 4], between: bool) -> bool {
     // Light over a box that is there already would have to come after it.
-    let shaded = |p: &Piece| p.keep < 1.0 || p.add != [0.0; 3];
-    if c[3] == 0.0 && pieces.iter().any(|p| shaded(p) && overlap(p.at, e)) {
+    let shaded = |p: &Piece| p.shade != Shade::NONE && overlap(p.at, e);
+    if c[3] == 0.0 && pieces.iter().any(shaded) {
         return false;
     }
     for n in 0..pieces.len() {
@@ -269,19 +381,16 @@ fn work_in(pieces: &mut Vec<Piece>, e: Edges, c: [f32; 4]) -> bool {
         );
         pieces[n].at = inside;
         pieces[n].cover(c);
+        if between {
+            pieces[n].between.cover(c);
+        }
     }
     true
 }
 
 /// The whole of `picture`, which hides the canvas, for `vs_backdrop`.
-pub(crate) fn whole(picture: &Instance, [w, h]: [f32; 2]) -> Instance {
-    let p = Piece {
-        at: [0.0, 0.0, w, h],
-        light: [0.0; 3],
-        keep: 1.0,
-        add: [0.0; 3],
-    };
-    encode(&p, picture, bounds(picture, true), false)
+pub(crate) fn whole(picture: &Instance, canvas: [f32; 2]) -> Instance {
+    encode(&Piece::whole(canvas), picture, bounds(picture, true), false)
 }
 
 /// `picture`, not turned, reaches over the whole canvas.
@@ -312,9 +421,9 @@ fn encode(p: &Piece, back: &Instance, place: Edges, solid: bool) -> Instance {
         pos: [x0, y0],
         size: [x1, y1],
         uv,
-        color: [r, g, b, p.keep],
+        color: [r, g, b, p.shade.keep],
         rot: [p.light[0], p.light[1]],
-        shape: [p.light[2], p.add[0], p.add[1], p.add[2]],
+        shape: [p.light[2], p.shade.add[0], p.shade.add[1], p.shade.add[2]],
     }
 }
 
@@ -410,7 +519,9 @@ mod tests {
     fn a_box_over_something_drawn_stays_where_it_is() {
         let mut d = DrawList::default();
         picture(&mut d);
+        d.set_clip(Some(crate::Rect::new(300.0, 300.0, 20.0, 40.0)));
         glyph(&mut d, [300.0, 300.0, 340.0, 340.0]);
+        d.set_clip(None);
         plain(&mut d, [200.0, 200.0, 900.0, 900.0], 0.5);
         // Lies over the box that stayed, though not over the letter.
         plain(&mut d, [600.0, 600.0, 1200.0, 900.0], 0.5);
@@ -419,6 +530,44 @@ mod tests {
         run(&mut d);
         let kept: Vec<_> = d.instances[1..5].iter().map(|i| i.size[0] > 0.0).collect();
         assert_eq!(kept, [true, true, true, false]);
+    }
+
+    #[test]
+    fn what_lies_under_a_box_is_drawn_after_it_and_darker() {
+        let mut d = DrawList::default();
+        picture(&mut d);
+        // Beside the box, under it, and half and half.
+        glyph(&mut d, [100.0, 100.0, 140.0, 140.0]);
+        glyph(&mut d, [1300.0, 100.0, 1340.0, 140.0]);
+        glyph(&mut d, [980.0, 100.0, 1020.0, 140.0]);
+        plain(&mut d, [1000.0, 0.0, 1920.0, 1080.0], 0.75);
+        glyph(&mut d, [1300.0, 100.0, 1340.0, 140.0]);
+        // Over what stays: not worked in.
+        plain(&mut d, [1200.0, 0.0, 1920.0, 1080.0], 0.5);
+        let p = run(&mut d);
+        assert_eq!(p.len(), 2);
+        let seen: Vec<_> = d.batches[1..]
+            .iter()
+            .flat_map(|b| {
+                let i = &d.instances[b.start as usize..b.end as usize];
+                i.iter()
+                    .filter(|i| i.size[0] > 0.0)
+                    .map(|i| (i.pos[0], i.color[0], b.pane))
+            })
+            .collect();
+        let (left, right) = ([0.0, 0.0, 1000.0, 1080.0], [1000.0, 0.0, 1920.0, 1080.0]);
+        let mut under: Vec<_> = seen[..4].to_vec();
+        under.sort_by(|a, b| a.0.total_cmp(&b.0).then(b.1.total_cmp(&a.1)));
+        assert_eq!(
+            under,
+            [
+                (120.0, 1.0, Some(left)),
+                (1000.0, 1.0, Some(left)),
+                (1000.0, 0.25, Some(right)),
+                (1320.0, 0.25, Some(right)),
+            ]
+        );
+        assert_eq!(seen[4..], [(1320.0, 1.0, None), (1560.0, 0.0, None)]);
     }
 
     #[test]

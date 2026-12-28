@@ -474,11 +474,12 @@ fn a_leaning_panel_has_smooth_edges() {
 
 /// A song's screen drawn with and without leaving out the pixels nobody
 /// sees (`simplify.rs`): a picture or a visualizer frame, shaded lanes, a
-/// panel with stripes, letters between them, light over everything.
+/// panel with stripes, letters between them, light over everything and
+/// (`lit`) under the lanes and the panel.
 #[test]
 fn leaving_out_hidden_pixels_changes_nothing() {
     use stepcraft_render::ToneMap;
-    let shot = |simplify: bool, tone: Option<(ToneMap, f32)>, size: [u32; 2]| {
+    let shot = |simplify: bool, tone: Option<(ToneMap, f32)>, lit: bool, size: [u32; 2]| {
         let config = RenderConfig {
             headless_size: Some(size),
             simplify,
@@ -517,6 +518,40 @@ fn leaving_out_hidden_pixels_changes_nothing() {
             gold,
             Blend::Additive,
         );
+        if lit {
+            // Beams, a turned box and soft light, all across the edges of
+            // the boxes that come over them.
+            let gold = Color::rgb(0.35, 0.2, 0.1);
+            f.soft_rect(
+                Rect::new(140.0, 0.0, 8.0, h),
+                4.0,
+                36.0,
+                gold.with_alpha(0.6),
+            );
+            f.round_rect(
+                Rect::new(640.4, 200.0, 300.0, 180.0),
+                20.0,
+                gold.with_alpha(0.7),
+            );
+            let line = [900.0, 9.0];
+            f.shape(
+                Shape::White,
+                [700.0, 600.0],
+                line,
+                0.7,
+                gold,
+                Blend::Additive,
+            );
+            let spark = [90.0, 90.0];
+            f.shape(
+                Shape::Flash,
+                [800.0, 40.0],
+                spark,
+                0.0,
+                gold,
+                Blend::Additive,
+            );
+        }
         f.rect(
             Rect::new(152.3, 0.0, 536.1, h),
             Color::BLACK.with_alpha(0.7),
@@ -570,12 +605,19 @@ fn leaving_out_hidden_pixels_changes_nothing() {
     ];
     for size in [[1920, 1080], [1280, 720], [960, 540]] {
         for (n, (tone, most)) in cases.into_iter().enumerate() {
-            let (Some(a), Some(b)) = (shot(true, tone, size), shot(false, tone, size)) else {
-                return;
-            };
-            let (worst, mean) = difference(&a, &b);
-            eprintln!("case {n} at {size:?}: {worst} {mean}");
-            assert!(worst <= most, "case {n} at {size:?}: {worst}");
+            for lit in [false, true] {
+                if lit && size != [1280, 720] {
+                    continue; // once, where a pixel isn't a pixel of the canvas
+                }
+                let both = [true, false].map(|simplify| shot(simplify, tone, lit, size));
+                let [Some(a), Some(b)] = both else {
+                    return;
+                };
+                let (worst, mean) = difference(&a, &b);
+                eprintln!("case {n} at {size:?}, lit {lit}: {worst} {mean}");
+                let most = most + 2 * u8::from(lit);
+                assert!(worst <= most, "case {n} at {size:?}, lit {lit}: {worst}");
+            }
         }
     }
 }

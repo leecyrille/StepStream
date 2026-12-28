@@ -1372,9 +1372,20 @@ impl Renderer {
         ];
         let mut scissor = full;
         for b in &self.draw.batches {
-            let want = match b.clip {
-                None => full,
-                Some([x, y, w, h]) => {
+            let want = match (b.pane, b.clip) {
+                (None, None) => full,
+                (Some([x0, y0, x1, y1]), _) => {
+                    let first = |at: f32, v: f32, room: f32| {
+                        (v + at - 0.5).ceil().clamp(v.floor(), (v + room).floor()) as u32
+                    };
+                    let x = [x0, x1].map(|x| first(x * sx, viewport.x, viewport.w));
+                    let y = [y0, y1].map(|y| first(y * sy, viewport.y, viewport.h));
+                    if x[0] >= x[1] || y[0] >= y[1] {
+                        continue; // between two pixels
+                    }
+                    [x[0], y[0], x[1] - x[0], y[1] - y[0]]
+                }
+                (None, Some([x, y, w, h])) => {
                     let x0 = (viewport.x + x as f32 * sx).max(viewport.x);
                     let y0 = (viewport.y + y as f32 * sy).max(viewport.y);
                     let x1 = (viewport.x + (x + w) as f32 * sx).min(viewport.x + viewport.w);

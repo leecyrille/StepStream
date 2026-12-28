@@ -203,7 +203,7 @@ impl Instance {
 
     /// Of one colour: drawn from its geometry, or from the texture's plain
     /// white patch at `white`.
-    fn solid(&self, white: UvRect) -> bool {
+    pub(crate) fn solid(&self, white: UvRect) -> bool {
         self.shape[0] != 0.0 || self.uv == [white.u0, white.v0, white.u1, white.v1]
     }
 
@@ -223,7 +223,7 @@ impl Instance {
 }
 
 /// A contiguous run of instances sharing one texture (one draw call).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Batch {
     /// Texture bound for the run.
     pub texture: TextureId,
@@ -238,6 +238,10 @@ pub struct Batch {
     /// Scissor rectangle in canvas pixels `[x, y, w, h]` (`None` = the
     /// whole canvas). See [`DrawList::set_clip`].
     pub clip: Option<[i32; 4]>,
+    /// Instead of `clip`: only the screen pixels whose centre lies between
+    /// these edges, `[x0, y0, x1, y1]` in canvas pixels. Areas side by side
+    /// share no pixel and leave none out.
+    pub pane: Option<[f32; 4]>,
 }
 
 /// The fragment shaders, cheapest first. A weak GPU pays for every branch of
@@ -345,6 +349,7 @@ impl DrawList {
                 kind,
                 shader,
                 clip: self.clip,
+                pane: None,
             }),
         }
     }
@@ -369,6 +374,7 @@ impl DrawList {
             kind: BatchKind::Composite,
             shader: Shader::Tone,
             clip: None,
+            pane: None,
         });
     }
 
@@ -456,6 +462,7 @@ impl DrawList {
             kind: BatchKind::Scene,
             shader: Shader::Full,
             clip: self.clip,
+            pane: None,
         });
     }
 
@@ -526,6 +533,7 @@ mod tests {
                 kind: BatchKind::Main,
                 shader: Shader::Plain,
                 clip: None,
+                pane: None,
             }
         );
         assert_eq!(
@@ -537,6 +545,7 @@ mod tests {
                 kind: BatchKind::Main,
                 shader: Shader::Plain,
                 clip: None,
+                pane: None,
             }
         );
         let cap = dl.instances.capacity();
