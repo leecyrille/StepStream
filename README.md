@@ -836,7 +836,7 @@ brightness. Details: docs/SPEC.md "Backgrounds and visualizer".
 Song art: banners, backgrounds and jackets load PNG, JPEG, WebP (lossy and
 lossless), GIF (first frame) and BMP; `*banner*` / `*bn*` images are picked up when
 a simfile names none. In songs the background is darkened by a tone map driven by
-the preset's background brightness (new presets default to 50%).
+the preset's background brightness (new presets default to 45%).
 
 Audio: OGG Vorbis/Opus, MP3, MP1/MP2, FLAC, WAV, AIFF, CAF, M4A (AAC/ALAC) and
 WebM/MKV. Opus uses libopus, built from source (needs CMake, like SDL3); it is the default

@@ -191,6 +191,7 @@ impl ConfigStore {
                 store.save(file)?;
             }
         }
+        store.run_updates()?;
         Ok(store)
     }
 
