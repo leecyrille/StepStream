@@ -97,6 +97,8 @@ pub struct ConfigStore {
     pub(crate) launchers: Launchers,
     pub(crate) bindings: BindingTable,
     pub(crate) profile: Profile,
+    /// What [`open`](Self::open) had to leave out of the files.
+    left_out: Vec<String>,
     stamps: [Option<Stamp>; 4],
     listeners: Vec<Listener>,
     senders: Vec<mpsc::Sender<ConfigChange>>,
@@ -161,8 +163,10 @@ impl ConfigStore {
     }
 
     /// Open (creating if needed) the config in `dir` for the current platform.
-    /// Missing files are written with defaults; existing files that fail to
-    /// parse or validate are reported and left untouched.
+    /// Missing files are written with defaults. Values this version doesn't
+    /// know are left out, after a [`backup`](Self::backup) of the files
+    /// ([`left_out`](Self::left_out)); a file that isn't TOML is reported and
+    /// left untouched.
     pub fn open(dir: impl Into<PathBuf>) -> Result<Self> {
         Self::open_with_platform(dir, current_platform())
     }
@@ -180,19 +184,30 @@ impl ConfigStore {
             launchers: Launchers::default(),
             bindings: BindingTable::defaults(),
             profile: Profile::default(),
+            left_out: Vec::new(),
             stamps: [None; 4],
             listeners: Vec::new(),
             senders: Vec::new(),
         };
+        let new = !store.path(ConfigFile::Settings).exists();
         for file in ConfigFile::ALL {
             if store.path(file).exists() {
-                store.load_file(file)?;
+                store.open_file(file)?;
             } else {
                 store.save(file)?;
             }
         }
+        if new {
+            store.ask_about_updates()?;
+        }
         store.run_updates()?;
         Ok(store)
+    }
+
+    /// Settings, controls, presets or results that were in the files but that
+    /// this version couldn't read. The files as they were are in `backups`.
+    pub fn left_out(&self) -> &[String] {
+        &self.left_out
     }
 
     /// The config directory.
@@ -310,6 +325,36 @@ impl ConfigStore {
 
     // ----- load / save ---------------------------------------------------------
 
+    /// [`load_file`](Self::load_file) when the game starts: what this version
+    /// can't read is left out, so that an update never keeps the game from
+    /// starting. A hand edit while it runs is reported instead.
+    fn open_file(&mut self, file: ConfigFile) -> Result<()> {
+        match self.load_file(file) {
+            Err(ConfigError::Parse { .. }) => {}
+            done => return done,
+        }
+        let path = self.path(file);
+        let text = fs::read_to_string(&path).map_err(|e| ConfigError::io(&path, e))?;
+        let (clean, left_out) = match file {
+            ConfigFile::Settings => salvaged::<Settings>(&text, |_| Vec::new()),
+            ConfigFile::Launchers => salvaged(&text, Launchers::drop_invalid),
+            ConfigFile::Bindings => salvaged(&text, BindingTable::drop_invalid),
+            ConfigFile::Profile => salvaged::<Profile>(&text, |_| Vec::new()),
+        }
+        .map_err(|message| ConfigError::Parse {
+            path: path.clone(),
+            message,
+        })?;
+        if self.left_out.is_empty() {
+            self.backup("before-repair")?;
+        }
+        let name = file.file_name();
+        self.left_out
+            .extend(left_out.iter().map(|l| format!("{name}: {l}")));
+        atomic_write(&path, clean.as_bytes())?;
+        self.load_file(file)
+    }
+
     fn load_file(&mut self, file: ConfigFile) -> Result<()> {
         let path = self.path(file);
         let st = stamp(&path);
@@ -337,12 +382,7 @@ impl ConfigStore {
                 self.launchers = l;
             }
             ConfigFile::Bindings => {
-                let mut b: BindingTable = parse_toml(&text).map_err(parse_err)?;
-                // Tables saved before an action existed get its defaults.
-                dirty = b.add_missing_defaults(crate::bindings::Action::ToggleFilter);
-                dirty |= b.migrate_range_actions();
-                dirty |= b.add_missing_defaults(crate::bindings::Action::Search);
-                dirty |= b.add_missing_defaults(crate::bindings::Action::Favorite);
+                let b: BindingTable = parse_toml(&text).map_err(parse_err)?;
                 if let Some(bad) = b.bindings.iter().find(|b| !(1..=4).contains(&b.player)) {
                     return Err(parse_err(format!(
                         "binding player must be 1-4, got {}",
@@ -1309,6 +1349,18 @@ fn normalize_launcher_field(field: &str, value: Value) -> Value {
 
 fn parse_toml<T: DeserializeOwned>(text: &str) -> std::result::Result<T, String> {
     toml::from_str(text).map_err(|e| e.to_string())
+}
+
+/// `text` without what `T` can't hold, and what that was. `check` takes out
+/// what can be read but isn't allowed.
+fn salvaged<T: DeserializeOwned + Serialize>(
+    text: &str,
+    check: impl FnOnce(&mut T) -> Vec<String>,
+) -> std::result::Result<(String, Vec<String>), String> {
+    let (mut v, mut left_out) = crate::salvage::read::<T>(text)?;
+    left_out.extend(check(&mut v));
+    let clean = toml::to_string_pretty(&v).map_err(|e| e.to_string())?;
+    Ok((clean, left_out))
 }
 
 /// A preset as the config API shows it: its file fields, with `mods` as a

@@ -412,6 +412,8 @@ pub struct Ctx {
     /// The suggestion on screen for a computer with little memory.
     pub memory_offer: Option<MemoryOffer>,
     memory_checked: bool,
+    /// The question about automatic updates is on screen: 0 yes, 1 no.
+    pub update_question: Option<usize>,
     /// The GPU and size the offer was last checked for.
     vis_offer_checked: Option<(String, crate::visualizer::quality::Res)>,
     /// The GPU and size the running benchmark is for.
@@ -571,6 +573,7 @@ impl Ctx {
             vis_offer: None,
             memory_offer: None,
             memory_checked: false,
+            update_question: None,
             vis_offer_checked: None,
             vis_bench_for: None,
             vis_tag: None,
@@ -705,20 +708,37 @@ impl Ctx {
 
     /// Follows the updater (call once a frame): keeps it on
     /// `settings.update.mode` and says in the corner, once, when a new
-    /// version has downloaded.
+    /// version is there.
     fn follow_updates(&mut self) {
-        self.updater.set_mode(self.store.settings().update.mode);
+        // Nothing downloads while the question is open.
+        self.updater.set_mode(match self.update_question {
+            Some(_) => stepcraft_config::UpdateMode::Off,
+            None => self.store.settings().update.mode,
+        });
         let status = self.updater.status();
         if status != self.update_seen {
-            if let crate::update::Status::Ready(v) = &status {
-                self.vis_tag = Some((
-                    format!("StepStream {v} downloaded: it installs at the next start"),
-                    false,
-                    self.now + 8.0,
-                ));
+            if let Some(news) = crate::update::news(&status) {
+                self.vis_tag = Some((news, false, self.now + 8.0));
             }
             self.update_seen = status;
         }
+    }
+
+    /// Handles input for the question about updates; true when it took the
+    /// input. Back leaves them on, as they are without an answer.
+    fn update_question_input(&mut self, inputs: &[Input]) -> bool {
+        let Some(focus) = self.update_question.as_mut() else {
+            return false;
+        };
+        let back = |i: &Input| i.pressed && i.action == stepcraft_config::bindings::Action::Back;
+        if let Some(yes) = crate::offer::input(focus, inputs, &mut self.pointer) {
+            self.update_question = None;
+            let automatic = yes || inputs.iter().any(back);
+            if let Err(e) = self.store.answer_update_question(automatic) {
+                log::warn!("updates: {e}");
+            }
+        }
+        true
     }
 
     /// Follows the benchmark and decides when to offer it (call once a
@@ -748,7 +768,12 @@ impl Ctx {
             }
             return;
         }
-        if !menu || scripted || self.vis_offer.is_some() || self.memory_offer.is_some() {
+        if !menu
+            || scripted
+            || self.vis_offer.is_some()
+            || self.memory_offer.is_some()
+            || self.update_question.is_some()
+        {
             return;
         }
         let Some(gpu) = self.visualizer.gpu() else {
@@ -1779,7 +1804,25 @@ pub fn run(args: PlayArgs) -> Result<()> {
                 10.0,
             ));
         }
-        ctx.updater = crate::update::Updater::start(config, ctx.store.settings().update.mode);
+        if ctx.store.update_question() && !ctx.args.kiosk {
+            ctx.update_question = Some(0);
+        }
+        let mode = match ctx.update_question {
+            Some(_) => stepcraft_config::UpdateMode::Off,
+            None => ctx.store.settings().update.mode,
+        };
+        ctx.updater = crate::update::Updater::start(config, mode);
+    }
+    let left_out = ctx.store.left_out();
+    if !left_out.is_empty() {
+        for l in left_out {
+            log::warn!("left out: {l}");
+        }
+        ctx.vis_tag = Some((
+            "Some settings didn't fit this version. A copy is in the backups folder".into(),
+            true,
+            12.0,
+        ));
     }
     // Scripted runs stay offline, but for tests that name their own server.
     if !no_offer || std::env::var_os(crate::online::SERVER_ENV).is_some() {
@@ -2389,7 +2432,9 @@ pub fn run(args: PlayArgs) -> Result<()> {
         let none: Vec<Input> = Vec::new();
         let shown = if links.card_input(&mut ctx, &inputs)
             || offer_screen
-                && (ctx.memory_offer_input(&inputs) || ctx.vis_offer_input(&inputs, &mut renderer))
+                && (ctx.update_question_input(&inputs)
+                    || ctx.memory_offer_input(&inputs)
+                    || ctx.vis_offer_input(&inputs, &mut renderer))
         {
             &none
         } else {
@@ -2580,8 +2625,10 @@ pub fn run(args: PlayArgs) -> Result<()> {
                 crate::visualizer::offer::draw_tag(text, color, &ctx.fonts, &mut frame);
             }
             let memory = ctx.memory_offer.as_ref();
-            let offer = memory
-                .map(|o| (crate::memory::words(o.gb), o.focus))
+            let offer = ctx
+                .update_question
+                .map(|focus| (crate::update::question(), focus))
+                .or_else(|| memory.map(|o| (crate::memory::words(o.gb), o.focus)))
                 .or_else(|| {
                     let o = ctx.vis_offer.as_ref()?;
                     Some((crate::visualizer::offer::words(), o.focus))

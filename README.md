@@ -97,8 +97,8 @@ For the song pack optimizer, put FFmpeg (`ffmpeg.exe` and `ffprobe.exe`) next to
 
 StepStream updates itself: it checks the releases here when it starts and every 12 hours,
 downloads a new version in the background, verifies its checksum and installs it the next
-time it starts. Your settings, scores and songs are never touched. Settings > Updates can
-switch this to "Tell me only" or "Off". Keep the game in a folder you own (not Program Files)
+time it starts. Your settings, controls, scores and songs stay as they are. The game asks about
+this the first time it starts, and Settings > Updates can switch it to "Tell me only" or "Off" at any time. Keep the game in a folder you own (not Program Files)
 so it can update.
 
 ### Songs

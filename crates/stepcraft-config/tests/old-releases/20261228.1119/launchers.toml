@@ -1,0 +1,35 @@
+[[launcher]]
+name = "C450"
+speed_mod = "C450"
+min = 7
+nominal = 9
+max = 11
+fail = "drop_level"
+background_brightness = 0.6
+difficulty = "fixed"
+play_style = "pad"
+session_only = false
+
+[[launcher]]
+name = "1X"
+speed_mod = "1X"
+min = 3
+nominal = 4
+max = 5
+fail = "drop_level"
+background_brightness = 0.6
+difficulty = "fixed"
+play_style = "pad"
+session_only = false
+
+[[launcher]]
+name = "Lee 7"
+speed_mod = "C550"
+min = 3
+nominal = 5
+max = 7
+fail = "drop_level"
+background_brightness = 0.699999988079071
+difficulty = "fixed"
+play_style = "pad"
+session_only = false
