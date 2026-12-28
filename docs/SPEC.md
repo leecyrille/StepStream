@@ -1702,7 +1702,9 @@ between:
 - The dragon's fire is a fluid made of the last frame. The picture that is fed back holds values (heat, light on the scales, hue),
   not colours. The warp shader moves the heat up, round its own slopes and along the breath, cools it, and lights it again at
   the dragon's edges and in its throat. The comp shader turns heat into black, red, orange, yellow and white. No preset of anyone else was copied.
-  In a software renderer a frame costs as much as Cthulhu (55 to 60 ms against 55 ms, Dec 28); not measured on a real graphics chip.
+  Its eyes (Lee, Dec 28: "look like eyes, but with some teal flames inside them", aggressive) are drawn in the comp shader, on top, so the
+  fluid can't smear them: a slanted lid under a brow of spikes, and a slit pupil that narrows when it strikes. Teal is for the eyes alone, the scales leave it out.
+  In a software renderer a frame costs as much as Cthulhu (61 to 69 ms against 62 ms, Dec 28); not measured on a real graphics chip.
 - The Emma's two and the dragon are not 3D scenes but pictures of a sculpture, so they cost far less than the trains: light from the left, from the right, from above and from its
   own eyes or lamps are separate channels, plus outline and depth. The shader mixes the lights live, turns the head by its depth,
   bends the beard, the sails, the wings and the water, and draws the arms as curves wrapped in one strip of skin. They

@@ -298,9 +298,11 @@ per_frame_267=q10 = q10 + face * (0.42 * posx + 0.16 * sin(life * 5.3) * wild) +
 per_frame_268=q11 = q11 + 0.30 * posy * (face + side) - 0.10 * leap * face + shake * 0.030 * sin(life * 47) + 0.018 * sin(life * 1.3 + 1);
 per_frame_269=q12 = q12 * (1 + 0.03 * kick + face * 0.95 * leap + side * 0.32 * leap + 0.02 * sin(life * 0.7));
 per_frame_270=q13 = q13 + (0.62 * face + 0.34 * side) * posr + 0.03 * sin(life * 0.8) + 0.02 * shake * sin(life * 39);
-per_frame_271=q15 = q15 * (0.85 + 0.25 * voice + 0.35 * kick) * if(equal(q21, 2), 1, 1 - 0.95 * exp(-pow((life % 5.3 - 4.4) * 9, 2)));
-per_frame_272=q14 = min(max(q14 + 0.12 * sin(life * 23) * q22, 0), 1.35);
-per_frame_273=q6 = posr;
+per_frame_271=q15 = q15 * (0.85 + 0.25 * voice + 0.35 * kick);
+per_frame_272=q25 = 1 - 0.97 * exp(-pow((life % 5.3 - 4.4) * 9, 2)) * (1 - min(leap * 3, 1));
+per_frame_273=q27 = 0.065 + 0.115 * (1 - min(1.3 * leap + 0.6 * q22 + 0.35 * kick, 1));
+per_frame_274=q14 = min(max(q14 + 0.12 * sin(life * 23) * q22, 0), 1.35);
+per_frame_275=q6 = posr;
 warp_1=`sampler sampler_stepstream_dragon_face_light;
 warp_2=`sampler sampler_stepstream_dragon_face_shape;
 warp_3=`sampler sampler_stepstream_dragon_side_light;
@@ -409,129 +411,178 @@ warp_105=`      float m = smoothstep(0.25, 0.75, s.x) * smoothstep(-0.02, 0.05, 
 warp_106=`      float at = (1 - s.y) * 1.5 + abs(f.x) * 0.5;
 warp_107=`      float k = (l.x * 0.95 + l.y * 0.8) * band(at) * q16 + (l.x + l.y) * (q20 * 0.6 + 0.35 * here);
 warp_108=`      float h = l.z * (0.25 + 1.1 * q14 + 0.8 * q22) + l.y * l.y * (0.5 * q22 + 0.2 * q14) + step(-0.02, ash) * step(ash, 0.05) * step(0.001, q28);
-warp_109=`      h = max(h, min(s.z * q15 * 1.3, 0.80));
-warp_110=`      m = max(m * smoothstep(0.02, 0.45, q16), saturate(s.z * q15 * 2.5 - 0.35) * (1 - q28));
-warp_111=`      shine = lerp(shine, k, m); hot = lerp(hot, h, m); dye = lerp(dye, at * 0.55 - q5 * 0.23 + 0.15 * l.x, step(0.5, m)); edge = lerp(edge, 0, m);
-warp_112=`      solid = max(solid, m);
-warp_113=`      edge = max(edge, m * (1 - m) * 4 * q16);
-warp_114=`    }
-warp_115=`    // Its breath comes over it, straight at you.
-warp_116=`    float cover = smoothstep(0.35, 0.95, blow * 1.3);
-warp_117=`    solid *= 1 - cover;
-warp_118=`  } else if (q21 < 1.5) {
-warp_119=`    // From the side. In units of its own size, the hinge of the jaws at (-0.30, -0.36).
-warp_120=`    b += (n2.zw - 0.5) * (0.030 + 0.08 * q18) + 0.018 * sin(b.yx * 5 + q1 * 2.3) * (0.5 + 1.5 * q18);
-warp_121=`    float3 s = 0, l = 0;
-warp_122=`    float2 t = float2((b.x + 4.45) / 7.2, (2.77 - b.y) / 4.5 * 0.71429);
-warp_123=`    if (abs(t.x - 0.5) < 0.497 && t.y > 0.003 && t.y < 0.710) {
-warp_124=`      s = tex2D(sampler_stepstream_dragon_side_shape, t).xyz;
-warp_125=`      l = tex2D(sampler_stepstream_dragon_side_light, t).xyz;
-warp_126=`    }
-warp_127=`    float2 j = turned(b - hinge, -wide) + hinge;
-warp_128=`    t = float2((j.x + 1.88) / 4.23 * 0.5875, 0.71429 + (0.18 - j.y) / 1.8 * 0.28571);
-warp_129=`    if (t.x > 0.003 && t.x < 0.584 && t.y > 0.7185 && t.y < 0.996) {
-warp_130=`      float3 js = tex2D(sampler_stepstream_dragon_side_shape, t).xyz;
-warp_131=`      float3 jl = tex2D(sampler_stepstream_dragon_side_light, t).xyz;
-warp_132=`      l = lerp(jl, l, smoothstep(0.3, 0.7, s.x));
-warp_133=`      s = max(s, js);
-warp_134=`    }
-warp_135=`    l *= l;
-warp_136=`    float m = smoothstep(0.30, 0.70, s.x) * smoothstep(0.02, 0.45, q16);
-warp_137=`    edge = s.y * s.y * s.y * (1 - m) * (0.75 + 0.35 * q3);
-warp_138=`    float at = (2.4 - b.x) * 0.42 + b.y * 0.10;
-warp_139=`    shine = (l.x * 2.0 + l.y * 1.7) * band(at) + (l.x + l.y) * (q20 * 0.7 + 0.30 * here);
-warp_140=`    dye = at * 0.42 - q5 * 0.27 + 0.10 * b.y;
-warp_141=`    float2 y = b - float2(0.50, 0.23);
-warp_142=`    y.y -= 0.35 * y.x;
-warp_143=`    float eye = exp(-dot(y * float2(5.5, 15), y * float2(5.5, 15))) * (1 - 0.8 * exp(-abs(y.x) * 45));
-warp_144=`    hot = max(l.z * (0.4 + 1.2 * q14) + l.y * l.y * 0.8 * q22, saturate(eye * q15 * 1.25));
-warp_145=`    float2 v = turned(b - hinge, -wide * 0.5) - float2(0.5, 0);
-warp_146=`    heat = max(heat, exp(-dot(v, v) * 3.5) * saturate(q14 * 1.2 - 0.2) * (0.45 + 0.35 * n2.x));
-warp_147=`    solid = m;
-warp_148=`  } else {
-warp_149=`    // Its eye, larger than you are.
-warp_150=`    float2 y = g + (n2.xy - 0.5) * (0.010 + 0.03 * q18);
-warp_151=`    float x = y.x / 1.55;
-warp_152=`    float lid = saturate(1 - x * x);
-warp_153=`    float upper = q14 * 0.78 * lid + 0.10 * x - y.y;
-warp_154=`    float lower = y.y + q14 * 0.50 * lid - 0.10 * x;
-warp_155=`    float gap = min(upper, lower);
-warp_156=`    float2 i = y - float2(q23 * 0.45, 0.06);
-warp_157=`    float r = length(i);
-warp_158=`    float a = atan2(i.y, i.x) * 0.159155;
-warp_159=`    float2 ray = tex2D(sampler_noise_hq, float2(a * 3, r * 0.16 - q1 * 0.09)).xy;
-warp_160=`    float2 thin = tex2D(sampler_noise_hq, float2(a * 9, r * 0.10 + q1 * 0.05)).xy;
-warp_161=`    float slit = q16 * saturate(1 - i.y * i.y / 0.56) * (1 + 0.25 * sin(i.y * 21 + q1 * 6) * q18) + 0.004;
-warp_162=`    float hole = smoothstep(slit + 0.03, slit, abs(i.x));
-warp_163=`    float iris = saturate((0.38 + 0.85 * (ray.x - 0.25) + 0.50 * (thin.x - 0.4)) * (1.15 - 0.95 * r) + 0.34 * exp(-abs(abs(i.x) - slit) * 9)) * smoothstep(0.92, 0.70, r);
-warp_164=`    iris = max(iris, 0.16 * smoothstep(0.75, 1.1, r) * (0.3 + ray.y)) * (1 - hole * 0.97) * (smoothstep(0, 0.22, upper) * 0.85 + 0.15);
-warp_165=`    float ring = max(-gap, 0);
-warp_166=`    float2 sk = float2(abs(frac(a * 5) - 0.5) * 0.62 + 0.02, 0.33 + 0.20 * abs(frac(ring * 0.9) - 0.5));
-warp_167=`    float3 l = tex2D(sampler_stepstream_dragon_side_light, sk + (n1.xy - 0.5) * 0.02).xyz;
-warp_168=`    l *= l;
-warp_169=`    float open = smoothstep(-0.012, 0.012, gap) * step(0.001, q14);
-warp_170=`    float at = ring * 1.2 + 0.1 * n1.x;
-warp_171=`    hot = lerp(exp(-ring * 26) * 0.42 * smoothstep(0.02, 0.2, q14), iris, open) * saturate(q15);
-warp_172=`    float rim = smoothstep(0.30, 0.62, r) * smoothstep(0.95, 0.70, r) * thin.x;
-warp_173=`    shine = lerp((l.x + l.y) * 1.5 * band(at) * exp(-ring * 0.9), rim * band(r * 1.5) * 0.65 * (1 - hole), open) * q15;
-warp_174=`    dye = lerp(at * 0.5 - q5 * 0.2, r * 0.9 - q5 * 0.4, open);
-warp_175=`    solid = 1;
-warp_176=`  }
-warp_177=`
-warp_178=`  // Fire licks off every edge of it.
-warp_179=`  heat = max(heat, edge * (0.35 + 0.75 * n2.x) * (0.35 + 0.65 * min(q24, 1)) * saturate(q16 * 1.5));
-warp_180=`  heat = lerp(heat, saturate(hot), solid);
-warp_181=`  glow = lerp(glow, saturate(shine), solid);
-warp_182=`  tint = lerp(tint, frac(dye), step(0.5, solid));
-warp_183=`
-warp_184=`  // Sparks torn upwards.
-warp_185=`  for (int z = 0; z < 2; z++) {
-warp_186=`    float2 q = p * (3.2 + 2.6 * z) + float2(sin(q1 * 0.7 + p.y * 2 + z) * 0.4, -q1 * (2.1 + 1.1 * z));
-warp_187=`    float2 cell = floor(q);
-warp_188=`    float4 h = frac(sin(float4(dot(cell, float2(127.1, 311.7)), dot(cell, float2(269.5, 183.3)), dot(cell, float2(419.2, 371.9)), dot(cell, float2(57.3, 91.7)))) * 43758.5453);
-warp_189=`    float2 at = frac(q) - 0.2 - 0.6 * h.xy;
-warp_190=`    heat += step(1 - 0.10 - 0.35 * q24 - 0.4 * q28, h.z) * exp(-dot(at, at) * (260 + 500 * h.w)) * (0.4 + 0.6 * sin(q1 * 9 + h.w * 40));
-warp_191=`  }
-warp_192=`  ret = saturate(float3(heat, glow, tint));
-warp_193=`}
-comp_1=`// Heat to fire: violet smoke, blood red, orange, yellow, white. Poison turns it through green.
-comp_2=`float3 fire(float h) {
-comp_3=`  float3 a = float3(smoothstep(0.06, 0.48, h) * 1.05, 0.85 * smoothstep(0.32, 0.92, h), 0.70 * smoothstep(0.78, 1.05, h));
-comp_4=`  a += float3(0.10, 0.0, 0.20) * smoothstep(0.02, 0.12, h) * smoothstep(0.34, 0.14, h);
-comp_5=`  float3 b = float3(0.75 * smoothstep(0.55, 1.0, h) + 0.18 * smoothstep(0.05, 0.2, h) * smoothstep(0.5, 0.2, h), smoothstep(0.14, 0.65, h), 0.45 * smoothstep(0.02, 0.2, h) * smoothstep(0.6, 0.2, h) + 0.5 * smoothstep(0.8, 1.05, h));
-comp_6=`  return lerp(a, b, q19);
-comp_7=`}
-comp_8=`float3 scale(float y, float z) {
-comp_9=`  float3 k = saturate(0.5 + 0.62 * cos(6.2832 * (z + float3(0.0, 0.36, 0.66))));
-comp_10=`  return k * k * y * 1.5 + y * y * y * 0.35;
-comp_11=`}
-comp_12=`shader_body
-comp_13=`{
-comp_14=`  float asp = texsize.x * texsize.w;
-comp_15=`  float2 core = float2(0.5 + q10 * 0.5 / asp, 0.5 - q11 * 0.5);
-comp_16=`  float2 d = uv - core;
-comp_17=`  float r = length(d * float2(asp, 1));
-comp_18=`  // Heat makes the picture swim; the voice and the roar roll out through it as rings.
-comp_19=`  float2 u = uv + (tex2D(sampler_noise_hq, uv * float2(0.9, 0.6) + float2(0, q1 * 0.35)).xy - 0.5) * (0.003 + 0.005 * q24 + 0.008 * q22);
-comp_20=`  u += d / (r + 0.05) * sin(r * 30 - q1 * 11) * exp(-r * 2.0) * (0.0010 + 0.0026 * saturate(q7 - 0.6) + 0.007 * q18 + 0.005 * q22);
-comp_21=`  float3 m = tex2D(sampler_main, u).xyz;
-comp_22=`  float2 s = d * (0.003 + 0.008 * q3 + 0.010 * q18);
-comp_23=`  float3 c = fire(m.x);
-comp_24=`  c.x = fire(tex2D(sampler_main, u + s).x).x;
-comp_25=`  c += scale(m.y, m.z);
-comp_26=`  // In the thick of it the picture folds: six more of it, turning, in the colours of the scales.
-comp_27=`  if (q18 > 0.02) {
-comp_28=`    float a = atan2(d.y, d.x * asp) + q1 * 0.45;
-comp_29=`    a = abs(frac(a * 0.4775) - 0.5) / 0.4775;
-comp_30=`    float2 g = float2(cos(a) / asp, sin(a)) * (0.10 + r * 0.62);
-comp_31=`    float2 e = tex2D(sampler_main, core + g).xy;
-comp_32=`    c += scale(saturate(e.x * 0.6 + e.y), r * 0.6 - q5 * 0.5) * q18 * smoothstep(0.20, 0.85, r) * 0.38 * (1 - 0.6 * m.x);
-comp_33=`  }
-comp_34=`  float2 b1 = GetBlur1(uv).xy, b2 = GetBlur2(uv).xy, b3 = GetBlur3(uv).xy;
-comp_35=`  c += fire(b2.x * 0.8) * 0.16 + fire(b3.x * 0.8) * (0.12 + 0.10 * q3) + scale(b1.y * 0.5 + b2.y * 0.6, m.z) * 0.35;
-comp_36=`  float2 vg = (uv - 0.5) * 2;
-comp_37=`  c *= 1 - 0.40 * pow(saturate(dot(vg, vg) * 0.55), 1.5);
-comp_38=`  c = max(c - 0.012, 0);
-comp_39=`  c += (tex2D(sampler_noise_hq, uv * float2(3.1, 1.9) + rand_frame.xy).x - 0.5) * 0.014;
-comp_40=`  ret = saturate(c * 1.15 / (0.90 + 0.25 * c));
-comp_41=`}
+warp_109=`      m = max(m * smoothstep(0.02, 0.45, q16), saturate(s.z * q15 * 2.5 - 0.35) * (1 - q28));
+warp_110=`      shine = lerp(shine, k, m); hot = lerp(hot, h, m); dye = lerp(dye, at * 0.55 - q5 * 0.23 + 0.15 * l.x, step(0.5, m)); edge = lerp(edge, 0, m);
+warp_111=`      solid = max(solid, m);
+warp_112=`      edge = max(edge, m * (1 - m) * 4 * q16);
+warp_113=`    }
+warp_114=`    // Its breath comes over it, straight at you.
+warp_115=`    float cover = smoothstep(0.35, 0.95, blow * 1.3);
+warp_116=`    solid *= 1 - cover;
+warp_117=`  } else if (q21 < 1.5) {
+warp_118=`    // From the side. In units of its own size, the hinge of the jaws at (-0.30, -0.36).
+warp_119=`    b += (n2.zw - 0.5) * (0.030 + 0.08 * q18) + 0.018 * sin(b.yx * 5 + q1 * 2.3) * (0.5 + 1.5 * q18);
+warp_120=`    float3 s = 0, l = 0;
+warp_121=`    float2 t = float2((b.x + 4.45) / 7.2, (2.77 - b.y) / 4.5 * 0.71429);
+warp_122=`    if (abs(t.x - 0.5) < 0.497 && t.y > 0.003 && t.y < 0.710) {
+warp_123=`      s = tex2D(sampler_stepstream_dragon_side_shape, t).xyz;
+warp_124=`      l = tex2D(sampler_stepstream_dragon_side_light, t).xyz;
+warp_125=`    }
+warp_126=`    float2 j = turned(b - hinge, -wide) + hinge;
+warp_127=`    t = float2((j.x + 1.88) / 4.23 * 0.5875, 0.71429 + (0.18 - j.y) / 1.8 * 0.28571);
+warp_128=`    if (t.x > 0.003 && t.x < 0.584 && t.y > 0.7185 && t.y < 0.996) {
+warp_129=`      float3 js = tex2D(sampler_stepstream_dragon_side_shape, t).xyz;
+warp_130=`      float3 jl = tex2D(sampler_stepstream_dragon_side_light, t).xyz;
+warp_131=`      l = lerp(jl, l, smoothstep(0.3, 0.7, s.x));
+warp_132=`      s = max(s, js);
+warp_133=`    }
+warp_134=`    l *= l;
+warp_135=`    float m = smoothstep(0.30, 0.70, s.x) * smoothstep(0.02, 0.45, q16);
+warp_136=`    edge = s.y * s.y * s.y * (1 - m) * (0.75 + 0.35 * q3);
+warp_137=`    float at = (2.4 - b.x) * 0.42 + b.y * 0.10;
+warp_138=`    shine = (l.x * 2.0 + l.y * 1.7) * band(at) + (l.x + l.y) * (q20 * 0.7 + 0.30 * here);
+warp_139=`    dye = at * 0.42 - q5 * 0.27 + 0.10 * b.y;
+warp_140=`    hot = l.z * (0.4 + 1.2 * q14) + l.y * l.y * 0.8 * q22;
+warp_141=`    float2 v = turned(b - hinge, -wide * 0.5) - float2(0.5, 0);
+warp_142=`    heat = max(heat, exp(-dot(v, v) * 3.5) * saturate(q14 * 1.2 - 0.2) * (0.45 + 0.35 * n2.x));
+warp_143=`    solid = m;
+warp_144=`  } else {
+warp_145=`    // Its eye, larger than you are.
+warp_146=`    float2 y = g + (n2.xy - 0.5) * (0.010 + 0.03 * q18);
+warp_147=`    float x = y.x / 1.55;
+warp_148=`    float lid = saturate(1 - x * x);
+warp_149=`    float upper = q14 * (0.40 * lid + 0.10 * saturate(1 - x * x * x * x)) + 0.34 * x - y.y;
+warp_150=`    float lower = y.y + q14 * 0.62 * lid - 0.34 * x;
+warp_151=`    float gap = min(upper, lower);
+warp_152=`    float2 i = y - float2(q23 * 0.45, 0.06);
+warp_153=`    float r = length(i);
+warp_154=`    float a = atan2(i.y, i.x) * 0.159155;
+warp_155=`    float2 ray = tex2D(sampler_noise_hq, float2(a * 3, r * 0.16 - q1 * 0.09)).xy;
+warp_156=`    float2 thin = tex2D(sampler_noise_hq, float2(a * 9, r * 0.10 + q1 * 0.05)).xy;
+warp_157=`    float slit = q16 * saturate(1 - i.y * i.y / 0.56) * (1 + 0.25 * sin(i.y * 21 + q1 * 6) * q18) + 0.004;
+warp_158=`    float hole = smoothstep(slit + 0.03, slit, abs(i.x));
+warp_159=`    float iris = saturate((0.38 + 0.85 * (ray.x - 0.25) + 0.50 * (thin.x - 0.4)) * (1.15 - 0.95 * r) + 0.34 * exp(-abs(abs(i.x) - slit) * 9)) * smoothstep(0.92, 0.70, r);
+warp_160=`    iris = max(iris, 0.16 * smoothstep(0.75, 1.1, r) * (0.3 + ray.y)) * (1 - hole * 0.97) * (smoothstep(0, 0.22, upper) * 0.85 + 0.15);
+warp_161=`    float ring = max(-gap, 0);
+warp_162=`    float2 sk = float2(abs(frac(a * 5) - 0.5) * 0.62 + 0.02, 0.33 + 0.20 * abs(frac(ring * 0.9) - 0.5));
+warp_163=`    float3 l = tex2D(sampler_stepstream_dragon_side_light, sk + (n1.xy - 0.5) * 0.02).xyz;
+warp_164=`    l *= l;
+warp_165=`    float open = smoothstep(-0.012, 0.012, gap) * step(0.001, q14);
+warp_166=`    float at = ring * 1.2 + 0.1 * n1.x;
+warp_167=`    hot = lerp(exp(-ring * 26) * 0.42 * smoothstep(0.02, 0.2, q14), iris, open) * saturate(q15);
+warp_168=`    float rim = smoothstep(0.30, 0.62, r) * smoothstep(0.95, 0.70, r) * thin.x;
+warp_169=`    shine = (l.x + l.y) * 1.5 * band(at) * exp(-ring * 0.9) * (1 - open) * q15;
+warp_170=`    dye = lerp(at * 0.5 - q5 * 0.2, r * 0.9 - q5 * 0.4, open);
+warp_171=`    solid = 1;
+warp_172=`  }
+warp_173=`
+warp_174=`  // Fire licks off every edge of it.
+warp_175=`  heat = max(heat, edge * (0.35 + 0.75 * n2.x) * (0.35 + 0.65 * min(q24, 1)) * saturate(q16 * 1.5));
+warp_176=`  heat = lerp(heat, saturate(hot), solid);
+warp_177=`  glow = lerp(glow, saturate(shine), solid);
+warp_178=`  tint = lerp(tint, frac(dye), step(0.5, solid));
+warp_179=`
+warp_180=`  // Sparks torn upwards.
+warp_181=`  for (int z = 0; z < 2; z++) {
+warp_182=`    float2 q = p * (3.2 + 2.6 * z) + float2(sin(q1 * 0.7 + p.y * 2 + z) * 0.4, -q1 * (2.1 + 1.1 * z));
+warp_183=`    float2 cell = floor(q);
+warp_184=`    float4 h = frac(sin(float4(dot(cell, float2(127.1, 311.7)), dot(cell, float2(269.5, 183.3)), dot(cell, float2(419.2, 371.9)), dot(cell, float2(57.3, 91.7)))) * 43758.5453);
+warp_185=`    float2 at = frac(q) - 0.2 - 0.6 * h.xy;
+warp_186=`    heat += step(1 - 0.10 - 0.35 * q24 - 0.4 * q28, h.z) * exp(-dot(at, at) * (260 + 500 * h.w)) * (0.4 + 0.6 * sin(q1 * 9 + h.w * 40));
+warp_187=`  }
+warp_188=`  ret = saturate(float3(heat, glow, tint));
+warp_189=`}
+comp_1=`sampler sampler_stepstream_dragon_side_light;
+comp_2=`float2 turned(float2 v, float a) { return float2(v.x * cos(a) + v.y * sin(a), v.y * cos(a) - v.x * sin(a)); }
+comp_3=`// Heat to fire: violet smoke, blood red, orange, yellow, white. Poison turns it through green.
+comp_4=`float3 fire(float h) {
+comp_5=`  float3 a = float3(smoothstep(0.06, 0.48, h) * 1.05, 0.85 * smoothstep(0.32, 0.92, h), 0.70 * smoothstep(0.78, 1.05, h));
+comp_6=`  a += float3(0.10, 0.0, 0.20) * smoothstep(0.02, 0.12, h) * smoothstep(0.34, 0.14, h);
+comp_7=`  float3 b = float3(0.75 * smoothstep(0.55, 1.0, h) + 0.18 * smoothstep(0.05, 0.2, h) * smoothstep(0.5, 0.2, h), smoothstep(0.14, 0.65, h), 0.45 * smoothstep(0.02, 0.2, h) * smoothstep(0.6, 0.2, h) + 0.5 * smoothstep(0.8, 1.05, h));
+comp_8=`  return lerp(a, b, q19);
+comp_9=`}
+comp_10=`float3 scale(float y, float z) {
+comp_11=`  float3 k = saturate(0.5 + 0.62 * cos(6.2832 * (z + float3(0.0, 0.36, 0.66))));
+comp_12=`  k.y *= 1 - 0.75 * k.z * (1 - k.x);
+comp_13=`  return k * k * y * 1.5 + y * y * y * float3(0.35, 0.25, 0.35);
+comp_14=`}
+comp_15=`// Only its eyes burn like this.
+comp_16=`float3 teal(float h) { return float3(0.80 * smoothstep(0.72, 1.10, h), 0.95 * smoothstep(0.10, 0.85, h), 0.88 * smoothstep(0.02, 0.75, h)); }
+comp_17=`// One eye over the picture c. e: the corner by the snout at x = -1, the other at x = 1; soft: how wide one pixel is.
+comp_18=`float3 eye(float3 c, float2 e, float soft, float look) {
+comp_19=`  if (max(abs(e.x) - 2.2, abs(e.y) - 1.6) > 0) return c;
+comp_20=`  float lid = saturate(1 - e.x * e.x);
+comp_21=`  float y = e.y - 0.42 * e.x;
+comp_22=`  float low = -0.60 * lid;
+comp_23=`  float top = lerp(low, 0.13 * lid + 0.06 * e.x * lid, q25);
+comp_24=`  float gap = min(top - y, y - low);
+comp_25=`  float away = max(length(float2(max(abs(e.x) - 1, 0), max(-gap, 0))), max(-gap, 0));
+comp_26=`  // The socket: black, under a brow that catches the light.
+comp_27=`  float near = smoothstep(1.50, 1.10, abs(e.x + 0.05));
+comp_28=`  float tooth = frac(e.x * 2.2 + 0.35 * y);
+comp_29=`  float edge = 0.30 + 0.24 * tooth * near + 0.10 * e.x - (y - top);
+comp_30=`  float3 l = tex2D(sampler_stepstream_dragon_side_light, float2(0.16 + 0.055 * e.x, 0.42 - 0.075 * y)).xyz;
+comp_31=`  c *= 1 - near * smoothstep(0.42, 0.16, away) * 0.95;
+comp_32=`  float brow = near * smoothstep(-soft, soft + 0.02, edge) * smoothstep(0.02, 0.10, y - top) * saturate(q16 * 1.5);
+comp_33=`  c = lerp(c, scale(0.9 * exp(-max(edge, 0) * 13) * (0.4 + tooth) + 1.3 * l.x * l.x * smoothstep(0.05, 0.3, y - top), q5 * 0.3 + e.x * 0.10 + 0.55), brow);
+comp_34=`  // The flames in it rise from the lower lid, and away past the far corner.
+comp_35=`  float4 n = tex2D(sampler_noise_hq, float2(e.x * 0.34 + 0.020 * sin(y * 9 + q1 * 6), y * 0.085 - q1 * 0.16));
+comp_36=`  float4 k = tex2D(sampler_noise_hq, float2(e.x * 0.80 + n.y * 0.09 + 0.012 * sin(y * 14 - q1 * 9), y * 0.15 - q1 * 0.27));
+comp_37=`  float v = saturate((y - low) / max(top - low, 0.02));
+comp_38=`  float flame = saturate(3.2 * (n.x * 0.55 + k.x * 0.50) - 0.95 - 0.75 * v);
+comp_39=`  float2 i = float2(e.x - look, y + 0.16);
+comp_40=`  float r = length(i) / 0.50;
+comp_41=`  float iris = smoothstep(1.02, 0.90, r);
+comp_42=`  float h = lerp(0.06 + 0.36 * flame, 0.46 + 0.62 * flame - 0.10 * r, iris) * (1 - 0.75 * exp(-(r - 1) * (r - 1) * 90));
+comp_43=`  float slit = q27 * sqrt(saturate(1 - i.y * i.y / 0.17));
+comp_44=`  h += 0.45 * exp(-max(abs(i.x) - slit, 0) * 16) * iris;
+comp_45=`  h *= smoothstep(slit, slit + soft + 0.015, abs(i.x));
+comp_46=`  h *= 0.45 + 0.55 * smoothstep(0, 0.20, top - y);
+comp_47=`  h += (0.30 + 0.5 * flame) * exp(-gap * gap * 900);
+comp_48=`  float open = smoothstep(-soft, soft, gap) * step(abs(e.x), 1) * smoothstep(0.02, 0.15, q25);
+comp_49=`  c = lerp(c, teal(h) * min(q15, 1.3), open);
+comp_50=`  float2 w = float2(e.x - 1, y - 0.10 * (e.x - 1));
+comp_51=`  float lick = smoothstep(0, 0.12, w.x + 0.25) * exp(-max(w.x, 0) * 2.6) * exp(-w.y * w.y * 40) * smoothstep(0.35, 0.70, k.y + 0.3 * n.z);
+comp_52=`  c += teal(lick * 1.1 + 0.16 * exp(-away * 5)) * saturate(q15) * (1 - open) * q25;
+comp_53=`  return c;
+comp_54=`}
+comp_55=`shader_body
+comp_56=`{
+comp_57=`  float asp = texsize.x * texsize.w;
+comp_58=`  float2 core = float2(0.5 + q10 * 0.5 / asp, 0.5 - q11 * 0.5);
+comp_59=`  float2 d = uv - core;
+comp_60=`  float r = length(d * float2(asp, 1));
+comp_61=`  // Heat makes the picture swim; the voice and the roar roll out through it as rings.
+comp_62=`  float2 u = uv + (tex2D(sampler_noise_hq, uv * float2(0.9, 0.6) + float2(0, q1 * 0.35)).xy - 0.5) * (0.003 + 0.005 * q24 + 0.008 * q22);
+comp_63=`  u += d / (r + 0.05) * sin(r * 30 - q1 * 11) * exp(-r * 2.0) * (0.0010 + 0.0026 * saturate(q7 - 0.6) + 0.007 * q18 + 0.005 * q22);
+comp_64=`  float3 m = tex2D(sampler_main, u).xyz;
+comp_65=`  float2 s = d * (0.003 + 0.008 * q3 + 0.010 * q18);
+comp_66=`  float3 c = fire(m.x);
+comp_67=`  c.x = fire(tex2D(sampler_main, u + s).x).x;
+comp_68=`  if (q21 > 1.5) c = teal(m.x);
+comp_69=`  c += scale(m.y, m.z);
+comp_70=`  // In the thick of it the picture folds: six more of it, turning, in the colours of the scales.
+comp_71=`  if (q18 > 0.02) {
+comp_72=`    float a = atan2(d.y, d.x * asp) + q1 * 0.45;
+comp_73=`    a = abs(frac(a * 0.4775) - 0.5) / 0.4775;
+comp_74=`    float2 g = float2(cos(a) / asp, sin(a)) * (0.10 + r * 0.62);
+comp_75=`    float2 e = tex2D(sampler_main, core + g).xy;
+comp_76=`    c += scale(saturate(e.x * 0.6 + e.y), r * 0.6 - q5 * 0.5) * q18 * smoothstep(0.20, 0.85, r) * 0.38 * (1 - 0.6 * m.x);
+comp_77=`  }
+comp_78=`  float2 b1 = GetBlur1(uv).xy, b2 = GetBlur2(uv).xy, b3 = GetBlur3(uv).xy;
+comp_79=`  c += (q21 > 1.5 ? teal(b2.x * 0.8) * 0.2 : fire(b2.x * 0.8) * 0.16 + fire(b3.x * 0.8) * (0.12 + 0.10 * q3)) + scale(b1.y * 0.5 + b2.y * 0.6, m.z) * 0.35;
+comp_80=`  float2 off = float2(d.x * 2 * asp, -d.y * 2);
+comp_81=`  float soft = 3 * texsize.w / q12;
+comp_82=`  if (q21 < 0.5) {
+comp_83=`    float2 f = turned(off, q13) / q12 + 0.22 * float2(0.105 * sin(q1 * 0.83) + 0.24 * q6, -0.06 * sin(q1 * 0.61)) - float2(0, -0.105);
+comp_84=`    c = eye(c, float2(abs(f.x) - 0.235, f.y) / 0.150, soft / 0.150, clamp(q6 * (f.x > 0 ? -0.4 : 0.4), -0.25, 0.25));
+comp_85=`  } else if (q21 < 1.5) {
+comp_86=`    float2 f = turned(float2(off.x * q23, off.y), q13) / q12 * 2.25 - float2(0.50, 0.25);
+comp_87=`    c = eye(c, float2(-f.x, f.y) / 0.34, soft * 2.25 / 0.34, -0.12);
+comp_88=`  }
+comp_89=`  float2 vg = (uv - 0.5) * 2;
+comp_90=`  c *= 1 - 0.40 * pow(saturate(dot(vg, vg) * 0.55), 1.5);
+comp_91=`  c = max(c - 0.012, 0);
+comp_92=`  c += (tex2D(sampler_noise_hq, uv * float2(3.1, 1.9) + rand_frame.xy).x - 0.5) * 0.014;
+comp_93=`  ret = saturate(c * 1.15 / (0.90 + 0.25 * c));
+comp_94=`}
