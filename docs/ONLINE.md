@@ -7,7 +7,7 @@ to export or import.
 
 **State:** the server is at https://stepstreamgame.com (the game's new name is StepStream; Lee,
 Dec 26), and players can sign in with Google (Dec 28). The game shows nothing online until it is
-built with the server's address. The Windows builds of `ci.yml` are, releases aren't yet.
+built with the server's address. Releases are, and so are the Windows builds of `ci.yml`.
 
 | where | what |
 |---|---|
