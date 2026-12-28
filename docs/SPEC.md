@@ -1692,9 +1692,20 @@ between:
   On an Intel HD 630 at 1080p a frame takes 26 ms (Cthulhu) and 18 ms (Black ship) against 61 ms for Train; at 540p 13, 13 and 19 ms
   (Dec 28, the presets alone, before both were made a little brighter; the smoke over the ship, added after, costs about
   6% more in a software renderer and wasn't measured on that chip).
-- Those two are not 3D scenes but pictures of a sculpture, so they cost far less than the trains: light from the left, from the right, from above and from its
+- Three more are for Beowulf's Last Fight (Lee, Dec 28: "the dragon should violently thrash, attack, and blow fire, with cool
+  looking visualizer colors on its scales and the fire should look like some kind of cool visualizer effect for fire").
+  **Dragon wakes** opens one huge eye, then burns the farms. **Dragon fight** breathes and lunges on "Swing", "Burn", "Down"
+  and "Run", and opens the eye again on "Who will stand with me?". **Dragon falls** walks through the wall of fire, spits
+  poison, takes the knife and burns to embers. They are one drawing with three stories, all in seconds from when they
+  appear, so they fit that song's words. The workout version uses them too. The body stays black: the scales and the
+  fire carry the light. Every beat throws the head to the other side on a spring, and sends a wave of colour down the scales.
+- The dragon's fire is a fluid made of the last frame. The picture that is fed back holds values (heat, light on the scales, hue),
+  not colours. The warp shader moves the heat up, round its own slopes and along the breath, cools it, and lights it again at
+  the dragon's edges and in its throat. The comp shader turns heat into black, red, orange, yellow and white. No preset of anyone else was copied.
+  In a software renderer a frame costs as much as Cthulhu (55 to 60 ms against 55 ms, Dec 28); not measured on a real graphics chip.
+- The Emma's two and the dragon are not 3D scenes but pictures of a sculpture, so they cost far less than the trains: light from the left, from the right, from above and from its
   own eyes or lamps are separate channels, plus outline and depth. The shader mixes the lights live, turns the head by its depth,
-  bends the beard, the sails and the water, and draws the arms as curves wrapped in one strip of skin. They
+  bends the beard, the sails, the wings and the water, and draws the arms as curves wrapped in one strip of skin. They
   are in `presets/textures`, all named `stepstream_...` so no pack's image clashes. projectM looks in the player's
   folders first and then there (`presets::texture_dirs`); a test checks each is there.
 - Code: `preset_cues` in `stepcraft-chart/src/song.rs`, `presets::named` and the cue in `visualizer/worker.rs`.
