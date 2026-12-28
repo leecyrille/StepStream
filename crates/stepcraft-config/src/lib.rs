@@ -41,6 +41,7 @@ pub mod mods;
 pub mod moments;
 pub mod netpath;
 pub mod profile;
+mod salvage;
 pub mod settings;
 pub mod sides;
 pub mod speed;

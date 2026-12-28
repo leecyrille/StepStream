@@ -277,9 +277,6 @@ impl BindingTable {
         }
     }
 
-    /// Adds the default bindings of `action` if the table has none for it in
-    /// any slot (tables saved before the action existed). Returns true if
-    /// anything was added.
     /// Tables saved before the range-shift actions existed: the XInput
     /// triggers move from group change (their old default, kept on the
     /// shoulders) to range down / up, and the keyboard gets Page Down / Up.
@@ -311,17 +308,29 @@ impl BindingTable {
         down || up
     }
 
+    /// Adds the default bindings of `action` if the table has none for it in
+    /// any slot (tables saved before the action existed). A key or button
+    /// that the player already uses for something else stays only that.
+    /// Returns true if anything was added.
     pub fn add_missing_defaults(&mut self, action: Action) -> bool {
         if self.bindings.iter().any(|b| b.action == action) {
             return false;
         }
-        let defaults = BindingTable::defaults();
-        let mut added = false;
-        for b in defaults.bindings.into_iter().filter(|b| b.action == action) {
-            self.bindings.push(b);
-            added = true;
-        }
+        let mut new = BindingTable::defaults().bindings;
+        new.retain(|n| n.action == action && !self.bindings.iter().any(|b| b.binding == n.binding));
+        let added = !new.is_empty();
+        self.bindings.extend(new);
         added
+    }
+
+    /// Takes out bindings for players there aren't; returns why, for the log.
+    pub(crate) fn drop_invalid(&mut self) -> Vec<String> {
+        let before = self.bindings.len();
+        self.bindings.retain(|b| (1..=4).contains(&b.player));
+        match before - self.bindings.len() {
+            0 => Vec::new(),
+            n => vec![format!("{n} bindings: player must be 1-4")],
+        }
     }
 
     pub fn add(&mut self, player: u8, layer: BindingLayer, action: Action, binding: Binding) {

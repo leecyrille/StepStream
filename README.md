@@ -97,8 +97,8 @@ For the song pack optimizer, put FFmpeg (`ffmpeg.exe` and `ffprobe.exe`) next to
 
 StepStream updates itself: it checks the releases here when it starts and every 12 hours,
 downloads a new version in the background, verifies its checksum and installs it the next
-time it starts. Your settings, scores and songs are never touched. Settings > Updates can
-switch this to "Tell me only" or "Off". Keep the game in a folder you own (not Program Files)
+time it starts. Your settings, controls, scores and songs stay as they are. The game asks about
+this the first time it starts, and Settings > Updates can switch it to "Tell me only" or "Off" at any time. Keep the game in a folder you own (not Program Files)
 so it can update.
 
 ### Songs
@@ -125,6 +125,10 @@ Nobody has played those five yet, so their numbers are the game's own estimate.
 | The Music of Erich Zann | Dark electro, with vocals | 2:59 |
 | Trial by Arrow | Drum and bass | 2:05 |
 | Useful Engine | Electronic rock, with vocals | 3:46 |
+
+Every song also has a workout version, in a group of its own called **StepStream Workout**: simple streams, one
+foot after the other, with almost no jumps, in four levels from Medium (6) to Expert+ (9 or 10). Nobody has
+played those yet either.
 
 **[Download just the songs](https://github.com/leecyrille/stepstream-songs/releases/download/song-pack/StepStream-Song-Pack.zip)**.
 They also work in StepMania 5, ITGmania and OutFox. You're welcome to use them: play them,

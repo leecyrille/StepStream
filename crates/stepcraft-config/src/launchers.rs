@@ -536,6 +536,23 @@ impl Launchers {
         Ok(())
     }
 
+    /// Takes out presets that [`validate`](Self::validate) refuses; returns
+    /// why, for the log.
+    pub(crate) fn drop_invalid(&mut self) -> Vec<String> {
+        let mut why = Vec::new();
+        let mut kept: Vec<Launcher> = Vec::new();
+        for l in std::mem::take(&mut self.launchers) {
+            let taken = kept.iter().any(|k| k.name.eq_ignore_ascii_case(&l.name));
+            match l.validate() {
+                Err(e) => why.push(format!("launcher {:?}: {e}", l.name)),
+                Ok(()) if taken => why.push(format!("launcher {:?}: a second one", l.name)),
+                Ok(()) => kept.push(l),
+            }
+        }
+        self.launchers = kept;
+        why
+    }
+
     /// The players' own presets: all but Guest.
     pub fn own(&self) -> impl Iterator<Item = &Launcher> {
         self.launchers.iter().filter(|l| !l.guest())

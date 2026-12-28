@@ -13,6 +13,12 @@ Take none of a recent song's ideas for the next one.
   - **Fast Dark Socks 11** (10.9): rolls of three arrows against the beat (`LDU RDU`), later with a jump on every third step.
   - **Useful Engine 11** (10.7): the only one that is mostly plain streams: two arrows go round like a wheel, then one foot shifts. Jump hits in 3-3-2.
 
+- **StepStream Workout** (all fourteen songs, four levels each, December 2026, written by hand with `cues.py`; nobody has played them). One idea a song: Sinister Steps, one foot stays home and the other creeps;
+  Trial by Arrow, a nailed arrow and volleys of four; Fast Dark Socks, rolls of three; Boots of the Damned, a left-right march; A Slow Descent, running first and walking at the end;
+  Soft Shoes, the dotted-8th stutter; Objects Underfoot, a square and its mirror, 3-3-2 in the "Threes"; Useful Engine, pistons, then wheels; Backyard Zoomies, sprints and trots; Sir, an escalator, one step up a phrase;
+  Erich Zann, the bow going back and forth; The Last Watch, oars; Beowulf, sword sweeps, the harp parts to recover; Didn't Press It, a clock.
+  They share 30 to 80% of their phrases with each other. That is expected here and only here.
+
 The other thirteen songs of the StepStream Song Pack were made by a script before this skill existed. They share 5 to 20% of their phrases with each other; official charts share 0 to 2%. Write them anew when you touch them.
 
 ## What players said

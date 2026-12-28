@@ -5,7 +5,8 @@
 //! - With `auto`, the release's zip for this platform
 //!   ([`asset_name`], e.g. `STEPcraft-windows-x64.zip`) is downloaded, checked
 //!   against the release's `SHA256SUMS.txt` and unpacked into
-//!   `<config>/updates/<version>`. Nothing in the install changes yet.
+//!   `<config>/updates/<version>`. Nothing in the install changes yet, and
+//!   a version that doesn't start on this computer is thrown away.
 //! - At the next start ([`apply_staged`], before the window opens) the staged
 //!   files replace the install's: each file in the way is renamed to
 //!   `<name>.old` first (Windows lets a running exe be renamed), the new one
@@ -173,6 +174,8 @@ struct State {
     /// The version of the player's own copy in [`copy_dir`], when the game
     /// came as a system package.
     copy: Option<String>,
+    /// A release that didn't start on this computer: not downloaded again.
+    refused: Option<String>,
 }
 
 fn updates_dir(config: &Path) -> PathBuf {
@@ -376,9 +379,6 @@ fn own_copy(config: &Path, state: &mut State, installed: Version) -> Result<Opti
     }
     Ok(newer.map(|_| dir))
 }
-
-/// The game's program inside a Linux release.
-const GAME: &str = "stepcraft";
 
 /// Runs the player's own copy in this process's place, with the same
 /// arguments. Only returns if it can't start; the installed game then runs.
@@ -638,9 +638,11 @@ fn run_worker(config: &Path, shared: &Shared) {
             *shared.status.lock().unwrap() = status;
             first = false;
         }
-        // Sleep in short steps so "Check now" answers quickly.
+        // Sleep in short steps so "Check now", and turning updates on, work
+        // right away.
         for _ in 0..60 {
-            if shared.now.lock().unwrap().is_some() {
+            let turned_on = mode == UpdateMode::Off && *shared.mode.lock().unwrap() != mode;
+            if turned_on || shared.now.lock().unwrap().is_some() {
                 break;
             }
             std::thread::sleep(Duration::from_secs(1));
@@ -662,8 +664,10 @@ fn check(config: &Path, force: bool, download: bool, status: &Mutex<Status>) -> 
         .and_then(Version::parse)
         .filter(|v| *v > current && staged_dir(config, *v).is_dir());
     let now = stepcraft_config::now_unix();
+    let blocked = cannot_update();
+    let resume = download && blocked.is_none() && unfinished(&state, current, staged);
     let recent = now.saturating_sub(state.last_check) < CHECK_EVERY_SECS;
-    let release = if recent && !force {
+    let release = if recent && !force && !resume {
         // Checked a little while ago (an earlier run): go by what it saw.
         None
     } else {
@@ -686,15 +690,23 @@ fn check(config: &Path, force: bool, download: bool, status: &Mutex<Status>) -> 
     if staged == Some(latest) {
         return Ok(Status::Ready(latest));
     }
-    let blocked = cannot_update();
+    let blocked = blocked.or_else(|| {
+        let refused = state.refused.as_deref().and_then(Version::parse);
+        (refused == Some(latest)).then(|| "it doesn't start on this computer".to_string())
+    });
     let Some(release) = release.filter(|_| download && blocked.is_none()) else {
-        // `notify`, an install that can't update itself, or seen by an
-        // earlier run's check (downloaded at the next check).
+        // `notify`, or an install that can't update itself.
         return Ok(Status::Available(latest, blocked));
     };
     *status.lock().unwrap() = Status::Downloading(latest);
-    stage(config, &release, &asset)?;
+    let starts = stage(config, &release, &asset)?;
     let mut state = load_state(config);
+    if !starts {
+        state.refused = Some(latest.to_string());
+        save_state(config, &state)?;
+        let why = "it doesn't start on this computer".to_string();
+        return Ok(Status::Available(latest, Some(why)));
+    }
     if let Some(old) = state.staged.as_deref().and_then(Version::parse) {
         if old != latest {
             let _ = fs::remove_dir_all(staged_dir(config, old));
@@ -706,9 +718,18 @@ fn check(config: &Path, force: bool, download: bool, status: &Mutex<Status>) -> 
     Ok(Status::Ready(latest))
 }
 
+/// An earlier check saw a new version that isn't here yet: the game was closed
+/// during the download, or updates were turned on after it.
+fn unfinished(state: &State, current: Version, staged: Option<Version>) -> bool {
+    let version = |s: &Option<String>| s.as_deref().and_then(Version::parse);
+    let latest = version(&state.latest).filter(|v| *v > current);
+    latest.is_some() && latest != staged && latest != version(&state.refused)
+}
+
 /// Downloads `release`'s zip and checksums, verifies the zip and unpacks it
-/// into `updates/<version>`.
-fn stage(config: &Path, release: &Release, asset: &str) -> Result<()> {
+/// into `updates/<version>`. False, and nothing is left there, when that
+/// version doesn't start here.
+fn stage(config: &Path, release: &Release, asset: &str) -> Result<bool> {
     let dl = updates_dir(config).join("download");
     let _ = fs::remove_dir_all(&dl);
     fs::create_dir_all(&dl).with_context(|| format!("creating {}", dl.display()))?;
@@ -725,10 +746,57 @@ fn stage(config: &Path, release: &Release, asset: &str) -> Result<()> {
     let tmp = updates_dir(config).join(format!("{}.partial", release.version));
     let _ = fs::remove_dir_all(&tmp);
     extract_zip(&zip_path, &tmp)?;
+    let _ = fs::remove_dir_all(&dl);
+    if let Err(e) = try_out(&tmp.join(GAME)) {
+        log::warn!("StepStream {} isn't installed: {e:#}", release.version);
+        let _ = fs::remove_dir_all(&tmp);
+        return Ok(false);
+    }
     let _ = fs::remove_dir_all(&dst);
     fs::rename(&tmp, &dst).with_context(|| format!("moving {}", tmp.display()))?;
-    let _ = fs::remove_dir_all(&dl);
-    Ok(())
+    Ok(true)
+}
+
+/// The game's program in this system's release.
+const GAME: &str = if cfg!(windows) {
+    "stepcraft.exe"
+} else {
+    "stepcraft"
+};
+/// Seconds a new version gets to say its version: a slow disk, or a virus
+/// scanner that looks at it first.
+const TRY_SECS: u64 = 60;
+
+/// Has a new version say its version. One that can't (it needs a newer
+/// system, or something keeps it from running) would leave the player without
+/// a game once it is installed.
+fn try_out(exe: &Path) -> Result<()> {
+    let mut cmd = Command::new(exe);
+    cmd.arg("--version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let mut child = cmd
+        .spawn()
+        .with_context(|| format!("starting {}", exe.display()))?;
+    for _ in 0..TRY_SECS * 10 {
+        if let Some(status) = child.try_wait()? {
+            if status.success() {
+                return Ok(());
+            }
+            bail!("it ended with {status}");
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    bail!("it said nothing for {TRY_SECS} s")
 }
 
 /// The programs that can download, in the order they are tried.
@@ -813,6 +881,28 @@ fn fetch_text(url: &str) -> Result<String> {
 
 fn fetch_file(url: &str, path: &Path) -> Result<()> {
     fetch(url, Some(path)).map(|_| ())
+}
+
+/// The card that asks a new install (`ConfigStore::update_question`).
+pub fn question() -> crate::offer::Words {
+    crate::offer::Words {
+        title: "Update StepStream automatically?".into(),
+        body: "New versions download by themselves and install the next time you start the game. \
+               Your scores, controls and settings stay as they are. Settings > Updates changes this."
+            .into(),
+        buttons: ["Update automatically", "Only tell me"],
+    }
+}
+
+/// What to say in the corner, once, about a new version.
+pub fn news(status: &Status) -> Option<String> {
+    match status {
+        Status::Ready(v) => Some(format!(
+            "StepStream {v} downloaded: it installs at the next start"
+        )),
+        Status::Available(v, _) => Some(format!("StepStream {v} is out: see Settings > Updates")),
+        _ => None,
+    }
 }
 
 /// Settings > Updates: the button's label for `status`.
@@ -1099,6 +1189,37 @@ mod tests {
         assert!(start(installed).is_some());
         fs::remove_file(copy.join(GAME)).unwrap();
         assert_eq!(start(installed), None);
+    }
+
+    #[test]
+    fn a_broken_off_download_is_taken_up_again() {
+        let (old, new) = (Version(20270105, 907, 0), Version(20270201, 1200, 0));
+        let mut state = State::default();
+        assert!(!unfinished(&state, old, None));
+        state.latest = Some(new.to_string());
+        assert!(unfinished(&state, old, None));
+        assert!(!unfinished(&state, old, Some(new)));
+        assert!(!unfinished(&state, new, None));
+        state.refused = Some(new.to_string());
+        assert!(!unfinished(&state, old, None));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_version_that_doesnt_start_is_refused() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let program = |name: &str, text: &str| {
+            let p = tmp.path().join(name);
+            fs::write(&p, text).unwrap();
+            fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+            p
+        };
+        let good = "#!/bin/sh\n[ \"$1\" = --version ]\n";
+        assert!(try_out(&program("good", good)).is_ok());
+        assert!(try_out(&program("bad", "#!/bin/sh\nexit 1\n")).is_err());
+        assert!(try_out(&program("other", "\x7fELF of another computer")).is_err());
+        assert!(try_out(&tmp.path().join("missing")).is_err());
     }
 
     #[test]

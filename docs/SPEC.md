@@ -1139,7 +1139,9 @@ Windows, Linux and Batocera. The settings keep `\\computer\share\folder` on Wind
 ## Songs without audio
 A song's music is its `#MUSIC` file, found in any letter case; if `#MUSIC` is missing
 or names a file that isn't there, the first audio file in the folder (by name; ogg,
-oga, opus, mp3, wav, flac, m4a, aac, aif, aiff) is used, as StepMania does. This is
+oga, opus, mp3, wav, flac, m4a, aac, aif, aiff) is used, as StepMania does. `#MUSIC` may lead to another
+song's folder (`../Other song/music.ogg`, any letter case and either slash); if the file isn't there, that
+folder's first audio file is used, so it still plays after the optimizer changed it to Opus. This is
 checked on every scan, cached songs included, so adding the file later is noticed.
 Songs with no playable audio are logged (one warning per song, with its path),
 counted in the Songs header ("N missing audio") and on their folder card, and with
@@ -1462,13 +1464,20 @@ Lee, Dec 26: "let's include our songs we did in the main download".
   each time. The updater leaves files alone that a new version doesn't have, so the songs stay; deleting the `Songs`
   folder removes them for good. Someone who updates an older install doesn't get the songs by updating.
   The Batocera zips have the songs too.
+- **The workout versions** (Lee, Dec 28: "a variant of each song with simple streams, maybe four different
+  difficulties", starting at intermediate, "make it a different group") are a second pack beside the first,
+  `StepStream Workout`: the same song folders, titles ending in "(Workout)", with Medium, Hard, Expert and Expert+.
+  They have scores of their own, and the normal songs stay as they are. They hold only steps and a banner:
+  `#MUSIC` and `#BACKGROUND` lead to the files in the other pack (`../../StepStream Song Pack/...`), so the audio is in the
+  download once. Without that pack they have no audio (see "Songs without audio"). How their steps are written:
+  `.claude/skills/make-steps/reference/workout.md`.
 - The game reads `Songs` beside the program after every other song folder (`assets::included_songs`), so a
   player's own copy of a song wins and the other is hidden as a duplicate. Settings > Songs lists it as "Songs that came with
   StepStream", without buttons. The optimizer only offers the player's own folders.
 - The songs come with the release download (Lee, Dec 26). The website also offers only the song pack, for StepMania 5,
   ITGmania and OutFox (Lee, Dec 28): a zip on the `song-pack` release of the songs' repository, which a workflow
   there makes again whenever a song changes. They live in their own public repository, `leecyrille/stepstream-songs`, which
-  `release.yml` checks out; it stops if a song is incomplete. The `Songs` workflow checks the same without a release. A
+  `release.yml` checks out (both packs); it stops if a song is incomplete. The `Songs` workflow checks the same without a release. A
   release takes the newest songs there, so changed steps or a new song only need a push to that repository. Keep the
   song folders' names: scores go by them.
 - They have their own repository because the music isn't MIT, and to keep this one small. The README links to it, says
@@ -2391,7 +2400,8 @@ just played twice in a row, unless the group has one song). Code:
 `crates/stepcraft/src/nonstop.rs`, fatigue in `stepcraft-gameplay/src/fatigue.rs`. The lead player is the one with the highest
 Overall; each song is the lead's chart closest to the target, picked at random among up
 to 8 songs within half a level of the best fit and never one already played this
-session; other players get their own closest chart.
+session; other players get their own closest chart. A song in another pack with the same
+folder name (the workout version of one already played) waits until no other song is left.
 - Targets, as offsets from the player's session level (Overall minus 1.5 x fatigue):
   CRUISE stays near Solid (-0.5); INTERVALS cycles Comfy, Solid, Comfy, Spicy
   (-2.5, -0.5, -2.5, +1.5); REDLINE aims half a level above the best of the last 3
@@ -2706,6 +2716,12 @@ updater says "No release is built for this system" there. Code: `crates/stepcraf
   background and installs it at the next start; `notify` only says it is out
   (Settings > Updates "Download" fetches it); `off` never looks. Turning it off
   deletes a downloaded update that hasn't been installed.
+- A new install asks once, on its first menu: "Update StepStream automatically?", with "Update
+  automatically" picked and "Only tell me" (`notify`) beside it. Back leaves updates on. Nothing
+  downloads while the question is open. New means that the config folder had no settings yet: the file
+  `<config>/updates/ask` says so until there is an answer. Kiosks and scripted runs never ask.
+  `packaging/install.sh --no-updates` writes `mode = "off"` before the first start, for cabinets, and
+  then nobody is asked.
 - Checks: 5 s after start, then every 12 hours while the game runs, and never more
   often than every 12 hours across restarts (`<config>/updates/state.json` keeps
   the last check). One unauthenticated request to
@@ -2719,7 +2735,12 @@ updater says "No release is built for this system" there. Code: `crates/stepcraf
   match is thrown away. A good one is unpacked into `<config>/updates/<version>`
   (the zip's top `STEPcraft/` folder dropped, Unix permissions kept). The install
   isn't touched yet; a corner line says "StepStream X downloaded: it installs at
-  the next start". Downloads never pause or slow a song.
+  the next start" (with `notify`: "StepStream X is out: see Settings > Updates"). Downloads never pause
+  or slow a song. A download that broke off, because the game was closed, starts again at the next start.
+- Before a new version counts as downloaded it has to run here: `stepcraft --version` must end well within
+  60 s. If it doesn't (a system too old for it, something that blocks it), it is thrown away, Settings
+  says "it doesn't start on this computer", and that version isn't downloaded again (`refused` in
+  `updates/state.json`). The game that works stays.
 - Install, at the next start before anything loads (or from Settings > Updates
   "Restart to install X"): every staged file replaces the one in the folder the
   game runs from. A file in the way is first renamed `<name>.old` (Windows allows
@@ -2744,6 +2765,23 @@ updater says "No release is built for this system" there. Code: `crates/stepcraf
 - Settings > Updates (Unlocked): the mode, the version with a button (Check now /
   Download X / Restart to install X) and a status line. Locked kiosks update at
   their next start.
+
+### Settings survive updates
+An update never touches the config folder, so what can lose a setting is a new version that reads the old
+files differently. The rules, for every change to a settings struct:
+- Never remove or rename a setting or one of its choices without carrying the old value over (a serde `alias`,
+  or a step in `updates.rs`). `tests/known-settings.txt` lists every setting and choice there has been,
+  and the test `no_setting_goes_away` fails when one is missing. It adds new ones to the list by itself.
+- `tests/old-releases/` holds settings saved by real old releases with nothing left at its default
+  (resolution, keys, pad buttons and all). `settings_of_old_releases_survive` checks every value.
+  Add a folder when a release changes the files in a new way.
+- A new default for something players already have saved, or a new control, is given once per config folder
+  (`updates.json`, `stepcraft-config/src/updates.rs`). A new control only takes keys and buttons that do nothing
+  yet, and one the player removed stays removed.
+- When a value doesn't fit after all (a file from a newer version, say), only that value goes back to its default
+  (`stepcraft-config/src/salvage.rs`). The files are first copied to `backups/<time>-before-repair/`, the log names
+  what was left out, and the corner says so. A file that isn't TOML at all is still an error that names
+  the line, and nothing is written. An edit by hand while the game runs is reported and not repaired.
 
 Labels: a release is called `YYYYMMDD_HHMM`, the date and time it was made in
 America/Edmonton, in the release title, the game, the READMEs and the notes' file

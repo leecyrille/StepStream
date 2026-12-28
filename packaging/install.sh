@@ -11,6 +11,7 @@
 # Options (after "bash -s --" when piped, e.g. "| bash -s -- --kiosk 1"):
 #   --kiosk 1|2|all   an arcade cabinet for the public: also start the game when this user
 #                     logs in, for one pad, two pads or every play mode. "--kiosk off" undoes it.
+#   --no-updates      don't update by itself (it does otherwise). Settings > Updates changes it later
 #   --zip             use the zip, also where the .deb would work (no password needed)
 #   --version TAG     a given release (e.g. 20270105_0907) instead of the latest
 #   Batocera only:    --no-songs and --no-presets, see packaging/batocera/install.sh
@@ -132,8 +133,30 @@ Terminal=false
 DESKTOP
 }
 
+# Switches automatic updates off in the game's settings, which fill in the rest
+# by themselves when they aren't there yet.
+no_updates() { # config folder
+    file="$1/settings.toml"
+    if [ ! -f "$file" ]; then
+        mkdir -p "$1"
+        printf '[update]\nmode = "off"\n' >"$file"
+    else
+        sed '/^\[update\]/,/^\[[^u]/s/^mode = .*/mode = "off"/' "$file" >"$tmp/settings" &&
+            cat "$tmp/settings" >"$file"
+    fi
+}
+
+say_updates() {
+    if [ "$updates" = 1 ]; then
+        say "It keeps itself up to date. Settings > Updates in the game changes that."
+    else
+        say "It won't update by itself. Settings > Updates in the game changes that."
+    fi
+}
+
 main() {
     kiosk=""
+    updates=1
     zip=0
     version=""
     bato=""
@@ -144,6 +167,7 @@ main() {
                 case "$kiosk" in 1 | 2 | all | off) ;; *) die "--kiosk needs 1, 2, all or off." ;; esac
                 shift
                 ;;
+            --no-updates) updates=0 ;;
             --zip) zip=1 ;;
             --version)
                 version="${2:-}"
@@ -152,7 +176,7 @@ main() {
                 ;;
             --no-songs | --no-presets) bato="$bato $1" ;;
             -h | --help)
-                say "Installs StepStream. Options: --kiosk 1|2|all|off, --zip, --version TAG."
+                say "Installs StepStream. Options: --kiosk 1|2|all|off, --no-updates, --zip, --version TAG."
                 say "Batocera only: --no-songs, --no-presets."
                 exit 0
                 ;;
@@ -180,6 +204,8 @@ main() {
         [ -z "$version" ] || bato="$bato --version $version"
         # shellcheck disable=SC2086 # the options are separate words
         bash "$tmp/batocera.sh" $bato
+        [ "$updates" = 1 ] || no_updates /userdata/system/configs/stepcraft
+        say_updates
         [ -z "$kiosk" ] || say "For a kiosk on Batocera: hold the South button on \"StepStream (Kiosk ...)\" in Ports, then Advanced game options > Launch at start."
         return
     fi
@@ -208,9 +234,11 @@ It runs on Ubuntu 22.04, Linux Mint 21, Debian 12, Raspberry Pi OS from 2023, an
         install_zip
     fi
     [ -z "$kiosk" ] || set_kiosk
+    [ "$updates" = 1 ] || no_updates "${STEPCRAFT_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/stepcraft}"
 
     say ""
     say "StepStream is installed. Find it in the applications menu, under Games."
+    say_updates
     say "The first time, open Settings > Controls there to set up your pad or controls."
     case "$kiosk" in
         "" | off) ;;

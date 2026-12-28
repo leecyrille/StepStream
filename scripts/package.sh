@@ -5,7 +5,7 @@
 #
 #   scripts/package.sh <platform> <bin dir> [extras dir]
 #
-# With SONGS_DIR set (a folder holding "StepStream Song Pack", see scripts/songs.sh) it
+# With SONGS_DIR set (a folder holding our song packs, see scripts/songs.sh) it
 # also builds dist/StepStream-<platform>.zip: the same with the songs, for people to
 # download. The updater takes the first one, so updates don't fetch the songs again.
 #

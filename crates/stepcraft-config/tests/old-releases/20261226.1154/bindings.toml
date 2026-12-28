@@ -1,0 +1,1129 @@
+# StepStream input bindings.
+#
+# NOTE: XInput controllers are matched by slot and ignore DirectInput dance
+# pads and keyboard mappings, and the other way round. Plugging in XInput
+# controllers or arcade encoders never displaces a dance pad mapped by
+# DirectInput (VID/PID) or keyboard. Don't put dance pads in XInput mode.
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "left"
+
+[bindings.binding.device]
+kind = "keyboard"
+
+[bindings.binding.control]
+type = "key"
+id = "Left"
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "down"
+
+[bindings.binding.device]
+kind = "keyboard"
+
+[bindings.binding.control]
+type = "key"
+id = "Down"
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "down"
+
+[bindings.binding.device]
+kind = "keyboard"
+
+[bindings.binding.control]
+type = "key"
+id = "S"
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "up"
+
+[bindings.binding.device]
+kind = "keyboard"
+
+[bindings.binding.control]
+type = "key"
+id = "Up"
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "up"
+
+[bindings.binding.device]
+kind = "keyboard"
+
+[bindings.binding.control]
+type = "key"
+id = "W"
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "right"
+
+[bindings.binding.device]
+kind = "keyboard"
+
+[bindings.binding.control]
+type = "key"
+id = "Right"
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "right"
+
+[bindings.binding.device]
+kind = "keyboard"
+
+[bindings.binding.control]
+type = "key"
+id = "D"
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "back"
+
+[bindings.binding.device]
+kind = "keyboard"
+
+[bindings.binding.control]
+type = "key"
+id = "Escape"
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "toggle_filter"
+
+[bindings.binding.device]
+kind = "keyboard"
+
+[bindings.binding.control]
+type = "key"
+id = "Tab"
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "range_down"
+
+[bindings.binding.device]
+kind = "keyboard"
+
+[bindings.binding.control]
+type = "key"
+id = "PageDown"
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "range_up"
+
+[bindings.binding.device]
+kind = "keyboard"
+
+[bindings.binding.control]
+type = "key"
+id = "PageUp"
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "search"
+
+[bindings.binding.device]
+kind = "keyboard"
+
+[bindings.binding.control]
+type = "key"
+id = "/"
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "favorite"
+
+[bindings.binding.device]
+kind = "keyboard"
+
+[bindings.binding.control]
+type = "key"
+id = "F"
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "left"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 0
+
+[bindings.binding.control]
+type = "pad"
+id = "dpad_left"
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "left"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 0
+
+[bindings.binding.control]
+type = "pad"
+id = "west"
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "down"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 0
+
+[bindings.binding.control]
+type = "pad"
+id = "dpad_down"
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "down"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 0
+
+[bindings.binding.control]
+type = "pad"
+id = "south"
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "up"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 0
+
+[bindings.binding.control]
+type = "pad"
+id = "dpad_up"
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "up"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 0
+
+[bindings.binding.control]
+type = "pad"
+id = "north"
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "right"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 0
+
+[bindings.binding.control]
+type = "pad"
+id = "dpad_right"
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "right"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 0
+
+[bindings.binding.control]
+type = "pad"
+id = "east"
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "start"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 0
+
+[bindings.binding.control]
+type = "pad"
+id = "start"
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "back"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 0
+
+[bindings.binding.control]
+type = "pad"
+id = "back"
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "prev_group"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 0
+
+[bindings.binding.control]
+type = "pad"
+id = "left_shoulder"
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "next_group"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 0
+
+[bindings.binding.control]
+type = "pad"
+id = "right_shoulder"
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "random"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 0
+
+[bindings.binding.control]
+type = "pad"
+id = "right_stick"
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "toggle_filter"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 0
+
+[bindings.binding.control]
+type = "pad"
+id = "left_stick"
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "range_down"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 0
+
+[bindings.binding.control]
+type = "pad"
+id = "left_trigger"
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "range_up"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 0
+
+[bindings.binding.control]
+type = "pad"
+id = "right_trigger"
+
+[[bindings]]
+player = 2
+layer = "game"
+action = "left"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 1
+
+[bindings.binding.control]
+type = "pad"
+id = "dpad_left"
+
+[[bindings]]
+player = 2
+layer = "game"
+action = "left"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 1
+
+[bindings.binding.control]
+type = "pad"
+id = "west"
+
+[[bindings]]
+player = 2
+layer = "game"
+action = "down"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 1
+
+[bindings.binding.control]
+type = "pad"
+id = "dpad_down"
+
+[[bindings]]
+player = 2
+layer = "game"
+action = "down"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 1
+
+[bindings.binding.control]
+type = "pad"
+id = "south"
+
+[[bindings]]
+player = 2
+layer = "game"
+action = "up"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 1
+
+[bindings.binding.control]
+type = "pad"
+id = "dpad_up"
+
+[[bindings]]
+player = 2
+layer = "game"
+action = "up"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 1
+
+[bindings.binding.control]
+type = "pad"
+id = "north"
+
+[[bindings]]
+player = 2
+layer = "game"
+action = "right"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 1
+
+[bindings.binding.control]
+type = "pad"
+id = "dpad_right"
+
+[[bindings]]
+player = 2
+layer = "game"
+action = "right"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 1
+
+[bindings.binding.control]
+type = "pad"
+id = "east"
+
+[[bindings]]
+player = 2
+layer = "game"
+action = "start"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 1
+
+[bindings.binding.control]
+type = "pad"
+id = "start"
+
+[[bindings]]
+player = 2
+layer = "game"
+action = "back"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 1
+
+[bindings.binding.control]
+type = "pad"
+id = "back"
+
+[[bindings]]
+player = 2
+layer = "game"
+action = "prev_group"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 1
+
+[bindings.binding.control]
+type = "pad"
+id = "left_shoulder"
+
+[[bindings]]
+player = 2
+layer = "game"
+action = "next_group"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 1
+
+[bindings.binding.control]
+type = "pad"
+id = "right_shoulder"
+
+[[bindings]]
+player = 2
+layer = "game"
+action = "random"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 1
+
+[bindings.binding.control]
+type = "pad"
+id = "right_stick"
+
+[[bindings]]
+player = 2
+layer = "game"
+action = "toggle_filter"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 1
+
+[bindings.binding.control]
+type = "pad"
+id = "left_stick"
+
+[[bindings]]
+player = 2
+layer = "game"
+action = "range_down"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 1
+
+[bindings.binding.control]
+type = "pad"
+id = "left_trigger"
+
+[[bindings]]
+player = 2
+layer = "game"
+action = "range_up"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 1
+
+[bindings.binding.control]
+type = "pad"
+id = "right_trigger"
+
+[[bindings]]
+player = 3
+layer = "game"
+action = "left"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 2
+
+[bindings.binding.control]
+type = "pad"
+id = "dpad_left"
+
+[[bindings]]
+player = 3
+layer = "game"
+action = "left"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 2
+
+[bindings.binding.control]
+type = "pad"
+id = "west"
+
+[[bindings]]
+player = 3
+layer = "game"
+action = "down"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 2
+
+[bindings.binding.control]
+type = "pad"
+id = "dpad_down"
+
+[[bindings]]
+player = 3
+layer = "game"
+action = "down"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 2
+
+[bindings.binding.control]
+type = "pad"
+id = "south"
+
+[[bindings]]
+player = 3
+layer = "game"
+action = "up"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 2
+
+[bindings.binding.control]
+type = "pad"
+id = "dpad_up"
+
+[[bindings]]
+player = 3
+layer = "game"
+action = "up"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 2
+
+[bindings.binding.control]
+type = "pad"
+id = "north"
+
+[[bindings]]
+player = 3
+layer = "game"
+action = "right"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 2
+
+[bindings.binding.control]
+type = "pad"
+id = "dpad_right"
+
+[[bindings]]
+player = 3
+layer = "game"
+action = "right"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 2
+
+[bindings.binding.control]
+type = "pad"
+id = "east"
+
+[[bindings]]
+player = 3
+layer = "game"
+action = "start"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 2
+
+[bindings.binding.control]
+type = "pad"
+id = "start"
+
+[[bindings]]
+player = 3
+layer = "game"
+action = "back"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 2
+
+[bindings.binding.control]
+type = "pad"
+id = "back"
+
+[[bindings]]
+player = 3
+layer = "game"
+action = "prev_group"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 2
+
+[bindings.binding.control]
+type = "pad"
+id = "left_shoulder"
+
+[[bindings]]
+player = 3
+layer = "game"
+action = "next_group"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 2
+
+[bindings.binding.control]
+type = "pad"
+id = "right_shoulder"
+
+[[bindings]]
+player = 3
+layer = "game"
+action = "random"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 2
+
+[bindings.binding.control]
+type = "pad"
+id = "right_stick"
+
+[[bindings]]
+player = 3
+layer = "game"
+action = "toggle_filter"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 2
+
+[bindings.binding.control]
+type = "pad"
+id = "left_stick"
+
+[[bindings]]
+player = 3
+layer = "game"
+action = "range_down"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 2
+
+[bindings.binding.control]
+type = "pad"
+id = "left_trigger"
+
+[[bindings]]
+player = 3
+layer = "game"
+action = "range_up"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 2
+
+[bindings.binding.control]
+type = "pad"
+id = "right_trigger"
+
+[[bindings]]
+player = 4
+layer = "game"
+action = "left"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 3
+
+[bindings.binding.control]
+type = "pad"
+id = "dpad_left"
+
+[[bindings]]
+player = 4
+layer = "game"
+action = "left"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 3
+
+[bindings.binding.control]
+type = "pad"
+id = "west"
+
+[[bindings]]
+player = 4
+layer = "game"
+action = "down"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 3
+
+[bindings.binding.control]
+type = "pad"
+id = "dpad_down"
+
+[[bindings]]
+player = 4
+layer = "game"
+action = "down"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 3
+
+[bindings.binding.control]
+type = "pad"
+id = "south"
+
+[[bindings]]
+player = 4
+layer = "game"
+action = "up"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 3
+
+[bindings.binding.control]
+type = "pad"
+id = "dpad_up"
+
+[[bindings]]
+player = 4
+layer = "game"
+action = "up"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 3
+
+[bindings.binding.control]
+type = "pad"
+id = "north"
+
+[[bindings]]
+player = 4
+layer = "game"
+action = "right"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 3
+
+[bindings.binding.control]
+type = "pad"
+id = "dpad_right"
+
+[[bindings]]
+player = 4
+layer = "game"
+action = "right"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 3
+
+[bindings.binding.control]
+type = "pad"
+id = "east"
+
+[[bindings]]
+player = 4
+layer = "game"
+action = "start"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 3
+
+[bindings.binding.control]
+type = "pad"
+id = "start"
+
+[[bindings]]
+player = 4
+layer = "game"
+action = "back"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 3
+
+[bindings.binding.control]
+type = "pad"
+id = "back"
+
+[[bindings]]
+player = 4
+layer = "game"
+action = "prev_group"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 3
+
+[bindings.binding.control]
+type = "pad"
+id = "left_shoulder"
+
+[[bindings]]
+player = 4
+layer = "game"
+action = "next_group"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 3
+
+[bindings.binding.control]
+type = "pad"
+id = "right_shoulder"
+
+[[bindings]]
+player = 4
+layer = "game"
+action = "random"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 3
+
+[bindings.binding.control]
+type = "pad"
+id = "right_stick"
+
+[[bindings]]
+player = 4
+layer = "game"
+action = "toggle_filter"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 3
+
+[bindings.binding.control]
+type = "pad"
+id = "left_stick"
+
+[[bindings]]
+player = 4
+layer = "game"
+action = "range_down"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 3
+
+[bindings.binding.control]
+type = "pad"
+id = "left_trigger"
+
+[[bindings]]
+player = 4
+layer = "game"
+action = "range_up"
+
+[bindings.binding.device]
+kind = "x_input"
+slot = 3
+
+[bindings.binding.control]
+type = "pad"
+id = "right_trigger"
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "left"
+
+[bindings.binding.device]
+kind = "hid"
+vid = 1003
+pid = 32833
+
+[bindings.binding.control]
+type = "button"
+id = 1
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "right"
+
+[bindings.binding.device]
+kind = "hid"
+vid = 1003
+pid = 32833
+
+[bindings.binding.control]
+type = "button"
+id = 2
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "up"
+
+[bindings.binding.device]
+kind = "hid"
+vid = 1003
+pid = 32833
+
+[bindings.binding.control]
+type = "button"
+id = 3
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "down"
+
+[bindings.binding.device]
+kind = "hid"
+vid = 1003
+pid = 32833
+
+[bindings.binding.control]
+type = "button"
+id = 4
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "back"
+
+[bindings.binding.device]
+kind = "hid"
+vid = 1003
+pid = 32833
+
+[bindings.binding.control]
+type = "button"
+id = 11
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "start"
+
+[bindings.binding.device]
+kind = "hid"
+vid = 1003
+pid = 32833
+
+[bindings.binding.control]
+type = "button"
+id = 12
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "left"
+
+[bindings.binding.device]
+kind = "keyboard"
+
+[bindings.binding.control]
+type = "key"
+id = "F"
+
+[[bindings]]
+player = 1
+layer = "game"
+action = "down"
+
+[bindings.binding.device]
+kind = "keyboard"
+
+[bindings.binding.control]
+type = "key"
+id = "/"
+
+[[bindings]]
+player = 2
+layer = "game"
+action = "up"
+
+[bindings.binding.device]
+kind = "keyboard"
+
+[bindings.binding.control]
+type = "key"
+id = "Tab"
+
+[[bindings]]
+player = 2
+layer = "menu"
+action = "start"
+
+[bindings.binding.device]
+kind = "hid"
+vid = 4660
+pid = 22136
+instance = "port-3"
+
+[bindings.binding.control]
+type = "button"
+id = 9
