@@ -1482,7 +1482,8 @@ display's own resolution (Lee, Dec 2026: "keep everything crisp"):
 - Text: letters are rasterized at the size they have on the screen and placed on
   whole screen pixels; only their positions come from the canvas. Text that is
   growing or shrinking scales smoothly instead. Halos blurred over 4 px or more are
-  made at canvas size and stretched (no visible difference, 8x less work at 4K).
+  made at canvas size and stretched (no visible difference, 8x less work at 4K), and
+  wider ones than 12 px smaller still, so that their blur is 12 px (at most 8 of 255 off).
 - Boxes, rounded corners, outlines, triangles and slanted bars are computed per
   screen pixel in the shader with smooth edges, not stretched pictures.
 - Note skins are baked for the display (128 px per note at 1080p, 192 at 1440p, 256 at
@@ -1948,6 +1949,13 @@ Graphics memory (Dec 28): the graphics library takes memory from the driver in b
 for each MB. A picture as big as the screen, made at the first 100 combo, took a block of 128 MB there: one frame of 127 ms.
 So nothing big may be made during a song, and on everything but a graphics card the blocks are small
 (`renderer.rs`, `memory_hints`: 4 to 64 MB instead of 64 to 256).
+
+The start of a song (Dec 28): the loading screen gets the glowing letters of the song's screen ready, because blurring
+them takes a while. It spends at most 5 ms a frame on that (`Frame::warm_text`), and the song starts once they are
+done. They used to be blurred at full size, all in one frame, and didn't fit in the letter atlas together, so each
+time it filled up all of them were made again (1 to 4 times a song on the Pi 4, whose first two seconds had frames of up
+to 694 ms). A song now starts with room in the
+atlas (`make_room_for_letters`), and the log says "glyph atlas full" if it ever fills up while drawing.
 
 What made the difference, for the next slow GPU: the processor's clock dropping between
 frames (see "Holding the frame rate"); the tone layer drawn at canvas size on a 720p screen; one

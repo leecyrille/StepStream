@@ -498,6 +498,8 @@ pub struct GameplayScreen {
     start: f64,
     visual_offset: f64,
     last_time: f64,
+    /// The loading screen is still preparing the letters of the song's screen.
+    warming: std::cell::Cell<bool>,
     views: std::cell::RefCell<Vec<NoteView>>,
     /// Bent hold bodies for `views` (modifier effects).
     paths: std::cell::RefCell<Vec<PathPoint>>,
@@ -1110,6 +1112,7 @@ impl GameplayScreen {
                 });
 
         let state = State::Loading(ctx.audio.load_song_at_rate(&music, music_rate));
+        renderer.make_room_for_letters();
         ctx.audio.stop_preview(0.1);
         let flow = FlowController::new(FlowConfig {
             hold_to_exit_seconds: f64::from(s.gameplay.hold_start_exit_ms) / 1000.0,
@@ -1170,6 +1173,7 @@ impl GameplayScreen {
             music_rate,
             start,
             last_time,
+            warming: std::cell::Cell::new(false),
             views: std::cell::RefCell::new(Vec::new()),
             paths: std::cell::RefCell::new(Vec::new()),
             autoplay,
@@ -2323,7 +2327,10 @@ impl GameplayScreen {
     fn step_body(&mut self, ctx: &mut Ctx, inputs: &[Input], r: &mut Renderer) -> Next {
         // Loading → play with lead-in.
         if let State::Loading(h) = &mut self.state {
-            if let Some(res) = h.try_take() {
+            // Not before the letters are ready, or they'd hold up its first
+            // frames.
+            let ready = !self.warming.get();
+            if let Some(res) = ready.then(|| h.try_take()).flatten() {
                 let start = self.start_time();
                 match res {
                     Ok(sound) => {
@@ -2979,6 +2986,7 @@ impl GameplayScreen {
                 if hud.solo_panel {
                     panel::warm(frame, f.heavy);
                 }
+                self.warming.set(frame.still_warming());
                 frame.rect(Rect::new(0.0, 0.0, W, H), Color::rgba(0.0, 0.0, 0.0, 0.6));
                 frame.text(
                     f.heading,

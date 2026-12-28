@@ -273,11 +273,33 @@ impl Soft {
     /// stretched: nobody can tell, and blurring them at 4K takes 8x as long.
     const WIDE: u8 = 4;
 
+    /// The widest blur of a bitmap. A wider one is drawn smaller and stretched:
+    /// without it, one song's letters filled the atlas, and blurring them held
+    /// up a Raspberry Pi 4 for over a second (Dec 2026).
+    const MOST: f32 = 12.0;
+
+    /// How much smaller than the canvas this halo is drawn.
+    pub(crate) fn shrink(self) -> f32 {
+        (Self::MOST / f32::from(self.blur).max(1.0)).min(1.0)
+    }
+
+    /// `grow` and `blur` in the pixels of its bitmap.
+    fn drawn(self) -> (f32, f32) {
+        let k = self.shrink();
+        let grow = match self.grow {
+            0 => 0.0,
+            // The brush starts at the middle of the letter's outermost
+            // pixel, half a pixel inside its edge, whatever a pixel's size.
+            g => (f32::from(g) - 0.5) * k + 0.5,
+        };
+        (grow, f32::from(self.blur) * k)
+    }
+
     /// This halo for a screen with `scale` pixels per canvas pixel, and the
     /// scale to rasterize it for.
     pub(crate) fn on_screen(self, scale: f32) -> (Soft, f32) {
         if self.blur >= Self::WIDE {
-            return (self, 1.0);
+            return (self, self.shrink());
         }
         let k = |v: u8| (f32::from(v) * scale).round().min(255.0) as u8;
         let s = Soft {
@@ -443,6 +465,12 @@ impl GlyphCache {
         self.mark.as_ref()
     }
 
+    /// Whether a glyph is ready (see [`get`](Self::get)).
+    pub fn has(&self, font_id: FontId, index: u16, px: f32, soft: Option<Soft>) -> bool {
+        self.map
+            .contains_key(&(font_id.0, index, size_key(px), soft))
+    }
+
     /// Look up (rasterizing on a miss) a glyph. `None` for blank glyphs (space).
     pub fn get(
         &mut self,
@@ -463,7 +491,10 @@ impl GlyphCache {
             return None;
         }
         let (coverage, w, h, pad) = match soft {
-            Some(s) => soften(&coverage, m.width, m.height, s),
+            Some(s) => {
+                let (grow, blur) = s.drawn();
+                soften(&coverage, m.width, m.height, grow, blur)
+            }
             None => (coverage, m.width, m.height, 0),
         };
         let (w, h, pad) = (w as u32, h as u32, pad as f32);
@@ -510,79 +541,92 @@ impl GlyphCache {
     }
 }
 
-/// `coverage` (`w` x `h`) grown and blurred by `s`. Returns the new bitmap,
-/// its size, and the margin added on every side.
-fn soften(coverage: &[u8], w: usize, h: usize, s: Soft) -> (Vec<u8>, usize, usize, usize) {
-    let (grow, blur) = (usize::from(s.grow), usize::from(s.blur));
-    let pad = grow + blur + 1;
+/// `coverage` (`w` x `h`) grown by `grow` pixels and blurred over `blur`.
+/// Returns the new bitmap, its size, and the margin added on every side.
+fn soften(
+    coverage: &[u8],
+    w: usize,
+    h: usize,
+    grow: f32,
+    blur: f32,
+) -> (Vec<u8>, usize, usize, usize) {
+    let reach = blur.ceil() as usize;
+    let pad = grow.ceil() as usize + reach + 1;
     let (nw, nh) = (w + 2 * pad, h + 2 * pad);
     let mut img = vec![0.0f32; nw * nh];
-    for y in 0..h {
-        for x in 0..w {
-            img[(y + pad) * nw + x + pad] = f32::from(coverage[y * w + x]) / 255.0;
+    for (y, row) in coverage.chunks_exact(w).enumerate() {
+        let start = (y + pad) * nw + pad;
+        for (to, &c) in img[start..start + w].iter_mut().zip(row) {
+            *to = f32::from(c) / 255.0;
         }
     }
-    if grow > 0 {
+    if grow > 0.0 {
         // The brightest pixel within a round brush whose rim is
         // anti-aliased, so the grown edge stays as smooth as the letter's.
-        let g = grow as isize;
+        let g = grow.ceil() as isize;
         let mut brush = Vec::new();
         for dy in -g..=g {
             for dx in -g..=g {
                 let d = ((dx * dx + dy * dy) as f32).sqrt();
-                let k = (grow as f32 + 0.5 - d).clamp(0.0, 1.0);
+                let k = (grow + 0.5 - d).clamp(0.0, 1.0);
                 if k > 0.0 {
-                    brush.push((dx, dy, k));
+                    brush.push((dy * nw as isize + dx, k));
                 }
             }
         }
         let src = img.clone();
-        for y in 0..h {
-            for x in 0..w {
-                let (sx, sy) = (x + pad, y + pad);
-                let v = src[sy * nw + sx];
-                if v <= 0.0 {
+        for y in pad..pad + h {
+            for i in y * nw + pad..y * nw + pad + w {
+                let v = src[i];
+                // Inside the letter the brush reaches nothing that it
+                // doesn't reach from the edge.
+                let inside = || {
+                    [i - 1, i + 1, i - nw, i + nw]
+                        .iter()
+                        .all(|&n| src[n] >= 1.0)
+                };
+                if v <= 0.0 || (v >= 1.0 && inside()) {
                     continue;
                 }
-                for &(dx, dy, k) in &brush {
-                    let i = (sy as isize + dy) as usize * nw + (sx as isize + dx) as usize;
-                    img[i] = img[i].max(v * k);
+                for &(to, k) in &brush {
+                    let to = &mut img[i.wrapping_add_signed(to)];
+                    *to = to.max(v * k);
                 }
             }
         }
     }
-    if blur > 0 {
+    if reach > 0 {
         // Gaussian, cut off at `blur` (2.5 sigma, so the cut never shows).
-        let sigma = blur as f32 / 2.5;
-        let mut kernel: Vec<f32> = (0..=2 * blur)
+        let sigma = blur / 2.5;
+        let mut kernel: Vec<f32> = (0..=2 * reach)
             .map(|i| {
-                let d = i as f32 - blur as f32;
+                let d = i as f32 - reach as f32;
                 (-d * d / (2.0 * sigma * sigma)).exp()
             })
             .collect();
         let sum: f32 = kernel.iter().sum();
         kernel.iter_mut().for_each(|k| *k /= sum);
-        let pass = |src: &[f32], step: usize, len: usize, at: &dyn Fn(usize) -> usize| {
-            let mut out = vec![0.0f32; src.len()];
-            for line in 0..src.len() / len {
-                let base = at(line);
-                for i in 0..len {
-                    let v = src[base + i * step];
-                    if v <= 0.0 {
-                        continue;
-                    }
-                    for (k, w) in kernel.iter().enumerate() {
-                        let j = (i + k).wrapping_sub(blur);
-                        if j < len {
-                            out[base + j * step] += v * w;
-                        }
-                    }
+        // The margin has room for all of it. Along the rows, then across
+        // them, a row at a time.
+        let mut out = vec![0.0f32; img.len()];
+        for (from, to) in img.chunks_exact(nw).zip(out.chunks_exact_mut(nw)) {
+            for x in reach..nw - reach {
+                let v = from[x];
+                if v > 0.0 {
+                    let to = &mut to[x - reach..=x + reach];
+                    to.iter_mut().zip(&kernel).for_each(|(t, k)| *t += v * k);
                 }
             }
-            out
-        };
-        img = pass(&img, 1, nw, &|y| y * nw);
-        img = pass(&img, nw, nh, &|x| x);
+        }
+        img.fill(0.0);
+        for (y, from) in out.chunks_exact(nw).enumerate() {
+            if y < reach || y + reach >= nh {
+                continue;
+            }
+            for (to, k) in img[(y - reach) * nw..].chunks_exact_mut(nw).zip(&kernel) {
+                to.iter_mut().zip(from).for_each(|(t, v)| *t += v * k);
+            }
+        }
     }
     let out = img
         .iter()
@@ -719,7 +763,7 @@ mod tests {
     #[test]
     fn soft_glyphs_grow_and_fade_smoothly() {
         // One solid 6x6 block, grown 2 and blurred over 8.
-        let (img, w, h, pad) = soften(&[255; 36], 6, 6, Soft { grow: 2, blur: 8 });
+        let (img, w, h, pad) = soften(&[255; 36], 6, 6, 2.0, 8.0);
         assert_eq!((w, h, pad), (28, 28, 11));
         let row = &img[14 * w..15 * w];
         // Brightest in the middle, nothing at the border, never a jump.
@@ -732,7 +776,7 @@ mod tests {
         // Symmetric, so it sits centred under the letter.
         assert!((0..w).all(|x| row[x].abs_diff(row[w - 1 - x]) <= 1));
         // No blur: just the grown shape, with a clean edge.
-        let (img, w, _, pad) = soften(&[255; 36], 6, 6, Soft { grow: 2, blur: 0 });
+        let (img, w, _, pad) = soften(&[255; 36], 6, 6, 2.0, 0.0);
         assert_eq!(pad, 3);
         assert_eq!(img[6 * w + 1], 128);
         assert_eq!(img[6 * w + 2], 255);
@@ -792,7 +836,8 @@ mod tests {
         );
         // Wide halos stay at canvas resolution, tight ones don't.
         let s = |grow, blur| Soft { grow, blur };
-        assert_eq!(s(3, 26).on_screen(2.0), (s(3, 26), 1.0));
+        assert_eq!(s(3, 12).on_screen(2.0), (s(3, 12), 1.0));
+        assert_eq!(s(3, 24).on_screen(2.0), (s(3, 24), 0.5));
         assert_eq!(s(2, 0).on_screen(2.0), (s(4, 0), 2.0));
     }
 
@@ -833,6 +878,60 @@ mod tests {
             |_, _, _, y| ys.push(y),
         );
         assert!(ys[0] > 100.0 && ys[1] > ys[0]);
+    }
+
+    /// Wide halos are drawn small and stretched. They must look like ones
+    /// drawn at full size.
+    #[test]
+    fn a_halo_drawn_small_looks_the_same() {
+        let font = titan();
+        let halo = |c: char, px: f32, grow: f32, blur: f32| {
+            let (m, coverage) = font.rasterize(c, px);
+            let (img, w, h, pad) = soften(&coverage, m.width, m.height, grow, blur);
+            let left = m.xmin as f32 - pad as f32;
+            let top = (m.ymin + m.height as i32) as f32 + pad as f32;
+            // Its light at a point `x` right of the pen and `y` above it.
+            move |x: f32, y: f32| {
+                let (x, y) = (x - left - 0.5, top - y - 0.5);
+                let at = |x: f32, y: f32| {
+                    let inside = x >= 0.0 && y >= 0.0 && x < w as f32 && y < h as f32;
+                    if inside {
+                        f32::from(img[y as usize * w + x as usize])
+                    } else {
+                        0.0
+                    }
+                };
+                let (x0, y0) = (x.floor(), y.floor());
+                let (fx, fy) = (x - x0, y - y0);
+                let row = |y: f32| at(x0, y) * (1.0 - fx) + at(x0 + 1.0, y) * fx;
+                row(y0) * (1.0 - fy) + row(y0 + 1.0) * fy
+            }
+        };
+        for (px, grow, blur) in [(52.0, 3, 23), (60.0, 4, 14), (76.0, 4, 33)] {
+            let soft = Soft { grow, blur };
+            let k = soft.shrink();
+            assert!(k < 1.0);
+            for c in "8MK%".chars() {
+                let full = halo(c, px, f32::from(grow), f32::from(blur));
+                let (g, b) = soft.drawn();
+                let small = f32::from(size_key(px * k));
+                let k = small / px;
+                let small = halo(c, small, g, b);
+                let (mut most, mut sum, mut lit) = (0.0f32, 0.0, 0.0);
+                for y in -60..120 {
+                    for x in -60..140 {
+                        let (x, y) = (x as f32, y as f32);
+                        let (a, b) = (full(x, y), small(x * k, y * k));
+                        most = most.max((a - b).abs());
+                        sum += b - a;
+                        lit += a;
+                    }
+                }
+                assert!(most < 8.0, "{c} {px} {soft:?}: off by {most} of 255");
+                let all = sum / lit;
+                assert!(all.abs() < 0.03, "{c} {px} {soft:?}: {all} brighter");
+            }
+        }
     }
 
     #[test]
