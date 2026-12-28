@@ -20,7 +20,7 @@ const LINE_H: f32 = 40.0;
 
 /// What the card says.
 pub struct Card<'a> {
-    /// Pictured on top: what it is about.
+    /// Pictured on top: what it is about. May be empty.
     pub sides: &'a [PlayStyle],
     pub title: &'a str,
     pub text: &'a str,
@@ -65,15 +65,17 @@ pub fn draw(ctx: &Ctx, frame: &mut Frame<'_>, c: &Card<'_>) {
     let (icon, y) = (54.0, card.y + 76.0);
     let x = (W - look::play_icons_w(c.sides, icon)) * 0.5;
     look::play_icons(frame, c.sides, x, y, icon, c.color);
+    // Without pictures the text is in the middle of what is left.
+    let up = if c.sides.is_empty() { 44.0 } else { 0.0 };
     let mut line = |font, text: &str, y: f32, px: f32| {
         let px = px * (TEXT_W / frame.measure_text(font, text, px)[0]).min(1.0);
         ui::label(frame, font, text, W * 0.5, y, px, pal().text, Align::Center);
     };
-    line(f.bold, c.title, card.y + 158.0, 44.0);
+    line(f.bold, c.title, card.y + 158.0 - up, 44.0);
     let px = 28.0;
     let lines = ui::wrap(frame, f.body, c.text, px, TEXT_W);
     for (k, text) in lines.iter().enumerate() {
-        let y = card.y + 222.0 + k as f32 * LINE_H;
+        let y = card.y + 222.0 - up + k as f32 * LINE_H;
         let color = pal().text;
         ui::label(frame, f.body, text, W * 0.5, y, px, color, Align::Center);
     }
