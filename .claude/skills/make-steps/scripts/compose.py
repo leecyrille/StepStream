@@ -20,19 +20,22 @@ def bars(text): return [b.strip() for line in text.split('\n') for b in line.spl
 
 def rows(text, first=0):
     """Written steps -> rows with arrows. first: the slot (16th) of the first bar."""
-    out = []; open_ = []
+    out = []; open_ = []; wrong = []
     for n, bar in enumerate(bars(text)):
         s = bar.replace(' ', ''); i = k = 0
         while i < len(s):
-            t = TOKEN.match(s, i); assert t, f'bar {n}: cannot read "{s[i:]}"'; i = t.end(); a = t[1] or t[3] or t[5]
+            t = TOKEN.match(s, i)
+            if not t: wrong.append(f'bar {n}: cannot read "{s[i:]}"'); k = 16; break
+            i = t.end(); a = t[1] or t[3] or t[5]
             if a != '.':
-                r = Row(first + 16 * n + k, len(a) > 1, 0); r.arrows = r.fixed = ''.join(sorted(a.upper(), key='LDUR'.index))
+                r = Row(first + 16 * n + k, ''.join(sorted(a.upper(), key='LDUR'.index)))
                 if a.islower():
                     if t[2] or t[4]: r.hold = int(t[2] or t[4])
                     else: open_.append(len(out))
                 out.append(r)
             k += 1
-        assert k == 16, f'bar {n} has {k} places: {bar}'
+        if k != 16: wrong.append(f'bar {n} has {k} places: {bar}')
+    assert not wrong, '\n'.join(wrong)
     for i in open_: out[i].hold = max(1, (out[i + 1].slot if i + 1 < len(out) else out[i].slot + 10) - out[i].slot - 2)
     return out
 
@@ -44,3 +47,13 @@ def put(src, dst, levels):
         d = re.findall(r'#DIFFICULTY:([^;]*);', part[i - 1])[-1]
         if d in levels: part[i] = '#NOTES:\n' + notes(levels[d], 16 * (part[i].count('\n,') + 1) - 1) + ';'; done.add(d)
     assert done == set(levels), ('not in the file', set(levels) - done); open(dst, 'w', encoding='utf-8', newline='').write(''.join(part))
+
+
+def new(path, head, pins, sections, levels):
+    """Writes a new song file. head: [(tag, value), ...] with MUSIC. pins: [(beat, seconds), ...], the E0 that listen.py prints, from beat 0.
+    sections: [(first bar, name), ...]. levels: [(name, meter, rows), ...], names Beginner, Easy, Medium, Hard, Challenge, and Edit for a sixth one."""
+    pins = sorted(pins); bpm = [(a, 60 * (c - a) / (d - b)) for (a, b), (c, d) in zip(pins, pins[1:])]; assert pins[0][0] == 0, 'the first pin has to be beat 0'
+    last = max(r.slot + r.hold for _, _, x in levels for r in x) // 16 * 16 + 31
+    o = ['#VERSION:0.83;'] + [f'#{k}:{v};' for k, v in head] + [f'#OFFSET:{-pins[0][1]:.6f};', '#BPMS:' + ',\n'.join(f'{a:.3f}={v:.3f}' for a, v in bpm) + ';', '#STOPS:;', '#LABELS:' + ',\n'.join(f'{4 * a:.3f}={s}' for a, s in sections) + ';']
+    for name, meter, x in levels: o += ['', '#NOTEDATA:;', '#STEPSTYPE:dance-single;', '#DESCRIPTION:;', f'#DIFFICULTY:{name};', f'#METER:{meter};', '#RADARVALUES:;', '#NOTES:', notes(x, last) + ';']
+    open(path, 'w', encoding='utf-8', newline='\n').write('\n'.join(o) + '\n')
