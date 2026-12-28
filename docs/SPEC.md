@@ -1551,8 +1551,10 @@ Video backgrounds (High tier, unless `video.song_background = visualizer_only`):
   (the same curve as images) as well. FFmpeg making RGBA and the processor darkening it took about one of four
   cores on an i5-7500T, and memory the built-in graphics needed.
 - That work is spread over the game's frames before the video frame is due: half the brightness, the other half,
-  the colour, then the picture, one step in each of the game's frames, in a second picture that is swapped in when
-  its time comes. Done in one go, every ninth or so frame took 5.5 to 7 ms instead of 3.4 on an HD 630. Steps still
+  the colour, then the picture, in a second picture that is swapped in when its time comes. At 60 fps there are two
+  frames for the four steps, so each does two; at 120 and more each does one. The commands go to the GPU
+  together with the game's own frame, never on their own: handing over even a few takes about 0.7 ms of the
+  drawing thread on an i5-7500T and more on a Raspberry Pi 4. The visualizer's pictures do the same. Done in one go, every ninth or so frame took 5.5 to 7 ms instead of 3.4 on an HD 630. Steps still
   missing when the frame is due (slow screens, late frames) are done at once. The two halves are layers of one
   texture: a Raspberry Pi 4 copies whole layers with a unit made for it, and anything less with its 3D cores,
   which are what limits its frame rate.

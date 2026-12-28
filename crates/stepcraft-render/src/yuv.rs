@@ -8,8 +8,8 @@
 //!
 //! All of that in one go makes the game's frame it falls into twice as long
 //! as the others on such a GPU. A frame that is there before it is due is
-//! therefore made ready in [`STEPS`] steps, one for each frame of the game
-//! ([`crate::Renderer::prepare_video`]), in a second picture.
+//! therefore made ready in [`STEPS`] steps, spread over the game's frames until
+//! then ([`crate::Renderer::prepare_video`]), in a second picture.
 //!
 //! The upper and the lower half of the brightness are two layers of a
 //! texture: a Raspberry Pi has a unit of its own for copies, but only for
@@ -339,6 +339,14 @@ impl VideoScreen {
         true
     }
 
+    /// Steps left to do for `frame`.
+    pub(crate) fn steps_left(&self, frame: &Ready) -> u32 {
+        match self.next {
+            Some((n, done)) if n == frame.number => STEPS - done,
+            _ => STEPS,
+        }
+    }
+
     /// All steps for `frame` are done.
     pub(crate) fn is_ready(&self, frame: &Ready) -> bool {
         self.next == Some((frame.number, STEPS))
@@ -428,12 +436,12 @@ mod tests {
                 // Another one that came to nothing.
                 if let Some(f) = stream.upload_video(SIZE, &vec![200; frame.len()]) {
                     for _ in 0..early {
-                        r.prepare_video(&f, &mut screen);
+                        r.prepare_video(&f, &mut screen, 4);
                     }
                 }
                 // At once, or some steps earlier.
                 for _ in 0..early {
-                    r.prepare_video(&upload, &mut screen);
+                    r.prepare_video(&upload, &mut screen, 4);
                 }
                 early = (early + 1) % 6;
                 r.show_video(&upload, &mut screen);

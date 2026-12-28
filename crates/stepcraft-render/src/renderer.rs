@@ -1,6 +1,7 @@
 //! The wgpu renderer: device setup, textures, the frame API and screenshots.
 
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use raw_window_handle::{
@@ -277,6 +278,12 @@ pub struct Renderer {
     sampler_mip: wgpu::Sampler,
     textures: Vec<Option<GpuTexture>>,
     instances: crate::instances::InstanceBuffers,
+    /// Commands for the next frame that come before it, and the pictures of
+    /// other threads that they read. They go to the GPU together with the
+    /// frame: handing over a few commands costs as much time as handing over
+    /// all of them.
+    early: Option<wgpu::CommandEncoder>,
+    lent: Vec<Arc<crate::stream::Lent>>,
     /// What the uniform buffers hold, written again only when it changes.
     written: ([f32; 4], Option<[f32; ToneMap::UNIFORM_LEN]>),
     draw: DrawList,
@@ -307,7 +314,7 @@ impl Renderer {
             .display_handle()
             .map_err(|e| RenderError::Surface(e.to_string()))?
             .as_raw();
-        let window = std::sync::Arc::new(window);
+        let window = Arc::new(window);
         let (gpu, surface) = connect(&config, Some(display), |instance| {
             let surface = instance.create_surface(window.clone());
             surface.map(Some)
@@ -524,6 +531,8 @@ impl Renderer {
             sampler_mip,
             textures: Vec::new(),
             instances,
+            early: None,
+            lent: Vec::new(),
             written: ([0.0; 4], None),
             draw: DrawList::default(),
             shapes: ShapeTable::placeholder(),
@@ -988,9 +997,10 @@ impl Renderer {
         texture: &mut Option<TextureId>,
     ) -> Option<[u32; 2]> {
         let f = stream.take()?;
-        self.copy_ready(&f, texture)?;
-        stream.recycle(f.buffer);
-        Some(f.size)
+        self.copy_ready(&f.frame, texture)?;
+        let size = f.frame.size;
+        self.lent.push(Arc::new(f));
+        Some(size)
     }
 
     /// A place to show a video's frames of `size` (even width and height)
@@ -1034,35 +1044,32 @@ impl Renderer {
 
     /// Does a part of the work of [`show_video`](Self::show_video) for the
     /// frame to show next, so that it isn't all done in one frame of the
-    /// game. Call it once for each of those.
-    pub fn prepare_video(&mut self, frame: &crate::Upload, screen: &mut VideoScreen) {
-        self.video_steps(frame, screen, 1);
+    /// game. Call it once for each of those, with how many there are `left`
+    /// until the video's frame is due, this one included.
+    pub fn prepare_video(&mut self, frame: &crate::Upload, screen: &mut VideoScreen, left: u32) {
+        let steps = screen.steps_left(&frame.0.frame).div_ceil(left.max(1));
+        self.video_steps(frame, screen, steps);
     }
 
     /// Makes `frame` (of [`crate::FrameStream::upload_video`]) the picture of
     /// `screen`.
     pub fn show_video(&mut self, frame: &crate::Upload, screen: &mut VideoScreen) {
         self.video_steps(frame, screen, u32::MAX);
-        if let Some(f) = frame.ready() {
-            screen.flip(f);
-        }
+        screen.flip(&frame.0.frame);
     }
 
     fn video_steps(&mut self, frame: &crate::Upload, screen: &mut VideoScreen, most: u32) {
-        let Some(f) = frame.ready().filter(|f| !screen.is_ready(f)) else {
+        let f = &frame.0.frame;
+        if screen.is_ready(f) {
             return;
-        };
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("video"),
-            });
+        }
+        let encoder = self.early.get_or_insert_with(|| encoder(&self.device));
         let mut steps = 0;
-        while steps < most && screen.step(f, &self.yuv, &mut encoder) {
+        while steps < most && screen.step(f, &self.yuv, encoder) {
             steps += 1;
         }
         if steps > 0 {
-            self.queue.submit(Some(encoder.finish()));
+            self.lent.push(Arc::clone(&frame.0));
         }
     }
 
@@ -1088,13 +1095,8 @@ impl Renderer {
             *texture = Some(t);
         }
         let gpu = self.textures.get(texture.as_ref()?.0 as usize)?.as_ref()?;
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("frame stream"),
-            });
-        crate::stream::rgba(f.size).copy(&mut encoder, &f.buffer, 0, &gpu._texture);
-        self.queue.submit(Some(encoder.finish()));
+        let encoder = self.early.get_or_insert_with(|| encoder(&self.device));
+        crate::stream::rgba(f.size).copy(encoder, &f.buffer, 0, &gpu._texture);
         Some(())
     }
 
@@ -1709,11 +1711,7 @@ impl Renderer {
             stats.wait = before + start.elapsed();
             stats.waited_before = before;
         }
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("frame"),
-            });
+        let mut encoder = self.early.take().unwrap_or_else(|| encoder(&self.device));
         let c = self.config.clear_color;
         let clear = wgpu::Color {
             r: c.r as f64,
@@ -1826,6 +1824,7 @@ impl Renderer {
 
         self.queue.submit(Some(encoder.finish()));
         self.instances.submitted();
+        self.lent.clear();
         if let Some(t) = frame_tex {
             self.queue.present(t);
             stats.presented = true;
@@ -1925,6 +1924,12 @@ fn good_enough(gpu: wgpu::DeviceType, low_power: bool) -> bool {
         wgpu::DeviceType::IntegratedGpu => cfg!(not(windows)),
         _ => false,
     }
+}
+
+fn encoder(device: &wgpu::Device) -> wgpu::CommandEncoder {
+    device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("frame"),
+    })
 }
 
 fn present_mode(vsync: bool) -> wgpu::PresentMode {
