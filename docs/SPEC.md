@@ -1723,6 +1723,9 @@ Lee, Dec 28, 2026: "we can suggest setting it to visualizer only automatically i
 - The answer is kept in `<config>/memory.json` with the memory size, so a computer with another size is asked again.
 - Why: on a Raspberry Pi 4 at 1080p the game adds 381 MB with a picture, 370 MB with the visualizer and 548 MB with a
   video (Dec 2026). The limits are estimates from that, until the game has been measured with 1 GB.
+- The graphics drivers of systems the game doesn't use aren't loaded: it asks Vulkan first, and Direct3D and OpenGL
+  only if that finds no graphics card (on Linux: no graphics chip either). `connect` in
+  `stepcraft-render/src/renderer.rs`.
 - Memory that is no longer used goes back to the system at once. On Linux the allocator would keep the blocks of
   pictures decoded while a song loads, for each thread that decoded one (110 MB), so the game sets a fixed limit of
   1 MB for blocks it may keep (`memory::keep_little`).

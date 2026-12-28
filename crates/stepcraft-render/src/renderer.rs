@@ -307,11 +307,12 @@ impl Renderer {
             .display_handle()
             .map_err(|e| RenderError::Surface(e.to_string()))?
             .as_raw();
-        let instance = make_instance(&config, Some(display));
-        let surface = instance
-            .create_surface(window)
-            .map_err(|e| RenderError::Surface(e.to_string()))?;
-        Self::init(instance, Some(surface), size, config)
+        let window = std::sync::Arc::new(window);
+        let (gpu, surface) = connect(&config, Some(display), |instance| {
+            let surface = instance.create_surface(window.clone());
+            surface.map(Some)
+        })?;
+        Self::init(gpu, surface, size, config)
     }
 
     /// Create a renderer from a borrowed window (for window types that are not
@@ -328,44 +329,35 @@ impl Renderer {
             .display_handle()
             .map_err(|e| RenderError::Surface(e.to_string()))?
             .as_raw();
-        let instance = make_instance(&config, Some(display));
         // SAFETY: forwarded to the caller.
-        let target = unsafe { wgpu::SurfaceTargetUnsafe::from_display_and_window(window, window) }
-            .map_err(|e| RenderError::Surface(e.to_string()))?;
-        // SAFETY: forwarded to the caller.
-        let surface = unsafe { instance.create_surface_unsafe(target) }
-            .map_err(|e| RenderError::Surface(e.to_string()))?;
-        Self::init(instance, Some(surface), size, config)
+        let target =
+            || unsafe { wgpu::SurfaceTargetUnsafe::from_display_and_window(window, window) };
+        target().map_err(|e| RenderError::Surface(e.to_string()))?;
+        let (gpu, surface) = connect(&config, Some(display), |instance| {
+            let target = target().expect("worked just now");
+            // SAFETY: forwarded to the caller.
+            unsafe { instance.create_surface_unsafe(target) }.map(Some)
+        })?;
+        Self::init(gpu, surface, size, config)
     }
 
     /// A renderer with no window: every frame is drawn into an offscreen canvas-sized
     /// texture (tests, thumbnails, the MCP screenshot tool on a headless box).
     pub fn new_headless(config: RenderConfig) -> Result<Self> {
-        let instance = make_instance(&config, None);
+        let (gpu, _) = connect(&config, None, |_| Ok(None))?;
         let size = config.headless_size.unwrap_or(config.canvas);
-        Self::init(instance, None, size, config)
+        Self::init(gpu, None, size, config)
     }
 
     fn init(
-        instance: wgpu::Instance,
-        surface: Option<wgpu::Surface<'static>>,
+        (instance, adapter): Gpu,
+        surface: MaybeSurface,
         size: [u32; 2],
         mut config: RenderConfig,
     ) -> Result<Self> {
         if std::env::var("STEPCRAFT_SIMPLIFY").is_ok_and(|v| v == "0") {
             config.simplify = false;
         }
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: if config.low_power {
-                wgpu::PowerPreference::LowPower
-            } else {
-                wgpu::PowerPreference::HighPerformance
-            },
-            force_fallback_adapter: false,
-            compatible_surface: surface.as_ref(),
-            ..Default::default()
-        }))
-        .map_err(|e| RenderError::NoAdapter(e.to_string()))?;
         let info = adapter.get_info();
         log::info!(
             "GPU: {} ({:?}, {:?})",
@@ -1851,14 +1843,61 @@ impl Renderer {
     }
 }
 
-fn make_instance(config: &RenderConfig, display: Option<RawDisplayHandle>) -> wgpu::Instance {
-    let mut desc = match display {
-        Some(d) => wgpu::InstanceDescriptor::new_with_display_handle(Box::new(RawDisplay(d))),
-        None => wgpu::InstanceDescriptor::new_without_display_handle(),
+type Gpu = (wgpu::Instance, wgpu::Adapter);
+type MaybeSurface = Option<wgpu::Surface<'static>>;
+
+/// Finds the GPU to draw with, and what `surface` makes of the window for it.
+///
+/// Left to choose, Vulkan alone is asked first: only looking at what Direct3D
+/// and OpenGL have to offer loads their drivers, which then stay in memory for
+/// nothing.
+fn connect(
+    config: &RenderConfig,
+    display: Option<RawDisplayHandle>,
+    surface: impl Fn(&wgpu::Instance) -> std::result::Result<MaybeSurface, wgpu::CreateSurfaceError>,
+) -> Result<(Gpu, MaybeSurface)> {
+    let connect = |backends: wgpu::Backends| -> Result<(Gpu, MaybeSurface)> {
+        let mut desc = match display {
+            Some(d) => wgpu::InstanceDescriptor::new_with_display_handle(Box::new(RawDisplay(d))),
+            None => wgpu::InstanceDescriptor::new_without_display_handle(),
+        };
+        desc.backends = backends;
+        // Environment overrides (WGPU_BACKEND etc.) for troubleshooting on odd drivers.
+        let instance = wgpu::Instance::new(desc.with_env());
+        let surface = surface(&instance).map_err(|e| RenderError::Surface(e.to_string()))?;
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: if config.low_power {
+                wgpu::PowerPreference::LowPower
+            } else {
+                wgpu::PowerPreference::HighPerformance
+            },
+            force_fallback_adapter: false,
+            compatible_surface: surface.as_ref(),
+            ..Default::default()
+        }))
+        .map_err(|e| RenderError::NoAdapter(e.to_string()))?;
+        Ok(((instance, adapter), surface))
     };
-    desc.backends = config.backend.backends();
-    // Environment overrides (WGPU_BACKEND etc.) for troubleshooting on odd drivers.
-    wgpu::Instance::new(desc.with_env())
+    if config.backend == BackendChoice::Auto && cfg!(not(target_os = "macos")) {
+        match connect(wgpu::Backends::VULKAN) {
+            Ok(found) if good_enough(found.0 .1.get_info().device_type, config.low_power) => {
+                return Ok(found)
+            }
+            Ok(_) => {}
+            Err(e) => log::debug!("Vulkan: {e}"),
+        }
+    }
+    connect(config.backend.backends())
+}
+
+/// Whether to take Vulkan's GPU without looking for a better one.
+fn good_enough(gpu: wgpu::DeviceType, low_power: bool) -> bool {
+    match gpu {
+        wgpu::DeviceType::DiscreteGpu => !low_power,
+        // On Windows a graphics card may have a driver for Direct3D only.
+        wgpu::DeviceType::IntegratedGpu => cfg!(not(windows)),
+        _ => false,
+    }
 }
 
 fn present_mode(vsync: bool) -> wgpu::PresentMode {
