@@ -465,20 +465,20 @@ fn run_inner(
     }
     let _glew = projectm::init_glew()?;
 
-    // Older versions of projectM draw into the hidden window, whose drawable
-    // caps the size.
+    // The largest size there is room for (render sizes above it are capped).
+    // Older versions of projectM draw into the hidden window.
     let own_canvas = api.renders_to();
     let (mut pw, mut ph) = (0, 0);
     // SAFETY: valid window.
     unsafe { sdl3::sys::video::SDL_GetWindowSizeInPixels(target.window, &mut pw, &mut ph) };
-    let drawable = [pw.max(16) as u32, ph.max(16) as u32];
+    let room = if own_canvas {
+        [u32::MAX; 2]
+    } else {
+        [pw.max(16) as u32, ph.max(16) as u32]
+    };
     let fit = |res: Res| {
         let [w, h] = res.size();
-        if own_canvas {
-            [w, h]
-        } else {
-            [w.min(drawable[0]), h.min(drawable[1])]
-        }
+        [w.min(room[0]), h.min(room[1])]
     };
     let mut size = fit(Res::P540);
 
@@ -707,7 +707,7 @@ fn run_inner(
                 config.budget_ms(),
                 config.resolution,
                 config.heavy,
-                config.max_height.min(drawable[1]),
+                config.max_height.min(room[1]),
             );
             log::info!(
                 "visualizer: {} at {:.0} fps target: budget {:.1} ms per frame, {:.0}% of {} presets heavy; {} full, {} lite, {} skipped",
