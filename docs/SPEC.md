@@ -1677,6 +1677,8 @@ between:
   you, fights and goes down while something under the water opens its eyes. **Cthulhu** wakes eyes first, looms, throws all
   his arms about at "And you knocked" and turns red and folds in on himself in the chant. Both tell their story in seconds from when they
   appear, so they fit that song's words, and the workout version uses them too. Song speed doesn't stretch them.
+  On an Intel HD 630 at 1080p a frame takes 26 ms (Cthulhu) and 18 ms (Black ship) against 61 ms for Train; at 540p 13, 13 and 19 ms
+  (Dec 28, the presets alone, before both were made a little brighter).
 - Those two are not 3D scenes but pictures of a sculpture, so they cost far less than the trains: light from the left, from the right, from above and from its
   own eyes or lamps are separate channels, plus outline and depth. The shader mixes the lights live, turns the head by its depth,
   bends the beard, the sails and the water, and draws the arms as curves wrapped in one strip of skin. They
