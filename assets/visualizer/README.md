@@ -38,5 +38,12 @@ were rendered from sculptures made for StepStream by code in Blender (same MIT l
 light from the left, the right and above (for the ship: from behind, lightning, its lamps), as square roots; `_shape` is outline,
 depth and the glow of the eyes (for the ship: outline, nearness to it, haze of its lamps); `stepstream_tentacle` is the slope of
 the skin along ten half-widths of an arm. `mid`, `bass`, `treb` and `vol` are names projectM has taken in shaders.
+
+`Dragon wakes`, `Dragon fight` and `Dragon falls` are for Beowulf's Last Fight: the same two shaders in all three, only the
+moves in `per_frame` differ, so change a shader in all three files. Their pictures are `stepstream_dragon_...`, made the same way. `_light` is light from
+behind, light of a fire in front and below, and the glow of the throat, as square roots; `_shape` is outline, depth (from the side:
+nearness to it) and the eyes; `wing` is outline, light on the bones and how thin the skin is. The side pictures hold two parts, the head with the neck and, bottom left, the jaw, which the shader turns by itself.
+The fed-back picture holds heat, light and hue instead of colours, so the comp shader has to be there.
+
 Look at a dark preset in a real song, not only by itself: the game shows it at about a third of its light, behind panels.
 `// Light in songs: 2.2` in the file asks for more (1 to 2.5).

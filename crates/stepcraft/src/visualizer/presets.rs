@@ -635,6 +635,9 @@ mod tests {
         let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/visualizer/presets");
         assert!(light_of(&shipped.join("Black ship.milk")) > 1.5);
         assert!(light_of(&shipped.join("Cthulhu.milk")) > 1.0);
+        for dragon in ["Dragon wakes", "Dragon fight", "Dragon falls"] {
+            assert!(light_of(&shipped.join(format!("{dragon}.milk"))) > 1.0);
+        }
         assert_eq!(light_of(&shipped.join("Train.milk")), 1.0);
     }
 
