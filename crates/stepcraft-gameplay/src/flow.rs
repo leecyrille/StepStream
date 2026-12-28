@@ -5,7 +5,7 @@
 //! | Tap Start      | Play song     | Pause         | Unpause       |
 //! | Hold Start 0.5 s | Open menu (song wheel) | -  | -             |
 //! | Hold Start 2 s | -             | Exit to wheel | Exit to wheel |
-//! | Tap Back       | Back          | -             | Exit to wheel |
+//! | Tap Back       | Back          | Pause         | Exit to wheel |
 //! | Hold Back 1 s  | Quit game     | -             | (exited)      |
 //! | Hold Back 2 s  | -             | Exit to wheel | (exited)      |
 //! | Back + Start   | Quit game     | Quit game     | Quit game     |
@@ -15,11 +15,15 @@
 //! one, so Back must be held (as in a song) to exit, and Start continues on
 //! the press (the caller lets every other button do the same).
 //!
-//! Start acts on release (so a tap can be told from a hold); Back acts on
-//! press. On menus a lone Back is [`FlowCommand::Back`] (the screen decides:
-//! back to the launcher, undo a pick, or nothing) and holding it quits, so
-//! a tap of Esc never quits by accident. In a song Back must be held (2 s by
-//! default) to exit, so a stray press can't end it; paused, a tap exits.
+//! Start acts on release (so a tap can be told from a hold), and so does Back
+//! in a playing song; elsewhere Back acts on press. On menus a lone Back is
+//! [`FlowCommand::Back`] (the screen decides: back to the launcher, undo a
+//! pick, or nothing) and holding it quits, so a tap of Esc never quits by
+//! accident. In a song a tap of Back pauses and it must be held (2 s by
+//! default) to exit, so a stray press can't end it; paused, a tap exits,
+//! except within [`BACK_GUARD_SECONDS`] of a pause made with Back: a foot
+//! brushing the button twice, or a hurried double tap of Esc, mustn't end the
+//! song either.
 //! Pressing the second button of Back + Start while the first is down
 //! quits, whichever came first (if Back came first it has already exited to
 //! the wheel, and Back + Start on the wheel quits too). Buttons are tracked
@@ -94,6 +98,9 @@ struct Buttons {
     back: Option<Down>,
 }
 
+/// After Back paused a song, for this long a tap of Back doesn't exit it.
+pub const BACK_GUARD_SECONDS: f64 = 1.0;
+
 /// Number of players tracked (P1-P4).
 const PLAYERS: usize = 4;
 
@@ -103,13 +110,15 @@ const PLAYERS: usize = 4;
 pub struct FlowController {
     config: FlowConfig,
     players: [Buttons; PLAYERS],
+    /// When a tap of Back last paused a song.
+    back_paused_at: Option<f64>,
 }
 
 impl FlowController {
     pub fn new(config: FlowConfig) -> Self {
         Self {
             config,
-            players: Default::default(),
+            ..Self::default()
         }
     }
 
@@ -128,6 +137,10 @@ impl FlowController {
         time: f64,
     ) -> Option<FlowCommand> {
         let hold = self.config.hold_to_exit_seconds;
+        let back_hold = self.config.hold_back_exit_seconds;
+        let guarded = self
+            .back_paused_at
+            .is_some_and(|at| (0.0..BACK_GUARD_SECONDS).contains(&(time - at)));
         let b = self.slot(player)?;
         match (action, pressed) {
             (Action::Start, true) => {
@@ -169,6 +182,7 @@ impl FlowController {
                 match screen {
                     Screen::Wheel => Some(FlowCommand::Back),
                     Screen::Playing | Screen::Idle => None,
+                    Screen::Paused if guarded => None,
                     Screen::Paused => Some(FlowCommand::ExitToWheel),
                 }
             }
@@ -185,8 +199,15 @@ impl FlowController {
                 })
             }
             (Action::Back, false) => {
-                b.back = None;
-                None
+                let down = b.back.take()?;
+                if down.consumed || down.screen != screen || screen != Screen::Playing {
+                    return None;
+                }
+                if time - down.since >= back_hold {
+                    return Some(FlowCommand::ExitToWheel);
+                }
+                self.back_paused_at = Some(time);
+                Some(FlowCommand::Pause)
             }
             _ => None,
         }
@@ -323,6 +344,7 @@ impl FlowController {
     /// Forgets all held buttons (e.g. after a screen change the caller made).
     pub fn reset(&mut self) {
         self.players = Default::default();
+        self.back_paused_at = None;
     }
 }
 
@@ -412,13 +434,35 @@ mod tests {
     }
 
     #[test]
-    fn back_held_two_seconds_exits_song() {
+    fn song_tap_back_pauses() {
         let mut f = FlowController::default();
-        // A tap mid-song does nothing.
+        // On the release, so a hold can still exit.
         assert_eq!(f.input(Playing, 1, BACK, true, 0.0), None);
         assert_eq!(f.update(Playing, 0.1), None);
-        f.input(Playing, 1, BACK, false, 0.1);
-        assert_eq!(f.update(Playing, 9.0), None);
+        assert_eq!(f.input(Playing, 1, BACK, false, 0.1), Some(Pause));
+        // A second brush right after doesn't exit, from any player.
+        assert_eq!(f.input(Paused, 1, BACK, true, 0.4), None);
+        assert_eq!(f.input(Paused, 1, BACK, false, 0.5), None);
+        assert_eq!(f.input(Paused, 2, BACK, true, 0.6), None);
+        assert_eq!(f.input(Paused, 2, BACK, false, 0.7), None);
+        assert_eq!(f.update(Paused, 5.0), None);
+        assert_eq!(f.input(Paused, 1, BACK, true, 6.0), Some(ExitToWheel));
+        // Paused with Start, the first tap exits at once.
+        let mut f = FlowController::default();
+        f.input(Playing, 1, Start, true, 0.0);
+        assert_eq!(f.input(Playing, 1, Start, false, 0.1), Some(Pause));
+        assert_eq!(f.input(Paused, 1, BACK, true, 0.2), Some(ExitToWheel));
+        // Down when the game paused by itself: letting go does nothing.
+        f.input(Playing, 1, BACK, true, 10.0);
+        assert_eq!(f.input(Idle, 1, BACK, false, 10.1), None);
+        // Down since the wheel: letting go in the song does nothing.
+        f.input(Wheel, 1, BACK, true, 20.0);
+        assert_eq!(f.input(Playing, 1, BACK, false, 20.1), None);
+    }
+
+    #[test]
+    fn back_held_two_seconds_exits_song() {
+        let mut f = FlowController::default();
         // Held: the bar fills, then the song exits once.
         f.input(Playing, 1, BACK, true, 10.0);
         assert!((f.back_exit_progress(Playing, 11.0) - 0.5).abs() < 1e-6);
@@ -426,6 +470,10 @@ mod tests {
         assert_eq!(f.update(Playing, 12.0), Some(ExitToWheel));
         assert_eq!(f.update(Playing, 12.1), None);
         assert_eq!(f.back_exit_progress(Playing, 12.1), 0.0);
+        // Released after 2 s without an update in between, it still exits.
+        let mut late = FlowController::default();
+        late.input(Playing, 1, BACK, true, 0.0);
+        assert_eq!(late.input(Playing, 1, BACK, false, 2.2), Some(ExitToWheel));
         // Still held on the wheel: no quit, no Back.
         assert_eq!(f.update(Wheel, 17.0), None);
         // Paused, a tap exits.

@@ -276,8 +276,8 @@ pub struct GameplaySettings {
     pub double_tap_ms: u32,
     /// Holding Start this long exits a song.
     pub hold_start_exit_ms: u32,
-    /// Holding Back (Esc) this long exits a song mid-play; a tap does
-    /// nothing, so a stray press can't end it (Lee, Dec 20).
+    /// Holding Back (Esc) this long exits a song mid-play; a tap
+    /// pauses it, so a stray press can't end it (Lee, Dec 20 and 28).
     pub hold_back_exit_ms: u32,
     /// Release debounce in ms (presses are never delayed).
     pub debounce_release_ms: u32,

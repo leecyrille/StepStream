@@ -344,7 +344,7 @@ the lanes dim for 0.35 s.
 | Tap Start | Play song | Pause | Unpause (after a 3 s rewind) |
 | Hold Start 0.5 s | Open the Start menu | - | - |
 | Hold Start 2 s | - | Exit to wheel | Exit to wheel |
-| Tap Back (Esc) | Back to the launcher (nothing when started with `--profile`, i.e. no launcher shown) | - | Exit to wheel |
+| Tap Back (Esc) | Back to the launcher (nothing when started with `--profile`, i.e. no launcher shown) | Pause | Exit to wheel |
 | Hold Back (Esc) 1 s | Quit game (also on the launcher) | - | - |
 | Hold Back (Esc) 2 s | - | Exit to wheel | - |
 | Back + Start | Quit game | Quit game | Quit game |
@@ -439,7 +439,10 @@ A window that never had the focus isn't "out of focus", and scripted runs (autop
 recordings, injected input, timed screenshots or quit) ignore it.
 Mid-song Back must be held (Lee, Dec 20; 2 s since Dec 24, was 3 s; `gameplay.hold_back_exit_ms`, and
 `gameplay.hold_start_exit_ms` for Start) so a stray
-press can't end a song; after a moment a "KEEP HOLDING TO EXIT SONG" bar fills.
+press can't end a song; after a moment a "KEEP HOLDING TO EXIT SONG" bar fills. A tap pauses
+(Lee, Dec 28: "in a song, ESC should pause", "back or select should both pause if tapped too"),
+when the button is let go, like Start. For 1 s after that a tap of Back doesn't exit the paused
+song, so a foot brushing the button twice can't end it.
 The wheel shows a footer built from live bindings, e.g.
 `Quit: Hold Esc  |  Pad/XInput: Back + Start` (Xbox names View + Menu).
 A tap of Esc never quits, so backing out of a menu can't close the game by
@@ -879,7 +882,7 @@ coach's moments and the lesson list are in [TRAINING.md](TRAINING.md); in short:
 - **A run** is a chain of phrases of a few bars. The plan (`stepcraft-gameplay/src/training`)
   chooses the next one about 3.5 s before the current one ends, from how it is going, aiming
   at about 85% of steps hit. Steps are laid on the music's own beats; there is no life bar and no fail.
-  Start pauses (Continue, Skip this part, Leave), holding Back leaves, 10 s of missed steps
+  Start or a tap of Back pauses (Continue, Skip this part, Leave), holding Back leaves, 10 s of missed steps
   pauses by itself. Resuming in the middle of steps goes back 3 s, as in a song ("Coming back
   from a pause"); during a demonstration or words it just carries on.
 - **Footwork**: every phrase goes through a planner that knows where both feet are and what a body
@@ -2448,7 +2451,7 @@ number of players, each on their own chart, share one section. Code:
   speed starts the count over.
 - Passes begin and end on a beat, and the jump back keeps the time already gone past the end,
   so the beat carries on through it. The sound fades over in 30 ms.
-- Start while playing brings the setup back; the next Start begins a new pass.
+- Start or Back while playing brings the setup back; the next Start begins a new pass.
 - Life can't fail, drop the level or slow the song. Nothing is saved: no scores, skill, steps
   today or play log. SKILL and EXPECTED are hidden, as they are about whole songs, and a clean pass isn't
   celebrated as a full combo. The song's

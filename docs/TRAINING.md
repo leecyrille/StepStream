@@ -19,7 +19,7 @@ well enough, else Assessment. Everything works with the four arrows, Start and B
 - One new idea at a time, then mix it with what came before.
 - Say one thing to fix at a time, and only when the numbers show it clearly.
 - The music never stops. Doing well brings layers in; struggling strips them back.
-- Any stage can be skipped (pause menu), left (hold Back), and is passed early when it is easy.
+- Any stage can be skipped (pause menu: tap Start or Back), left (hold Back), and is passed early when it is easy.
 - A press is always answered, also while there is nothing to hit: "Presses that don't count" in
   SPEC.md. A run is played with the game's buttons, the hub with the menu's.
 - Nobody is stuck on one thing for long: after two poor phrases in a row something else comes,
