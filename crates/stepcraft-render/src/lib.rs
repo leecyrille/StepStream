@@ -33,6 +33,7 @@ mod logo_tint;
 mod math;
 mod notefield;
 mod renderer;
+mod runs;
 mod scene;
 mod shapes;
 mod simplify;

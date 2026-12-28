@@ -1680,6 +1680,10 @@ frame used to fill the screen 2.7 times, all of it blended.
   went past white before a dark box came over it is a little lighter: the rings of a combo milestone under the
   lanes, by 5% of white for half a second. A test compares both ways of drawing
   (`leaving_out_hidden_pixels_changes_nothing`). `STEPCRAFT_SIMPLIFY=0` turns it off, for measuring.
+- The screen isn't cleared first when those pieces cover all of it (no black bars). Clearing took 0.7 of a frame's
+  3 ms on an Intel HD 630.
+- Text is laid out once (`stepcraft-render/src/runs.rs`): the letters, their places and their pictures are kept until the
+  text, its size or the letter atlas changes. What wasn't drawn for 120 frames is forgotten once there are over 1000.
 - Every pipeline is made at the start, so the first use of a shader never costs a frame.
 - Built-in graphics read the list of things to draw straight from the memory the game writes it to, each frame from
   another buffer (`stepcraft-render/src/instances.rs`). Before, the chip copied the list first, and on a Raspberry Pi 4

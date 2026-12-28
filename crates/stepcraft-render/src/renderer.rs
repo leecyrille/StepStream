@@ -1069,7 +1069,7 @@ impl Renderer {
 
     /// Size `[w, h]` of text in canvas pixels.
     pub fn measure_text(&self, font: FontId, text: &str, px: f32) -> [f32; 2] {
-        text::measure_chain(self.text.chain(font), text, px)
+        self.text.measure(font, text, px)
     }
 
     /// Fallback fonts for characters the UI fonts lack (Korean, Japanese,
@@ -1083,7 +1083,7 @@ impl Renderer {
 
     /// Start recording a frame. Draw with the returned [`Frame`], then call [`Frame::end`].
     pub fn begin_frame(&mut self) -> Frame<'_> {
-        self.text.poll_loaded();
+        self.text.next_frame();
         self.draw.clear();
         self.toned_size = None;
         self.warm_time = Duration::ZERO;
@@ -1414,6 +1414,28 @@ impl Renderer {
         }
     }
 
+    /// Whether the pass draws over all of a target of this `size` first, so
+    /// that it needn't be cleared: the backdrop's pieces (`simplify.rs`)
+    /// leave no pixel out and aren't blended. Clearing took 0.7 of a frame's
+    /// 3 ms on an Intel HD 630 (Dec 2026).
+    fn covers(&self, pass_kind: BatchKind, size: [u32; 2], viewport: Rect) -> bool {
+        let layer = pass_kind == BatchKind::Layer;
+        let mut batches = self.draw.batches.iter();
+        let first = batches.find(|b| (b.kind == BatchKind::Layer) == layer);
+        let ready = |t: TextureId| match t {
+            TextureId::LAYER => self.layer.is_some(),
+            t => matches!(self.textures.get(t.0 as usize), Some(Some(_))),
+        };
+        viewport == Rect::new(0.0, 0.0, size[0] as f32, size[1] as f32)
+            && first.is_some_and(|b| {
+                matches!(b.shader, Shader::Backdrop | Shader::ToneBackdrop)
+                    && matches!(b.kind, BatchKind::Main | BatchKind::Layer)
+                    && b.clip.is_none()
+                    && b.pane.is_none()
+                    && ready(b.texture)
+            })
+    }
+
     /// Draws the frame's batches of `pass_kind` (Main, which also
     /// composites the tone layer, or Layer) into `view`.
     #[allow(clippy::too_many_arguments)]
@@ -1424,8 +1446,14 @@ impl Renderer {
         pipeline: usize,
         viewport: Rect,
         pass_kind: BatchKind,
-        clear: wgpu::Color,
+        clear: Option<wgpu::Color>,
     ) -> u32 {
+        let load = match clear {
+            Some(color) => wgpu::LoadOp::Clear(color),
+            // SAFETY: only for a pass that draws over every pixel first
+            // (see `covers`).
+            None => wgpu::LoadOp::DontCare(unsafe { wgpu::LoadOpDontCare::enabled() }),
+        };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("sprites"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1433,7 +1461,7 @@ impl Renderer {
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(clear),
+                    load,
                     store: wgpu::StoreOp::Store,
                 },
             })],
@@ -1644,13 +1672,15 @@ impl Renderer {
             self.ensure_layer(size);
             let p = self.pipeline(OFFSCREEN_FORMAT);
             let layer = self.layer.as_ref().expect("layer");
+            let clear = (!self.covers(BatchKind::Layer, size, whole(size)))
+                .then_some(wgpu::Color::TRANSPARENT);
             stats.draw_calls += self.encode_pass(
                 &mut encoder,
                 &layer.view,
                 p,
                 whole(size),
                 BatchKind::Layer,
-                wgpu::Color::TRANSPARENT,
+                clear,
             );
         }
 
@@ -1666,6 +1696,8 @@ impl Renderer {
                 .texture
                 .create_view(&wgpu::TextureViewDescriptor::default());
             let vp = self.letterbox().viewport;
+            let size = [t.texture.width(), t.texture.height()];
+            let clear = (!self.covers(BatchKind::Main, size, vp)).then_some(clear);
             stats.draw_calls +=
                 self.encode_pass(&mut encoder, &view, p, vp, BatchKind::Main, clear);
         }
@@ -1685,6 +1717,7 @@ impl Renderer {
             let p = self.pipeline(OFFSCREEN_FORMAT);
             self.ensure_scene(OFFSCREEN_FORMAT);
             let off = self.offscreen.as_ref().expect("offscreen");
+            let clear = (!self.covers(BatchKind::Main, size, whole(size))).then_some(clear);
             let calls = self.encode_pass(
                 &mut encoder,
                 &off.view,
@@ -2242,11 +2275,46 @@ impl Frame<'_> {
         style: &TextStyle,
         angle: f32,
     ) {
-        let (s, c) = angle.sin_cos();
+        let Raster { soft, px, k, snap } = Raster::new(style, self.r.text_scale);
+        let Renderer {
+            text: ts,
+            packer,
+            draw,
+            ..
+        } = &mut *self.r;
+        let letters = ts.letters(packer, font, text, [style.px, px], style.align, soft);
+        let snap = text::snap(style.px, snap);
+        let (s, c) = if angle == 0.0 {
+            (0.0, 1.0)
+        } else {
+            angle.sin_cos()
+        };
         let rot = |d: [f32; 2]| [d[0] * c - d[1] * s, d[0] * s + d[1] * c];
+        let blend = if style.additive {
+            Blend::Additive
+        } else {
+            Blend::Alpha
+        };
+        let z = style.zoom;
+        let mut pass = |offset: [f32; 2], color: Color| {
+            for l in letters {
+                let gl = &l.glyph;
+                let x = snap(pos[0] + l.pen[0]);
+                let baseline = snap(pos[1] + l.pen[1]);
+                let at = rot([
+                    (x + (gl.xmin + gl.w * 0.5) * k - pos[0]) * z,
+                    (baseline + (gl.h * 0.5 - gl.top) * k - pos[1]) * z,
+                ]);
+                let center = [pos[0] + offset[0] + at[0], pos[1] + offset[1] + at[1]];
+                let size = [gl.w * k * z, gl.h * k * z];
+                draw.push(
+                    TextureId::ATLAS,
+                    Instance::new(center, size, angle, gl.uv, color, blend),
+                );
+            }
+        };
         if let Some((color, off)) = style.shadow {
-            let o = rot(off);
-            self.text_pass(font, text, pos, [o[0], o[1]], style, color, angle);
+            pass(rot(off), color);
         }
         if let Some((color, w)) = style.outline {
             const DIRS: [[f32; 2]; 8] = [
@@ -2260,10 +2328,10 @@ impl Frame<'_> {
                 [0.707, -0.707],
             ];
             for d in DIRS {
-                self.text_pass(font, text, pos, [d[0] * w, d[1] * w], style, color, angle);
+                pass([d[0] * w, d[1] * w], color);
             }
         }
-        self.text_pass(font, text, pos, [0.0, 0.0], style, style.color, angle);
+        pass([0.0, 0.0], style.color);
     }
 
     /// Rasterize `text`'s glyphs now, drawing nothing, so their first real
@@ -2304,74 +2372,6 @@ impl Frame<'_> {
     /// Whether [`Frame::warm_text`] left letters for the next frame.
     pub fn still_warming(&self) -> bool {
         self.r.warm_left
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn text_pass(
-        &mut self,
-        font: FontId,
-        text: &str,
-        pos: [f32; 2],
-        offset: [f32; 2],
-        style: &TextStyle,
-        color: Color,
-        angle: f32,
-    ) {
-        let Raster { soft, px, k, snap } = Raster::new(style, self.r.text_scale);
-        let Renderer {
-            text: ts,
-            packer,
-            draw,
-            ..
-        } = &mut *self.r;
-        ts.request_for(font, text);
-        let TextSystem {
-            fonts,
-            glyphs,
-            fallbacks,
-            ..
-        } = ts;
-        if fonts.get(font.0 as usize).is_none() {
-            return;
-        }
-        let chain = text::FontChain {
-            fonts,
-            id: font.0,
-            fallbacks,
-        };
-        let (s, c) = angle.sin_cos();
-        let blend = if style.additive {
-            Blend::Additive
-        } else {
-            Blend::Alpha
-        };
-        text::layout(
-            chain,
-            text,
-            pos,
-            style.px,
-            style.align,
-            snap,
-            |fi, g, x, baseline| {
-                let f = &fonts[fi as usize];
-                if let Some(gl) = glyphs.get(packer, FontId(fi), f, g, px, soft) {
-                    let z = style.zoom;
-                    let (gw, gh) = (gl.w * k * z, gl.h * k * z);
-                    let local = [
-                        (x + (gl.xmin + gl.w * 0.5) * k - pos[0]) * z,
-                        (baseline + (gl.h * 0.5 - gl.top) * k - pos[1]) * z,
-                    ];
-                    let center = [
-                        pos[0] + offset[0] + local[0] * c - local[1] * s,
-                        pos[1] + offset[1] + local[0] * s + local[1] * c,
-                    ];
-                    draw.push(
-                        TextureId::ATLAS,
-                        Instance::new(center, [gw, gh], angle, gl.uv, color, blend),
-                    );
-                }
-            },
-        );
     }
 
     /// Draw a notefield (receptors, holds, notes, flashes): one draw call for
