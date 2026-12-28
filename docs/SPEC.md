@@ -1611,7 +1611,10 @@ How it works (`crates/stepcraft/src/visualizer/`):
   song: its lines take the toned colours, and for a combo's zoom they grow by themselves (making the canvas in the
   middle of a song may cost a Raspberry Pi 4 a long frame). Brightness b: the
   preset's background brightness; projectM uses 0.7 b in songs and 0.75 x 0.7 b on
-  the wheel (presets are brighter than song art); the stand-in lines are as
+  the wheel (presets are brighter than song art). In songs a preset made for a song can ask to be brighter than
+  that, 1 to 2.5 times, with a comment in its file (`// Light in songs: 2.2`): Black ship and Cthulhu are so dark that
+  nothing was left of the ship at 0.7 b in a real song (seen Dec 28). It fades in and out with the preset, and only counts
+  while a song asks for that preset; the lanes stay as dark as ever. The stand-in lines are as
   designed at 0.5 and above and darker below. The default is 0.45 (Lee, Dec 28: "in
   gameplay I think the background should be 5% darker"; it was 0.5). Presets saved with
   the old default get the new one once per config folder (`updates.json` there lists what

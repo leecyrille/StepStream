@@ -6,6 +6,7 @@ PSVERSION_COMP=3
 // A black ship with torn sails comes out of the storm, looms, fights and goes down.
 // Timed to The Last Watch of the Emma: the bow from 2.4 s, the fight from 7.5 s, sinking
 // from 11.2 s. Drawn for StepStream; MIT licence, like the game.
+// Light in songs: 2.2
 fRating=5.000
 fGammaAdj=1.000
 fDecay=1.000
