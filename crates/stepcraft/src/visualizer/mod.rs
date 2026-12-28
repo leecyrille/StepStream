@@ -618,7 +618,7 @@ pub fn projectm_tone(b: f32) -> ToneMap {
     ToneMap::for_brightness(PROJECTM_GAIN * b)
 }
 
-/// The tone map for the built-in line backdrop: as designed at the default
+/// The tone map for the built-in line backdrop: as designed at half
 /// background brightness and above, darker below it.
 pub fn stand_in_tone(b: f32) -> ToneMap {
     ToneMap::for_brightness((b / STAND_IN_NOMINAL).min(1.0))
@@ -629,7 +629,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn stand_in_is_untouched_at_default_brightness() {
+    fn stand_in_is_untouched_from_half_brightness() {
         assert!(stand_in_tone(0.5).is_identity());
         assert!(stand_in_tone(1.0).is_identity());
         assert!(!stand_in_tone(0.2).is_identity());

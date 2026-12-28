@@ -48,6 +48,7 @@ mod store;
 pub mod theme;
 pub mod timed_scores;
 pub mod training;
+mod updates;
 pub mod version;
 
 use std::path::{Path, PathBuf};

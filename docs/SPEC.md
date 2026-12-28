@@ -1568,7 +1568,10 @@ How it works (`crates/stepcraft/src/visualizer/`):
   and the line stand-in are darkened per pixel every frame. Brightness b: the
   preset's background brightness; projectM uses 0.7 b in songs and 0.75 x 0.7 b on
   the wheel (presets are brighter than song art); the stand-in lines are as
-  designed at the default 0.5 and above and darker below.
+  designed at 0.5 and above and darker below. The default is 0.45 (Lee, Dec 28: "in
+  gameplay I think the background should be 5% darker"; it was 0.5). Presets saved with
+  the old default get the new one once per config folder (`updates.json` there lists what
+  was done, `stepcraft-config/src/updates.rs`), so a 50% picked later stays.
 
 Presets: MilkDrop `.milk` files are user-installed (their licences are unclear,
 so none ship but our own, see "Presets a song asks for"): anywhere under `<config>/Visualizer/` or a `Visualizer` folder next

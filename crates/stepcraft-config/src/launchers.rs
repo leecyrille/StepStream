@@ -282,8 +282,11 @@ impl TryFrom<FailSettingFile> for FailSetting {
         }
     }
 }
-/// Background brightness of new and built-in presets.
-pub const DEFAULT_BRIGHTNESS: f32 = 0.5;
+/// Background brightness of new and built-in presets (Lee, Dec 28, 2026: 5%
+/// darker than the 50% before).
+pub const DEFAULT_BRIGHTNESS: f32 = 0.45;
+/// [`DEFAULT_BRIGHTNESS`] until Dec 28, 2026.
+const OLD_DEFAULT_BRIGHTNESS: f32 = 0.5;
 
 fn default_brightness() -> f32 {
     DEFAULT_BRIGHTNESS
@@ -568,6 +571,20 @@ impl Launchers {
             changed = true;
         }
         self.launchers.push(Launcher::guest_default());
+        changed
+    }
+
+    /// Gives presets saved with the old default background brightness today's.
+    /// Returns true if any changed. For once per config folder
+    /// ([`crate::updates`]): later on, 50% is somebody's choice.
+    pub(crate) fn update_old_brightness(&mut self) -> bool {
+        let mut changed = false;
+        for l in &mut self.launchers {
+            if l.background_brightness == OLD_DEFAULT_BRIGHTNESS {
+                l.background_brightness = DEFAULT_BRIGHTNESS;
+                changed = true;
+            }
+        }
         changed
     }
 

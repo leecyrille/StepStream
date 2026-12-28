@@ -551,12 +551,48 @@ fn spin_devices_by_path() {
 }
 
 #[test]
-fn new_presets_default_to_half_brightness() {
+fn new_presets_default_to_45_percent_brightness() {
     let dir = tempfile::tempdir().unwrap();
     let store = open(dir.path());
     for l in &store.launchers().launchers {
-        assert_eq!(l.background_brightness, 0.5, "{}", l.name);
+        assert_eq!(l.background_brightness, 0.45, "{}", l.name);
     }
+}
+
+#[test]
+fn old_default_brightness_is_updated_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let bright = |s: &ConfigStore, n: &str| s.launchers().get(n).unwrap().background_brightness;
+    // Saved before the change: C450 with the old default, 1X with a choice.
+    let mut store = open(dir.path());
+    store
+        .set("launchers.C450.background_brightness", json!(0.5))
+        .unwrap();
+    store
+        .set("launchers.1X.background_brightness", json!(0.7))
+        .unwrap();
+    std::fs::remove_file(dir.path().join("updates.json")).unwrap();
+    let mut store = open(dir.path());
+    assert_eq!(bright(&store, "C450"), 0.45);
+    assert_eq!(bright(&store, "1X"), 0.7);
+    let saved = std::fs::read_to_string(store.path(ConfigFile::Launchers)).unwrap();
+    assert!(!saved.contains("background_brightness = 0.5"), "{saved}");
+    // 50% picked after that stays.
+    store
+        .set("launchers.C450.background_brightness", json!(0.5))
+        .unwrap();
+    assert_eq!(bright(&open(dir.path()), "C450"), 0.5);
+}
+
+#[test]
+fn half_brightness_picked_in_a_new_install_stays() {
+    let dir = tempfile::tempdir().unwrap();
+    open(dir.path())
+        .set("launchers.C450.background_brightness", json!(0.5))
+        .unwrap();
+    let store = open(dir.path());
+    let l = store.launchers().get("C450").unwrap();
+    assert_eq!(l.background_brightness, 0.5);
 }
 
 #[test]
