@@ -28,6 +28,7 @@ pub mod bomb;
 mod color;
 mod error;
 mod flat;
+mod instances;
 mod logo_tint;
 mod math;
 mod notefield;

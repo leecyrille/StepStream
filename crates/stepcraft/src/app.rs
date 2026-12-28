@@ -1853,6 +1853,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
     let mut actions: Vec<ActionEvent> = Vec::new();
     let mut inputs: Vec<Input> = Vec::new();
     let mut fps_frames = 0u32;
+    let mut spent = crate::fps::Parts::default();
     let mut late = crate::pace::LateFrames::default();
     let mut frame_log = ctx
         .args
@@ -2583,22 +2584,27 @@ pub fn run(args: PlayArgs) -> Result<()> {
             }
             let before_end = Instant::now();
             match frame.end() {
-                Ok(stats) if before_update.elapsed() >= SLOW_FRAME => {
-                    let ms = |d: Duration| d.as_secs_f64() * 1000.0;
-                    log::debug!(
-                        "slow frame, ms: update {:.0}, change of screen {:.0}, other {:.0}, \
-                         draw {:.0}, letters {:.0} ({}), wait {:.0}, submit {:.0}",
-                        ms(before_change - before_update),
-                        ms(before_rest - before_change),
-                        ms(before_draw - before_rest),
-                        ms(before_end - before_draw),
-                        ms(stats.upload),
-                        stats.letters,
-                        ms(stats.wait),
-                        ms(before_end.elapsed() - stats.upload - stats.wait),
-                    );
+                Ok(stats) => {
+                    let end = before_end.elapsed();
+                    let parts = crate::fps::Parts([
+                        before_change - before_update,
+                        before_rest - before_change,
+                        before_draw - before_rest,
+                        before_end - before_draw,
+                        stats.simplify,
+                        stats.upload,
+                        stats.wait,
+                        end.saturating_sub(stats.simplify + stats.upload + stats.wait),
+                    ]);
+                    if before_update.elapsed() >= SLOW_FRAME {
+                        log::debug!(
+                            "slow frame ({} new letters), ms: {}",
+                            stats.letters,
+                            parts.show(1000.0)
+                        );
+                    }
+                    spent.add(&parts);
                 }
-                Ok(_) => {}
                 Err(e) => log::warn!("frame: {e}"),
             }
             ctx.visualizer.frame_sent();
@@ -2633,8 +2639,9 @@ pub fn run(args: PlayArgs) -> Result<()> {
         if frame_start - fps_since >= 5.0 {
             let (n_late, longest) = late.take();
             log::debug!(
-                "{:.1} fps, {n_late} late, longest {longest:.1} ms",
-                f64::from(fps_frames) / (frame_start - fps_since)
+                "{:.1} fps, {n_late} late, longest {longest:.1} ms; on average, us: {}",
+                f64::from(fps_frames) / (frame_start - fps_since),
+                std::mem::take(&mut spent).show(1e6 / f64::from(fps_frames.max(1)))
             );
             fps_frames = 0;
             fps_since = frame_start;

@@ -99,6 +99,8 @@ pub struct FrameStats {
     pub draw_calls: u32,
     /// Letters made for this frame.
     pub letters: u32,
+    /// Time spent finding out what needn't be drawn (`simplify.rs`).
+    pub simplify: Duration,
     /// Time spent handing it the new letters and quads.
     pub upload: Duration,
     /// Time spent waiting for the screen to take another frame.
@@ -243,8 +245,9 @@ pub struct Renderer {
     /// Trilinear sampler for textures with mip levels.
     sampler_mip: wgpu::Sampler,
     textures: Vec<Option<GpuTexture>>,
-    instance_buf: wgpu::Buffer,
-    instance_cap: usize,
+    instances: crate::instances::InstanceBuffers,
+    /// What the uniform buffers hold, written again only when it changes.
+    written: ([f32; 4], Option<[f32; ToneMap::UNIFORM_LEN]>),
     draw: DrawList,
     shapes: ShapeTable,
     /// Installed textured note skins by [`crate::SkinId`].
@@ -342,8 +345,13 @@ impl Renderer {
 
         // WebGL2-class limits so the same code runs on GLES 3.0 (Pi 4) and old iGPUs.
         let limits = wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits());
+        // A graphics card with memory of its own reads faster from a copy
+        // there; built-in graphics share the memory anyway.
+        let mappable = wgpu::Features::MAPPABLE_PRIMARY_BUFFERS & adapter.features();
+        let direct = !mappable.is_empty() && info.device_type != wgpu::DeviceType::DiscreteGpu;
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("stepcraft"),
+            required_features: if direct { mappable } else { Default::default() },
             required_limits: limits.clone(),
             memory_hints: memory_hints(info.device_type),
             ..Default::default()
@@ -458,8 +466,7 @@ impl Renderer {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
-        let instance_cap = 4096;
-        let instance_buf = create_instance_buffer(&device, instance_cap);
+        let instances = crate::instances::InstanceBuffers::new(&device, direct);
 
         let mut r = Self {
             _instance: instance,
@@ -489,8 +496,8 @@ impl Renderer {
             sampler,
             sampler_mip,
             textures: Vec::new(),
-            instance_buf,
-            instance_cap,
+            instances,
+            written: ([0.0; 4], None),
             draw: DrawList::default(),
             shapes: ShapeTable::placeholder(),
             skins: Vec::new(),
@@ -1390,28 +1397,21 @@ impl Renderer {
                 }
             }
         }
-        // Instances.
-        let n = self.draw.instances.len();
-        if n > self.instance_cap {
-            self.instance_cap = n.next_power_of_two();
-            self.instance_buf = create_instance_buffer(&self.device, self.instance_cap);
-        }
-        if n > 0 {
-            self.queue.write_buffer(
-                &self.instance_buf,
-                0,
-                bytemuck::cast_slice(&self.draw.instances),
-            );
-        }
+        self.instances
+            .write(&self.device, &self.queue, &self.draw.instances);
         let [w, h] = self.canvas_size();
         let globals: [f32; 4] = [2.0 / w, -2.0 / h, -1.0, 1.0];
-        self.queue
-            .write_buffer(&self.globals_buf, 0, bytemuck::cast_slice(&globals));
-        self.queue.write_buffer(
-            &self.tone_buf,
-            0,
-            bytemuck::cast_slice(&self.tone.uniform()),
-        );
+        if self.written.0 != globals {
+            self.written.0 = globals;
+            self.queue
+                .write_buffer(&self.globals_buf, 0, bytemuck::cast_slice(&globals));
+        }
+        let tone = self.tone.uniform();
+        if self.written.1 != Some(tone) {
+            self.written.1 = Some(tone);
+            self.queue
+                .write_buffer(&self.tone_buf, 0, bytemuck::cast_slice(&tone));
+        }
     }
 
     /// Draws the frame's batches of `pass_kind` (Main, which also
@@ -1453,7 +1453,7 @@ impl Renderer {
         // The sprite shader bound; None: another pipeline.
         let mut bound = None;
         pass.set_bind_group(0, &self.globals_bg, &[]);
-        pass.set_vertex_buffer(0, self.instance_buf.slice(..));
+        pass.set_vertex_buffer(0, self.instances.current().slice(..));
         let mut calls = 0;
         // Batch clip rectangles are in canvas pixels: map them into the
         // viewport (letterboxed window or the canvas itself).
@@ -1573,6 +1573,7 @@ impl Renderer {
     }
 
     fn render(&mut self) -> Result<FrameStats> {
+        let start = Instant::now();
         if self.config.simplify {
             let textures = &self.textures;
             let toned = self.toned_size.is_some();
@@ -1590,12 +1591,14 @@ impl Renderer {
             };
             simplify::simplify(&mut self.draw, &look);
         }
+        let simplify = start.elapsed();
         let letters = self.text.glyphs.pending.len() as u32;
         let start = Instant::now();
         self.upload();
         let mut stats = FrameStats {
             instances: self.draw.instances.len() as u32,
             letters,
+            simplify,
             upload: start.elapsed(),
             ..Default::default()
         };
@@ -1728,6 +1731,7 @@ impl Renderer {
         }
 
         self.queue.submit(Some(encoder.finish()));
+        self.instances.submitted();
         if let Some(t) = frame_tex {
             self.queue.present(t);
             stats.presented = true;
@@ -1799,15 +1803,6 @@ fn memory_hints(gpu: wgpu::DeviceType) -> wgpu::MemoryHints {
         wgpu::DeviceType::DiscreteGpu => wgpu::MemoryHints::Performance,
         _ => wgpu::MemoryHints::MemoryUsage,
     }
-}
-
-fn create_instance_buffer(device: &wgpu::Device, cap: usize) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("instances"),
-        size: (cap * std::mem::size_of::<Instance>()) as u64,
-        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    })
 }
 
 /// No transparent pixel in `rgba`.

@@ -5,6 +5,8 @@
 //! seconds in a row below the target (a single slow second, such as a song
 //! loading, doesn't count) and goes off after three good seconds.
 
+use std::time::Duration;
+
 use stepcraft_render::{Align, Frame, Rect};
 
 use crate::theme::{pal, Fonts};
@@ -91,6 +93,36 @@ pub fn draw_warning(meter: &FpsMeter, target: f32, fonts: &Fonts, frame: &mut Fr
         pal().text,
         Align::Left,
     );
+}
+
+/// Where the time of a frame (or of many) went, for the log.
+#[derive(Debug, Default)]
+pub struct Parts(pub [Duration; 8]);
+
+impl Parts {
+    const NAMES: [&str; 8] = [
+        "update",
+        "change of screen",
+        "other",
+        "draw",
+        "simplify",
+        "upload",
+        "wait",
+        "submit",
+    ];
+
+    pub fn add(&mut self, other: &Parts) {
+        for (a, b) in self.0.iter_mut().zip(other.0) {
+            *a += b;
+        }
+    }
+
+    /// Every part in seconds times `scale`.
+    pub fn show(&self, scale: f64) -> String {
+        let part = |(n, d): (&str, &Duration)| format!("{n} {:.0}", d.as_secs_f64() * scale);
+        let parts: Vec<_> = Self::NAMES.into_iter().zip(&self.0).map(part).collect();
+        parts.join(", ")
+    }
 }
 
 /// `--frame-log`: when every frame started, for benchmarks that need frame

@@ -111,31 +111,31 @@ struct Quad {
 /// Which cells something was drawn in.
 struct Drawn {
     rows: [u128; ROWS],
-    cell: [f32; 2],
+    /// Cells per canvas pixel.
+    per_px: [f32; 2],
 }
 
 impl Drawn {
     fn new(canvas: [f32; 2]) -> Self {
         Self {
             rows: [0; ROWS],
-            cell: [canvas[0] / COLS as f32, canvas[1] / ROWS as f32],
+            per_px: [COLS as f32 / canvas[0], ROWS as f32 / canvas[1]],
         }
     }
 
-    /// The rows and the columns (as a mask) `e` touches.
+    /// The rows and the columns (as a mask) `e`, inside the canvas, touches;
+    /// maybe one more. Without `floor` and `ceil`: a program that runs on any
+    /// 64-bit processor calls a function for each of them.
     fn cells(&self, e: Edges) -> (std::ops::Range<usize>, u128) {
-        let span = |lo: f32, hi: f32, cell: f32, n: usize| {
-            let a = (lo / cell).floor().clamp(0.0, n as f32) as usize;
-            let b = (hi / cell).ceil().clamp(0.0, n as f32) as usize;
-            a..b.max(a)
+        let span = |lo: f32, hi: f32, per_px: f32, n: usize| {
+            let a = ((lo * per_px) as usize).min(n - 1);
+            let b = ((hi * per_px) as usize).min(n - 1);
+            (a, b.max(a))
         };
-        let x = span(e[0], e[2], self.cell[0], COLS);
-        let mask = if x.is_empty() {
-            0
-        } else {
-            (u128::MAX >> (COLS - x.len())) << x.start
-        };
-        (span(e[1], e[3], self.cell[1], ROWS), mask)
+        let (a, b) = span(e[0], e[2], self.per_px[0], COLS);
+        let mask = (u128::MAX >> (COLS - 1 - (b - a))) << a;
+        let (top, bottom) = span(e[1], e[3], self.per_px[1], ROWS);
+        (top..bottom + 1, mask)
     }
 
     fn mark(&mut self, e: Edges) {

@@ -1681,6 +1681,10 @@ frame used to fill the screen 2.7 times, all of it blended.
   lanes, by 5% of white for half a second. A test compares both ways of drawing
   (`leaving_out_hidden_pixels_changes_nothing`). `STEPCRAFT_SIMPLIFY=0` turns it off, for measuring.
 - Every pipeline is made at the start, so the first use of a shader never costs a frame.
+- Built-in graphics read the list of things to draw straight from the memory the game writes it to, each frame from
+  another buffer (`stepcraft-render/src/instances.rs`). Before, the chip copied the list first, and on a Raspberry Pi 4
+  (Dec 28) 42 of 241 frames came out without the background, whose pieces are the last in the list. A graphics card
+  with its own memory still gets a copy.
 
 ### Holding the frame rate
 Lee, Dec 2026: "we really need a lock on the 60FPS", at the display's own rate up to 120 and beyond.
