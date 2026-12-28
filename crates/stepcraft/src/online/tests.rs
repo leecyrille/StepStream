@@ -574,3 +574,60 @@ fn being_passed_is_said_once_and_leads_to_the_song() {
     let names: Vec<String> = a.online.passed.iter().map(|p| p.label()).collect();
     assert_eq!(names, ["Go to Ours, Expert+ 9", "Go to Fifth, Expert 9"]);
 }
+
+#[test]
+fn places_are_asked_together_and_remembered() {
+    use super::places::{ordinal, Place};
+    let (jobs, take) = std::sync::mpsc::channel();
+    let mut a = Pc::new(|_| Online::disabled());
+    a.online.jobs = Some(jobs);
+    a.online.server = Some("http://127.0.0.1:1".into());
+    a.connect("1X", 7, "t");
+    let asked = || -> Vec<Key> {
+        let calls = take.try_iter().filter_map(|j| match j {
+            Job::Call {
+                key: key @ Key::Places(..),
+                ..
+            } => Some(key),
+            _ => None,
+        });
+        calls.collect()
+    };
+    let all: Vec<String> = ["a", "b", "c"]
+        .iter()
+        .map(|c| format!("s1:{}", c.repeat(64)))
+        .collect();
+    let ask = |o: &mut Online, seen: usize, now: f64| {
+        o.ask_places("1X", false, all.iter().map(String::as_str), seen, now);
+        asked()
+    };
+    a.online.set_places("1X", false);
+    assert!(ask(&mut a.online, 1, 0.0).is_empty(), "turned off");
+    a.online.set_places("1X", true);
+    let key = ask(&mut a.online, 1, 0.0).remove(0);
+    let hex = |i: usize| all[i][3..19].to_string();
+    assert_eq!(
+        key,
+        Key::Places("1X".into(), false, vec![hex(0), hex(1), hex(2)])
+    );
+    assert!(ask(&mut a.online, 3, 5.0).is_empty(), "on its way");
+    let v = json!({ "places": { hex(0): [2, 41] } });
+    a.online.answered(&mut a.store, key, Ok(v), 6.0);
+    let second = Place { rank: 2, total: 41 };
+    assert_eq!(a.online.place("1X", false, &all[0]), Some(second));
+    assert_eq!(a.online.place("1X", true, &all[0]), None, "the other side");
+    assert_eq!(a.online.place("1X", false, &all[1]), None, "no score there");
+    // Old answers show until the new one is here, also when it never comes.
+    let key = ask(&mut a.online, 3, 700.0).remove(0);
+    assert_eq!(a.online.place("1X", false, &all[0]), Some(second));
+    let failed = Err(Failure::offline("No connection"));
+    a.online.answered(&mut a.store, key, failed, 701.0);
+    assert_eq!(a.online.place("1X", false, &all[0]), Some(second));
+    a.online.forget_places();
+    assert_eq!(ask(&mut a.online, 3, 702.0).len(), 1, "after a play");
+    let said: Vec<String> = [1, 2, 3, 4, 11, 12, 13, 21, 102, 113].map(ordinal).into();
+    assert_eq!(
+        said.join(" "),
+        "1st 2nd 3rd 4th 11th 12th 13th 21st 102nd 113th"
+    );
+}

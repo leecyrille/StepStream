@@ -58,6 +58,11 @@ Up/Down pick a row, Left/Right change it, Start acts.
   "Sign in": see below. Then the profile's switches (next section), what
   others see, "Sync settings", "Send My Collection", "Tell me when I'm passed", going back to earlier settings, sign out. Names, data
   download and deleting the account are on the website.
+- Song wheel: the player's place on each song's leaderboard (Lee, Dec 28: "we should show your online ranking by
+  default"): on the row, for the level it shows (1 player), and "ONLINE 6th of 41" on the RECORD line. Yellow for
+  the first three. Nothing without a score, off the leaderboards, on a kiosk or before the answer came. The game
+  asks in the background for up to 200 songs around the selection, at most once a second, remembers the answers
+  for 10 minutes and asks again after a play (`online/places.rs`). "My place on the song wheel" turns it off.
 - Song wheel: "Zoe passed you on Useful Engine" when somebody took a place from the player in a top 3 (Lee, Dec 28).
   The card says which level, the place they had and how far ahead the other one is. It shows for 12 seconds on the
   wheel, never during a song. Several at once are one card. The hold-Start menu then begins with "Go to Useful

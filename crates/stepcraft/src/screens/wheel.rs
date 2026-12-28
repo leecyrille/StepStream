@@ -57,12 +57,14 @@ use stepcraft_render::{
 };
 
 use super::menu::look;
+use super::results::place_color;
 use super::{Next, PlayRequest, PracticeRequest};
 use crate::app::{Ctx, Input, Session, TextKey};
 use crate::hints::Press;
 use crate::images::{Decode, ImageLoader, Job, TextureCache};
 use crate::library::{MenuPick, SongMeta};
 use crate::logo_colors::{LogoColors, LogoFade};
+use crate::online::places::{ordinal, Place};
 use crate::theme::{self, pal, player_color, rgb8, H, W};
 use crate::ui::{self, hit, HintStyle};
 use crate::visualizer;
@@ -1583,6 +1585,7 @@ impl WheelScreen {
         {
             ctx.online.show_passed(&self.session.names(), ctx.now);
         }
+        self.ask_places(ctx);
         if super::attract::touched(ctx, inputs) {
             self.last_input = ctx.now;
         }
@@ -1781,6 +1784,66 @@ impl WheelScreen {
             out.push((k, idx as usize));
         }
         out
+    }
+
+    /// The level a row shows for player `p`.
+    fn row_chart(&self, entry: WheelEntry, p: usize) -> Option<(usize, usize)> {
+        let (song, slot) = match entry {
+            WheelEntry::Song { song, .. } => (song, None),
+            WheelEntry::Suggested { song, slot, .. } => (song, Some(slot)),
+            _ => return None,
+        };
+        // A suggestion shows the charts it was picked for, not each
+        // player's usual one (highlighted, `player_chart` knows them).
+        let suggested = slot
+            .filter(|k| {
+                !matches!(self.wheel.selected(),
+                    WheelEntry::Suggested { slot, .. } if slot == *k)
+            })
+            .and_then(|k| self.suggest.get(k)?.charts.get(p).copied());
+        let chart = suggested.or_else(|| self.player_chart(p, song))?;
+        Some((song, chart))
+    }
+
+    /// Asks where the players stand online on the songs in view, and on the
+    /// next ones in both directions.
+    fn ask_places(&self, ctx: &mut Ctx) {
+        if self.kiosk || self.session.traditional || self.folders.is_some() {
+            return;
+        }
+        let entries = self.wheel.entries();
+        let n = entries.len() as i32;
+        let sel = self.wheel.selected_index() as i32;
+        for p in 0..self.session.players() {
+            let me = &self.session.presets[p];
+            if !ctx.online.shows_places(&me.name) {
+                continue;
+            }
+            // From the selection outwards.
+            let near = (0..n.min(180)).map(|i| sel + if i % 2 == 0 { i / 2 } else { -(i + 1) / 2 });
+            let library = &ctx.library;
+            let steps = near.filter_map(|i| {
+                let entry = entries[i.rem_euclid(n) as usize];
+                let (song, chart) = self.row_chart(entry, p)?;
+                let steps = library.songs.get(song)?.steps.get(chart)?;
+                Some(steps.as_str())
+            });
+            let seen = 2 * HALF_ROWS as usize + 1;
+            let keyboard = me.play_style.is_keyboard();
+            ctx.online
+                .ask_places(&me.name, keyboard, steps, seen, ctx.now);
+        }
+    }
+
+    /// Player `p`'s place online on a chart, once it is known.
+    fn place(&self, ctx: &Ctx, p: usize, song: usize, chart: usize) -> Option<Place> {
+        if self.kiosk || self.session.traditional {
+            return None;
+        }
+        let me = &self.session.presets[p];
+        let steps = ctx.library.songs.get(song)?.steps.get(chart)?;
+        ctx.online
+            .place(&me.name, me.play_style.is_keyboard(), steps)
     }
 
     /// Queues banners for visible rows (selection last = first decoded) and
@@ -3367,7 +3430,48 @@ impl WheelScreen {
                     rx += 30.0;
                 }
             }
-            let room = cr.x + cr.w - 18.0 - rx;
+            let mut end = cr.x + cr.w - 18.0;
+            // Their place online, at the right end.
+            if let Some(at) = self.place(ctx, p, song, *c) {
+                let of = format!("of {}", at.total);
+                let place = ordinal(at.rank);
+                let ow = frame.measure_text(f.bold, &of, ls)[0];
+                let pw = frame.measure_text(f.display, &place, ls * 1.5)[0];
+                let lw = ui::spaced_width(frame, f.bold, "ONLINE", ls, 2.0);
+                if ow + pw + 10.0 <= end - rx {
+                    let col = place_color(at.rank);
+                    ui::label(frame, f.bold, &of, end, ry, ls, pal().text, Align::Right);
+                    end -= ow + 10.0;
+                    ui::label(
+                        frame,
+                        f.display,
+                        &place,
+                        end,
+                        ry,
+                        ls * 1.5,
+                        col,
+                        Align::Right,
+                    );
+                    end -= pw + 12.0;
+                    if lw <= end - rx {
+                        let x = end - lw;
+                        ui::spaced(
+                            frame,
+                            f.bold,
+                            "ONLINE",
+                            x,
+                            ry,
+                            ls,
+                            2.0,
+                            pal().text,
+                            Align::Left,
+                        );
+                        end = x;
+                    }
+                    end -= 16.0;
+                }
+            }
+            let room = end - rx;
             if let Some(t) = rate_best
                 .iter()
                 .find(|t| frame.measure_text(f.body, t, rate_px)[0] <= room)
@@ -3376,7 +3480,7 @@ impl WheelScreen {
                     frame,
                     f.body,
                     t,
-                    cr.x + cr.w - 18.0,
+                    end,
                     ry,
                     rate_px,
                     pal().muted,
@@ -3492,9 +3596,11 @@ impl WheelScreen {
                         Align::Left,
                     );
                 }
-                WheelEntry::Song { song, .. } => self.draw_row(ctx, frame, r, s, al, song, None),
-                WheelEntry::Suggested { song, slot, .. } => {
-                    self.draw_row(ctx, frame, r, s, al, song, Some(slot))
+                WheelEntry::Song { song, .. } => {
+                    self.draw_row(ctx, frame, r, s, al, song, entries[idx])
+                }
+                WheelEntry::Suggested { song, .. } => {
+                    self.draw_row(ctx, frame, r, s, al, song, entries[idx])
                 }
                 WheelEntry::Nonstop(m) => self.draw_nonstop_row(ctx, frame, r, s, al, m),
             }
@@ -3574,7 +3680,6 @@ impl WheelScreen {
     /// One song row: title (with a star when it's a favourite) and artist on the left; each player's level as
     /// a chip in their colour; the banner flush right, fitted to the row
     /// height (up to 3.2:1; wider logos scale down to fit that box).
-    /// `slot`: a suggestion's place in [`Self::suggest`].
     #[allow(clippy::too_many_arguments)]
     fn draw_row(
         &self,
@@ -3584,7 +3689,7 @@ impl WheelScreen {
         s: f32,
         al: f32,
         song: usize,
-        slot: Option<usize>,
+        entry: WheelEntry,
     ) {
         let f = &ctx.fonts;
         let sum = &self.wheel.library().songs[song];
@@ -3653,19 +3758,9 @@ impl WheelScreen {
         let pack_w = if both { 34.0 + 6.0 * s } else { 0.0 };
         let chip_w = |p: usize| face_w(p) + calc_w + pack_w;
         let chips_x = right - banner_w - (0..n).map(chip_w).sum::<f32>();
-        // A suggestion shows the charts it was picked for, not each
-        // player's usual one (highlighted, `player_chart` knows them).
-        let suggested = slot
-            .filter(|k| {
-                !matches!(self.wheel.selected(),
-                    WheelEntry::Suggested { slot, .. } if slot == *k)
-            })
-            .and_then(|k| self.suggest.get(k));
+        let row_chart = |p| self.row_chart(entry, p).map(|(_, c)| c);
         for p in 0..n {
-            let chart = suggested
-                .and_then(|k| k.charts.get(p).copied())
-                .or_else(|| self.player_chart(p, song));
-            let Some(c) = chart else {
+            let Some(c) = row_chart(p) else {
                 continue;
             };
             let Some(chart) = sum.charts.iter().find(|k| k.index == c) else {
@@ -3740,7 +3835,28 @@ impl WheelScreen {
         }
         // Title (27 / 32 px) over artist (20 / 22 px), centred as a block.
         let tx = r.x + 22.0;
-        let max_w = (chips_x - 14.0 - tx).clamp(60.0, 400.0 + 42.0 * s);
+        // One player's place online stands left of the chips; a long title
+        // is cut before it.
+        let place = (n == 1)
+            .then(|| self.place(ctx, 0, song, row_chart(0)?))
+            .flatten();
+        let mut title_end = chips_x - 14.0;
+        if let Some(at) = place {
+            let text = ordinal(at.rank);
+            let px = 40.0 + 10.0 * s;
+            ui::label(
+                frame,
+                f.display,
+                &text,
+                title_end,
+                r.y + r.h * 0.5,
+                px,
+                place_color(at.rank).with_alpha(al),
+                Align::Right,
+            );
+            title_end -= frame.measure_text(f.display, &text, px)[0] + 14.0;
+        }
+        let max_w = (title_end - tx).clamp(60.0, 400.0 + 42.0 * s);
         let tp = 27.0 + 5.0 * s;
         let ap = 20.0 + 2.0 * s;
         let block = tp * 1.15 + 2.0 + ap * 1.21;

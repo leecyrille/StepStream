@@ -71,6 +71,8 @@ enum Row {
     Follow,
     /// "Somebody passed you" in a top 3.
     Notices,
+    /// The player's online places on the song wheel.
+    OnWheel,
     /// The website knows which songs this PC has.
     Songs,
     GoBack,
@@ -225,7 +227,7 @@ impl OnlineScreen {
                 if a.on {
                     v.push(Row::Ranked);
                     if a.ranks() {
-                        v.extend([Row::Sharing, Row::Notices, Row::Songs]);
+                        v.extend([Row::Sharing, Row::OnWheel, Row::Notices, Row::Songs]);
                     }
                     if ctx.online.kept_by(me).is_none() {
                         v.push(Row::Follow);
@@ -308,7 +310,13 @@ impl OnlineScreen {
                     ctx.online.versions(self.profile()).len().saturating_sub(1),
                 );
             }
-            Row::Online | Row::Ranked | Row::Sharing | Row::Follow | Row::Songs | Row::Notices => {
+            Row::Online
+            | Row::Ranked
+            | Row::Sharing
+            | Row::Follow
+            | Row::Songs
+            | Row::Notices
+            | Row::OnWheel => {
                 self.pick(ctx, row);
             }
             _ => return,
@@ -369,6 +377,10 @@ impl OnlineScreen {
             Row::Follow => {
                 let on = ctx.online.account(&me).is_some_and(|a| a.settings.on);
                 ctx.online.set_follow(&me, !on);
+            }
+            Row::OnWheel => {
+                let on = ctx.online.shows_places(&me);
+                ctx.online.set_places(&me, !on);
             }
             Row::Notices => {
                 let on = ctx.online.account(&me).is_some_and(|a| a.notices);
@@ -663,6 +675,11 @@ impl OnlineScreen {
                 on(account.is_some_and(|a| a.settings.on)),
                 true,
             ),
+            Row::OnWheel => (
+                "My place on the song wheel",
+                on(ctx.online.shows_places(me)),
+                true,
+            ),
             Row::Notices => (
                 "Tell me when I'm passed",
                 on(account.is_some_and(|a| a.notices)),
@@ -872,6 +889,7 @@ impl OnlineScreen {
             Row::Ranked => ("Show on leaderboards", "On: other players see your name and best scores. Turn it off to keep new scores to yourself, on all your PCs."),
             Row::Sharing => ("Others see", "Choose if other players also see your skill level, how fast you can play, and how many songs and steps you have played."),
             Row::Follow => ("Sync settings", "On: this PC uses the same settings as your other PCs. Turn it off if this PC needs its own."),
+            Row::OnWheel => ("My place on the song wheel", "On: each song shows your place on its leaderboard, if you have a score there."),
             Row::Notices => ("Tell me when I'm passed", "On: when somebody takes your place in a top 3, the game tells you while you choose a song, never during one. The website shows it too. You never get an email."),
             Row::Songs => ("Send My Collection", "On: you can filter the leaderboards to the songs you have. The game keeps the list up to date by itself. Nobody else sees it, and it has no file or folder names. Off: the list is deleted from the website."),
             Row::GoBack => ("Earlier settings", "Brings back your settings from the time shown. Use it when a change from another PC isn't what you want."),

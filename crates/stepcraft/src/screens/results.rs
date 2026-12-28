@@ -213,25 +213,53 @@ pub struct PlayerResult {
     pub ask: Option<crate::pressed::Ask>,
 }
 
-/// Where the play got its player online: their rank, and with room for it
-/// how much more the next place takes.
+/// What a play did online, as a tag. One player's place itself stands beside
+/// the score ([`online_place`]).
 fn online_tag(ctx: &Ctx, p: &PlayerResult, players: usize) -> Option<String> {
-    use crate::online::PlayState;
+    use crate::online::{places::ordinal, PlayState};
     Some(match ctx.online.play_state(p.online.as_deref()?)? {
         PlayState::Sending => "ONLINE \u{b7} SENDING".into(),
         PlayState::Waiting => "ONLINE \u{b7} SENT LATER".into(),
         PlayState::Refused(_) => "ONLINE \u{b7} NOT RANKED".into(),
         PlayState::Ranked(r) => {
-            let place = format!("ONLINE #{} OF {}", r.rank, r.total);
-            match &r.above {
-                Some((name, score)) if players <= 2 => {
+            let up = r.was.map_or(0, |was| was.saturating_sub(r.rank));
+            let news = match (up, &r.above) {
+                (1, _) => Some("UP 1 PLACE".to_string()),
+                (2.., _) => Some(format!("UP {up} PLACES")),
+                (_, Some((name, score))) if players <= 2 => {
                     let more = f64::from(score.saturating_sub(r.best)) / 1e4;
-                    format!("{place} \u{b7} {more:.2}% TO {}", name.to_uppercase())
+                    Some(format!("{more:.2}% TO {}", name.to_uppercase()))
                 }
-                _ => place,
+                _ => None,
+            };
+            if players == 1 {
+                return news;
             }
+            let place = ordinal(r.rank).to_uppercase();
+            let news = news.map(|n| format!(" \u{b7} {n}")).unwrap_or_default();
+            format!("ONLINE {place} OF {}{news}", r.total)
         }
     })
+}
+
+/// A place in the top three is yellow, here and on the song wheel.
+pub(crate) fn place_color(rank: u32) -> Color {
+    if rank <= 3 {
+        ui::STAR
+    } else {
+        pal().text
+    }
+}
+
+/// One player's place online: "9th", "of 41".
+fn online_place(ctx: &Ctx, p: &PlayerResult, players: usize) -> Option<(u32, String, String)> {
+    use crate::online::{places::ordinal, PlayState};
+    match ctx.online.play_state(p.online.as_deref()?)? {
+        PlayState::Ranked(r) if players == 1 => {
+            Some((r.rank, ordinal(r.rank), format!("of {}", r.total)))
+        }
+        _ => None,
+    }
 }
 
 /// A song a Guest played, for the profile panel.
@@ -1655,6 +1683,37 @@ impl ResultsScreen {
             pal().text,
             Align::Left,
         );
+        if let Some((rank, place, of)) = online_place(ctx, p, self.data.players.len()) {
+            let ox = sx + frame.measure_text(f.xbold, &score, score_px)[0] + 36.0;
+            let (ppx, opx) = (score_px * 1.12, score_px * 0.5);
+            let pw = frame.measure_text(f.display, &place, ppx)[0];
+            let need = pw + 12.0 + frame.measure_text(f.bold, &of, opx)[0];
+            let k = ((r.x + r.w - 20.0 - ox) / need).min(1.0);
+            let cy = by + 17.0 + score_px * 0.52;
+            let col = place_color(rank);
+            ui::spaced(
+                frame,
+                f.bold,
+                "ONLINE",
+                ox,
+                by + 7.5,
+                15.0,
+                3.0,
+                pal().text,
+                Align::Left,
+            );
+            ui::label(frame, f.display, &place, ox, cy, ppx * k, col, Align::Left);
+            ui::label(
+                frame,
+                f.bold,
+                &of,
+                ox + (pw + 12.0) * k,
+                cy + (ppx - opx) * 0.3 * k,
+                opx * k,
+                pal().text,
+                Align::Left,
+            );
+        }
         let ty = by + 17.0 + score_px * 1.05 + 6.0;
         for (((t, c), w), (tx, line)) in tags.into_iter().zip(tag_w).zip(places) {
             let (px, sp) = tag_px(c);

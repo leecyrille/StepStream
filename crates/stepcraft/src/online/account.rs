@@ -41,6 +41,8 @@ pub struct Account {
     pub share: bool,
     /// "Somebody passed you" is wanted.
     pub notices: bool,
+    /// The song wheel doesn't show the player's places online.
+    pub hide_places: bool,
     /// The name was taken away; the player has to pick another on the web.
     pub rename: bool,
     /// Unix seconds of connecting: the first one's shared settings count.

@@ -1216,9 +1216,11 @@ Favourites are gold stars everywhere (`ui::star`): here, on the Favorites group 
 right after the title of every favourited song on the wheel.
 
 ### Online tag
-A connected profile's play shows its place beside the score's tags (`ONLINE #2 OF 41`, with 1
-or 2 players also what is missing to the next place), or SENDING, SENT LATER (no connection)
-or NOT RANKED. See docs/ONLINE.md.
+A connected profile's play shows its place on the leaderboard: with 1 player large beside the
+score ("ONLINE 9th of 41"), with 2 to 4 as a tag (`ONLINE 9TH OF 41`). A tag says how far it
+went up (`UP 6 PLACES`), or with 1 or 2 players what is missing to the next place. Until it is
+known the tag says SENDING, SENT LATER (no connection) or NOT RANKED. The first three places are
+yellow. See docs/ONLINE.md.
 
 ### Up Next
 Tiles left to right: up to four songs (Comfy, Solid, Solid, Spicy), Browse (the song

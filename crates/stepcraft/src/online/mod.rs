@@ -12,6 +12,7 @@
 pub mod account;
 mod net;
 pub mod passed;
+pub mod places;
 pub mod results;
 mod worker;
 
@@ -68,6 +69,8 @@ pub struct Ranked {
     pub previous_best: Option<u32>,
     pub rank: u32,
     pub total: u32,
+    /// The place their best before this play would have now.
+    pub was: Option<u32>,
     /// The next player above: name and score.
     pub above: Option<(String, u32)>,
 }
@@ -179,6 +182,7 @@ pub struct Online {
     pub passed_card: Option<passed::Card>,
     /// A song to open on the wheel.
     pub go_to: Option<crate::song_link::Link>,
+    places: places::Places,
 }
 
 /// "1.23%" between two scores.
@@ -231,6 +235,7 @@ impl Online {
             passed: Vec::new(),
             passed_card: None,
             go_to: None,
+            places: Default::default(),
         }
     }
 
@@ -400,6 +405,7 @@ impl Online {
         let user = a.user;
         self.job(Job::Drop { user, all });
         self.boards.clear();
+        self.forget_places();
         self.ask_for(profile, "remove", json!(if all { "all" } else { "scores" }));
     }
 
@@ -502,6 +508,7 @@ impl Online {
         }
         self.watch.remove(profile);
         self.boards.clear();
+        self.forget_places();
         self.tell_tokens();
         self.save();
     }
@@ -970,7 +977,9 @@ impl Online {
                     r.rank = number(&v["rank"]);
                     r.total = number(&v["total"]);
                     r.above = above(&v);
+                    r.was = None;
                     self.boards.clear();
+                    self.forget_places();
                 }
                 return;
             }
@@ -980,6 +989,7 @@ impl Online {
                 previous_best: v["previous_best"].as_u64().map(|n| n as u32),
                 rank: number(&v["rank"]),
                 total: number(&v["total"]),
+                was: v["previous_rank"].as_u64().map(|n| n as u32),
                 above: above(&v),
             }),
             Err(f) if f.passing() || f.status == 401 => PlayState::Waiting,
@@ -1000,6 +1010,7 @@ impl Online {
                 a.has_scores |= a.user == user;
             }
             self.boards.clear();
+            self.forget_places();
         }
         if let Some(p) = self.plays.get_mut(id) {
             *p = state;
@@ -1051,6 +1062,7 @@ impl Online {
                             });
                             self.watch.remove(&profile);
                             self.boards.clear();
+                            self.forget_places();
                             self.tell_tokens();
                             self.save();
                             self.looked_at = f64::MIN;
@@ -1103,6 +1115,9 @@ impl Online {
             Key::Board(q) => {
                 let b = result.map(|v| board(&v)).map_err(|f| f.message);
                 self.boards.insert(q, (now, Some(b)));
+            }
+            Key::Places(profile, keyboard, charts) => {
+                self.take_places(profile, keyboard, charts, result.ok().as_ref());
             }
             Key::Results(profile) => {
                 if let Ok(v) = result {

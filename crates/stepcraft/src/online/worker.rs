@@ -60,6 +60,8 @@ pub(super) enum Key {
     Put(String, Value),
     /// The list of songs was sent: its digest, empty when it was taken back.
     Songs(String, String),
+    /// A profile, its keyboard side, and which charts.
+    Places(String, bool, Vec<String>),
 }
 
 impl Key {
@@ -72,6 +74,7 @@ impl Key {
             | Key::Settings(p)
             | Key::Version(p)
             | Key::Songs(p, _)
+            | Key::Places(p, ..)
             | Key::Put(p, _) => Some(p),
             Key::Board(q) => Some(&q.profile),
             _ => None,
