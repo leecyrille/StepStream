@@ -126,6 +126,10 @@ Nobody has played those five yet, so their numbers are the game's own estimate.
 | Trial by Arrow | Drum and bass | 2:05 |
 | Useful Engine | Electronic rock, with vocals | 3:46 |
 
+Every song also has a workout version, in a group of its own called **StepStream Workout**: simple streams, one
+foot after the other, with almost no jumps, in four levels from Medium (6) to Expert+ (9 or 10). Nobody has
+played those yet either.
+
 **[Download just the songs](https://github.com/leecyrille/stepstream-songs/releases/download/song-pack/StepStream-Song-Pack.zip)**.
 They also work in StepMania 5, ITGmania and OutFox. You're welcome to use them: play them,
 share them, edit them, sell them, and use them in your videos and your own games. You don't need to ask, just give

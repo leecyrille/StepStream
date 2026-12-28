@@ -1136,7 +1136,9 @@ Windows, Linux and Batocera. The settings keep `\\computer\share\folder` on Wind
 ## Songs without audio
 A song's music is its `#MUSIC` file, found in any letter case; if `#MUSIC` is missing
 or names a file that isn't there, the first audio file in the folder (by name; ogg,
-oga, opus, mp3, wav, flac, m4a, aac, aif, aiff) is used, as StepMania does. This is
+oga, opus, mp3, wav, flac, m4a, aac, aif, aiff) is used, as StepMania does. `#MUSIC` may lead to another
+song's folder (`../Other song/music.ogg`, any letter case and either slash); if the file isn't there, that
+folder's first audio file is used, so it still plays after the optimizer changed it to Opus. This is
 checked on every scan, cached songs included, so adding the file later is noticed.
 Songs with no playable audio are logged (one warning per song, with its path),
 counted in the Songs header ("N missing audio") and on their folder card, and with
@@ -1459,13 +1461,20 @@ Lee, Dec 26: "let's include our songs we did in the main download".
   each time. The updater leaves files alone that a new version doesn't have, so the songs stay; deleting the `Songs`
   folder removes them for good. Someone who updates an older install doesn't get the songs by updating.
   The Batocera zips have the songs too.
+- **The workout versions** (Lee, Dec 28: "a variant of each song with simple streams, maybe four different
+  difficulties", starting at intermediate, "make it a different group") are a second pack beside the first,
+  `StepStream Workout`: the same song folders, titles ending in "(Workout)", with Medium, Hard, Expert and Expert+.
+  They have scores of their own, and the normal songs stay as they are. They hold only steps and a banner:
+  `#MUSIC` and `#BACKGROUND` lead to the files in the other pack (`../../StepStream Song Pack/...`), so the audio is in the
+  download once. Without that pack they have no audio (see "Songs without audio"). How their steps are written:
+  `.claude/skills/make-steps/reference/workout.md`.
 - The game reads `Songs` beside the program after every other song folder (`assets::included_songs`), so a
   player's own copy of a song wins and the other is hidden as a duplicate. Settings > Songs lists it as "Songs that came with
   StepStream", without buttons. The optimizer only offers the player's own folders.
 - The songs come with the release download (Lee, Dec 26). The website also offers only the song pack, for StepMania 5,
   ITGmania and OutFox (Lee, Dec 28): a zip on the `song-pack` release of the songs' repository, which a workflow
   there makes again whenever a song changes. They live in their own public repository, `leecyrille/stepstream-songs`, which
-  `release.yml` checks out; it stops if a song is incomplete. The `Songs` workflow checks the same without a release. A
+  `release.yml` checks out (both packs); it stops if a song is incomplete. The `Songs` workflow checks the same without a release. A
   release takes the newest songs there, so changed steps or a new song only need a push to that repository. Keep the
   song folders' names: scores go by them.
 - They have their own repository because the music isn't MIT, and to keep this one small. The README links to it, says
@@ -2378,7 +2387,8 @@ just played twice in a row, unless the group has one song). Code:
 `crates/stepcraft/src/nonstop.rs`, fatigue in `stepcraft-gameplay/src/fatigue.rs`. The lead player is the one with the highest
 Overall; each song is the lead's chart closest to the target, picked at random among up
 to 8 songs within half a level of the best fit and never one already played this
-session; other players get their own closest chart.
+session; other players get their own closest chart. A song in another pack with the same
+folder name (the workout version of one already played) waits until no other song is left.
 - Targets, as offsets from the player's session level (Overall minus 1.5 x fatigue):
   CRUISE stays near Solid (-0.5); INTERVALS cycles Comfy, Solid, Comfy, Spicy
   (-2.5, -0.5, -2.5, +1.5); REDLINE aims half a level above the best of the last 3

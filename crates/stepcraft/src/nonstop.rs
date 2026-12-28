@@ -272,6 +272,12 @@ impl Run {
             !played.contains(c.2.id.as_str()) && !skip.contains(c.2.id.as_str())
         };
         let mut cands: Vec<_> = all.iter().filter(fresh).copied().collect();
+        // Another version of a song this run had (the workout one of a song
+        // in the normal pack) only when nothing else is left.
+        let heard: HashSet<&str> = self.played.iter().map(|id| folder_name(id)).collect();
+        if cands.iter().any(|c| !heard.contains(folder_name(&c.2.id))) {
+            cands.retain(|c| !heard.contains(folder_name(&c.2.id)));
+        }
         if cands.is_empty() && self.scope.is_some() && skip.is_empty() {
             // A group played through: go round it again (not the song
             // just played, unless it's the only one).
@@ -428,6 +434,11 @@ impl Run {
     }
 }
 
+/// The song folder's name in an id (`Pack/Song`).
+fn folder_name(id: &str) -> &str {
+    id.rsplit('/').next().unwrap_or(id)
+}
+
 /// The `style` chart whose level is closest to `target` (ties: easier).
 fn closest(charts: &[ChartSummary], style: ChartStyle, target: f64) -> Option<&ChartSummary> {
     charts.iter().filter(|c| c.style == style).min_by(|a, b| {
@@ -536,6 +547,22 @@ mod tests {
         // Only the group's songs, never the same one twice in a row.
         assert!(ids.iter().all(|i| *i == "s2" || *i == "s3"), "{ids:?}");
         assert!(ids.windows(2).all(|w| w[0] != w[1]), "{ids:?}");
+    }
+
+    #[test]
+    fn the_workout_version_waits_until_the_others_were_played() {
+        let lib: Vec<SongSummary> = ["Pack/A", "Workout/A", "Pack/B"]
+            .iter()
+            .zip([8.0, 8.0, 9.5])
+            .map(|(id, l)| song(id, &[l]))
+            .collect();
+        let mut r = run(Mode::Cruise, vec![player(8.0)]);
+        r.start("Pack/A");
+        let next = plan(&mut r, &lib, 0.0);
+        assert_eq!(lib[next.song].id, "Pack/B");
+        r.start("Pack/B");
+        let next = plan(&mut r, &lib, 0.0);
+        assert_eq!(lib[next.song].id, "Workout/A");
     }
 
     #[test]
