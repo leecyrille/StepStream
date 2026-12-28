@@ -1931,7 +1931,7 @@ it". A song's page on the website has the button; the game's side is `src/song_l
   difficulty filter is only turned off when the song is outside it.
 - **A song that isn't there:** the song folders are read once more, in case the pack was just
   added. Then a card says "You don't have this song yet", and "Open its page" opens
-  `https://<the leaderboard's address>/song/<64 hex digits>`, which shows the pack's download
+  `https://<the leaderboard's address>/song/<64 hex digits>?title=<song title>`, which shows the pack's download
   page if we know it.
 - **Taking the links:** every start of a game somebody plays with the usual config folder makes
   it the program for `stepstream://` links, so a moved or updated game keeps working. Windows:

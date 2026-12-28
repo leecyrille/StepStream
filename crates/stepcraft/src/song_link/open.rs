@@ -291,13 +291,13 @@ fn draw_tag(text: &str, ctx: &Ctx, frame: &mut Frame<'_>) {
 }
 
 /// The level's page on the website. The address is ours: a link only gives
-/// the hash.
+/// the hash and the title.
 fn page(ctx: &Ctx, link: &Link) -> String {
     let site = match ctx.online.address() {
         "" => SITE,
         a => a,
     };
-    format!("https://{site}/song/{}", link.hash())
+    link.page(site)
 }
 
 /// The song with these steps and the chart's simfile index. Where several songs

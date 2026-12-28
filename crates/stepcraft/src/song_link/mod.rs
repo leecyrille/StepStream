@@ -78,6 +78,19 @@ impl Link {
         self.steps.strip_prefix("s1:").unwrap_or(&self.steps)
     }
 
+    /// The level's page on the website at `site`.
+    pub fn page(&self, site: &str) -> String {
+        let title = self
+            .title
+            .as_deref()
+            .map(|t| format!("?title={}", encode(t)));
+        format!(
+            "https://{site}/song/{}{}",
+            self.hash(),
+            title.unwrap_or_default()
+        )
+    }
+
     /// The link, written out again.
     pub fn url(&self) -> String {
         let mut s = format!("{SCHEME}://song/{}", self.hash());
@@ -87,16 +100,23 @@ impl Link {
             s.push(if i == 0 { '?' } else { '&' });
             s.push_str(k);
             s.push('=');
-            for b in v.bytes() {
-                if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
-                    s.push(char::from(b));
-                } else {
-                    s.push_str(&format!("%{b:02X}"));
-                }
-            }
+            s.push_str(&encode(v));
         }
         s
     }
+}
+
+/// `v` as a query value.
+fn encode(v: &str) -> String {
+    let mut s = String::new();
+    for b in v.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            s.push(char::from(b));
+        } else {
+            s.push_str(&format!("%{b:02X}"));
+        }
+    }
+    s
 }
 
 /// `%41` and `+` in a query value.
@@ -147,12 +167,16 @@ mod tests {
         // As browsers may rewrite it.
         let upper = HASH.to_uppercase();
         let l = Link::parse(&format!(
-            "STEPSTREAM://Song/{upper}/?x=1&player=Zo%C3%AB+B#top"
+            "STEPSTREAM://Song/{upper}/?x=1&player=Zo%C3%AB+B&title=A%26B#top"
         ));
         let l = l.unwrap();
         assert_eq!(l.hash(), HASH);
         assert_eq!(l.player.as_deref(), Some("Zo\u{eb} B"));
         assert_eq!(l.title.as_deref(), Some("A&B"));
+        assert_eq!(
+            l.page("example.org"),
+            format!("https://example.org/song/{HASH}?title=A%26B")
+        );
         assert_eq!(Link::parse(&l.url()), Some(l));
     }
 
