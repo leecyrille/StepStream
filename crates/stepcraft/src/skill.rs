@@ -7,7 +7,7 @@
 
 use stepcraft_chart::{Chart, Song};
 use stepcraft_config::profile::SESSION_GAP_SECS;
-use stepcraft_config::{Launcher, Moments, Profile, SkillPlay};
+use stepcraft_config::{Launcher, Moments, PlayStyle, Profile, SkillPlay};
 use stepcraft_gameplay::skill::{self, Estimate, Options, Skill};
 use stepcraft_gameplay::{ChartSummary, TimingWindows};
 
@@ -130,8 +130,14 @@ fn plays_on(profile: &Profile, l: &Launcher, keyboard: bool) -> (Vec<SkillPlay>,
         .filter(|p| p.keyboard == keyboard)
         .cloned()
         .collect();
+    // That side's own level, also while the other one is in use.
+    let side = if keyboard {
+        PlayStyle::Keyboard
+    } else {
+        PlayStyle::Pad
+    };
     let start = trained_start(
-        f64::from(l.nominal),
+        f64::from(l.on(side).nominal),
         trained_level(profile, l, keyboard, now),
         plays.len(),
     );
@@ -486,6 +492,19 @@ mod tests {
         l.play_style = PlayStyle::Keyboard;
         assert_eq!(skill_of(&prof, &l).songs, 3);
         assert_eq!(estimate(&prof, &l, false).skill, pad);
+    }
+
+    #[test]
+    fn each_side_starts_from_its_own_level() {
+        let mut prof = Profile::default();
+        let mut keys = Launcher::new("Lee", SpeedMod::C(750), 8, 11, 14);
+        keys.play_style = PlayStyle::Keyboard;
+        let pad = Launcher::new("Lee", SpeedMod::C(450), 6, 9, 12);
+        keys.other_side = pad.sides().remove(&PlayStyle::Pad);
+        prof.players.entry("Lee".into()).or_default().skill = vec![p(1_000), p(2_000)];
+        let of = |l: &Launcher| estimate(&prof, l, false).skill;
+        assert_eq!(of(&keys), of(&pad));
+        assert_eq!(of(&keys), of(&keys.on(PlayStyle::Pad)));
     }
 
     #[test]
