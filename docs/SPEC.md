@@ -1916,6 +1916,49 @@ critically damped spring, the row size is eased, glow and ring cross-fade, and t
 at in-between sizes is drawn scaled from the next whole pixel size instead of stepping
 a pixel at a time.
 
+## Links that open a song
+Lee, Dec 28: "a button to open that song and difficulty in your game song wheel with your
+profile in one click [...] if already running, jump to it, if not running, open it and jump to
+it". A song's page on the website has the button; the game's side is `src/song_link`.
+
+    stepstream://song/<64 hex digits>?player=<public name>&title=<song title>
+
+- The digits are the steps hash without its `s1:` (see "What identifies a chart"), so the link
+  finds the song and the level wherever the player keeps them, and in any pack. `player` and
+  `title` are optional: `player` is the visitor's own player on the leaderboard, `title`
+  chooses between songs that have the same steps.
+- **Any website can send a link**, so it can only point the wheel at a song that is there. It
+  never starts a song, changes a setting, names a file or an address, or downloads anything. A
+  link that doesn't fit the form is refused whole; other parameters are ignored. `player` and
+  `title` are only compared, never shown. `--open LINK` has to be the last thing on the command
+  line, so a link with quotes in it can't add options.
+- **Not running:** the game starts like last time (Locked or Unlocked, one pad or two) and goes
+  to the song. **Running:** the second start passes the link on, ends, and the game comes to the
+  front. The two meet in `<config>/song-link/`: `running.lock` is locked while the game runs,
+  `request` holds the link until the game takes it (it looks five times a second). No network
+  port, so web pages can't reach it.
+- **Never in the middle of something.** During a song, a Nonstop or a training run the link
+  waits until the results are left, and says so on the pause card and the results, not over
+  moving arrows. It also waits for an open question on the results and for the profile editor.
+  The last click counts. In attract mode the game wakes up first.
+- **Who plays:** whoever is playing stays. One player alone gives way to the profile that plays
+  online as `player`. With nobody playing yet it is that profile, else the one that played last,
+  else the only one. If the game can't tell, the picker says "Pick who plays. Then the song
+  opens".
+- **Level:** Solo and Doubles change to the one the level is for, if the launcher's pads allow
+  it; otherwise the wheel opens on the song and a notice says which pads the level needs. The
+  difficulty filter is only turned off when the song is outside it.
+- **A song that isn't there:** the song folders are read once more, in case the pack was just
+  added. Then a card says "You don't have this song yet", and "Open its page" opens
+  `https://<the leaderboard's address>/song/<64 hex digits>?title=<song title>`, which shows the pack's download
+  page if we know it.
+- **Taking the links:** every start of a game somebody plays with the usual config folder makes
+  it the program for `stepstream://` links, so a moved or updated game keeps working. Windows:
+  `HKEY_CURRENT_USER\Software\Classes\stepstream`. Linux with a desktop:
+  `~/.local/share/applications/stepstream-link.desktop` and `xdg-mime`. Not on Batocera (no
+  desktop, no browser), in a kiosk (which ignores links too), in scripted runs or in a
+  developer's own build.
+
 ## Launchers
 Preset (a profile): name, speed mod (xN/CN/MN), min / nominal / max difficulty, when you
 fail, difficulty Fixed / Adaptive, plays with Dance pad / Keyboard, background brightness.
@@ -2405,6 +2448,7 @@ relative to the library root. Import: GUI, `stepcraft import file.stepcraft`, or
 See [ONLINE.md](ONLINE.md): rankings, accounts, what is sent, results and settings on every
 PC, and privacy. The server and the website are in a private repository. It is optional: the whole game works without it, and nobody
 who stays offline is asked about it.
+A song's page can open the song in the game: see "Links that open a song".
 
 ### Your data
 Settings > Your data (Unlocked) shows the config folder, opens it in the file manager, and says that
