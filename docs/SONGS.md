@@ -20,6 +20,11 @@ The first StepStream release also has the
 [Starter Songs](https://github.com/leecyrille/StepStream/releases/download/v0.1.0/STEPcraft-Starter-Songs.zip):
 16 songs from OutFox Serenity under free licences.
 
+## Make your own
+
+- [Make a song with Suno](MAKE-A-SONG.md)
+- [Make steps with an AI agent](MAKE-STEPS.md), and how to test them before you share them
+
 ## Add a pack
 
 1. Download the pack and unzip it. You should have one folder with a folder for each song inside.
