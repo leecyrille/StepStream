@@ -519,6 +519,49 @@ fn the_song_list_is_sent_only_when_asked_for() {
 }
 
 #[test]
+fn songs_that_are_not_ranked_go_out_only_after_the_player_was_told() {
+    let mut a = Pc::new(|_| Online::disabled());
+    a.connect("1X", 7, "t");
+    let waiting = |a: &Pc| {
+        let q = std::fs::read_dir(a.online.dir.join(worker::QUEUE)).unwrap();
+        q.count()
+    };
+    let play = || Play {
+        body: json!({}),
+        chart: json!({}),
+    };
+    // Joined before the game did this: the wheel says it first.
+    a.online.send_try("1X", play());
+    assert_eq!(waiting(&a), 0);
+    a.online.show_tries(&["Kid"], 0.0);
+    assert!(a.online.passed_card.is_none(), "not connected");
+    a.online.show_tries(&["1X"], 0.0);
+    assert!(a.online.passed_card.is_some());
+    // Gone from the wheel before anybody could read it: said again.
+    a.online.show_tries(&["1X"], 1.0);
+    a.online.send_try("1X", play());
+    assert_eq!(waiting(&a), 0);
+    a.online.show_tries(&["1X"], 60.0);
+    assert!(a.online.passed_card.as_ref().unwrap().until > 60.0);
+    a.online.show_tries(&["1X"], 67.0);
+    a.online.send_try("1X", play());
+    assert_eq!(waiting(&a), 1);
+    a.online.passed_card = None;
+    a.online.show_tries(&["1X"], 100.0);
+    assert!(a.online.passed_card.is_none(), "once");
+
+    a.online.set_tries("1X", false);
+    a.online.send_try("1X", play());
+    assert_eq!(waiting(&a), 1, "nothing new; the worker drops the rest");
+    a.online.set_tries("1X", true);
+    // Off the leaderboards, nothing goes out.
+    let me = json!({ "id": 7, "name": "Lee", "ranked": false });
+    a.online.take_me("1X", &me);
+    a.online.send_try("1X", play());
+    assert_eq!(waiting(&a), 1);
+}
+
+#[test]
 fn being_passed_is_said_once_and_leads_to_the_song() {
     let mut a = Pc::new(|_| Online::disabled());
     a.connect("1X", 7, "t");
