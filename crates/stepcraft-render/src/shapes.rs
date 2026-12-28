@@ -1,7 +1,7 @@
 //! Procedural note-skin textures, rasterized with tiny-skia into the atlas at startup.
 //!
-//! No art assets yet: arrows, receptors, hold/roll bodies, mines and flashes are
-//! all drawn from geometry here. Pixels are premultiplied RGBA8.
+//! No art assets: arrows, receptors, hold/roll bodies, bombs ([`crate::bomb`])
+//! and flashes are all drawn from geometry. Pixels are premultiplied RGBA8.
 
 use tiny_skia::{
     Color as SkColor, FillRule, GradientStop, LineJoin, LinearGradient, Paint, Path, PathBuilder,
@@ -9,6 +9,7 @@ use tiny_skia::{
 };
 
 use crate::atlas::{AtlasRect, ShelfPacker};
+use crate::bomb;
 use crate::color::{Color, Quant};
 use crate::math::UvRect;
 
@@ -46,8 +47,6 @@ pub enum Shape {
     RollBody,
     /// Roll tail cap.
     RollCap,
-    /// Mine.
-    Mine,
     /// Soft radial glow for judgment flashes (draw additive).
     Flash,
     /// Solid white, for rectangles.
@@ -60,10 +59,16 @@ pub enum Shape {
     ///
     /// [`Frame::soft_rect`]: crate::Frame::soft_rect
     Glow,
+    /// A bomb at one of its [`bomb::LEVELS`] of glow, the same in every skin.
+    Bomb(u8),
+    /// The fire of a bomb going off.
+    BlastFire,
+    /// The ring of a bomb going off.
+    BlastRing,
 }
 
 /// A note skin: which look the skinnable [`Shape`]s (arrows, receptors,
-/// hold/roll bodies and caps, mines) are drawn in.
+/// hold/roll bodies and caps) are drawn in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum NoteSkin {
     /// StepStream's own flat arrows with a thick dark outline (was "cel").
@@ -93,24 +98,34 @@ impl Shape {
         !matches!(
             self,
             Shape::Flash | Shape::White | Shape::Circle | Shape::Glow
-        )
+        ) && !self.bomb()
+    }
+
+    /// Part of a bomb or of its blast.
+    fn bomb(self) -> bool {
+        matches!(self, Shape::Bomb(_) | Shape::BlastFire | Shape::BlastRing)
     }
 
     /// Every shape, in atlas order.
     pub fn all() -> impl Iterator<Item = Shape> {
-        Quant::ALL.into_iter().map(Shape::Arrow).chain([
-            Shape::Receptor,
-            Shape::ReceptorGlow,
-            Shape::HoldBody,
-            Shape::HoldCap,
-            Shape::RollBody,
-            Shape::RollCap,
-            Shape::Mine,
-            Shape::Flash,
-            Shape::White,
-            Shape::Circle,
-            Shape::Glow,
-        ])
+        Quant::ALL
+            .into_iter()
+            .map(Shape::Arrow)
+            .chain([
+                Shape::Receptor,
+                Shape::ReceptorGlow,
+                Shape::HoldBody,
+                Shape::HoldCap,
+                Shape::RollBody,
+                Shape::RollCap,
+                Shape::Flash,
+                Shape::White,
+                Shape::Circle,
+                Shape::Glow,
+                Shape::BlastFire,
+                Shape::BlastRing,
+            ])
+            .chain((0..bomb::LEVELS as u8).map(Shape::Bomb))
     }
 
     fn slot(self) -> usize {
@@ -122,19 +137,21 @@ impl Shape {
             Shape::HoldCap => 12,
             Shape::RollBody => 13,
             Shape::RollCap => 14,
-            Shape::Mine => 15,
-            Shape::Flash => 16,
-            Shape::White => 17,
-            Shape::Circle => 18,
-            Shape::Glow => 19,
+            Shape::Flash => 15,
+            Shape::White => 16,
+            Shape::Circle => 17,
+            Shape::Glow => 18,
+            Shape::BlastFire => 19,
+            Shape::BlastRing => 20,
+            Shape::Bomb(level) => 21 + usize::from(level).min(bomb::LEVELS - 1),
         }
     }
 }
 
 /// Base shapes; the flat versions of the skinned ones follow.
-const BASE_COUNT: usize = 20;
-/// Skinned shapes (slots 0..16).
-const SKINNED_COUNT: usize = 16;
+const BASE_COUNT: usize = 21 + bomb::LEVELS;
+/// Skinned shapes (slots 0..15).
+const SKINNED_COUNT: usize = 15;
 const SHAPE_COUNT: usize = BASE_COUNT + SKINNED_COUNT;
 
 fn skin_slot(skin: NoteSkin, s: Shape) -> usize {
@@ -583,85 +600,6 @@ fn cap(striped: bool) -> Pixmap {
     pm
 }
 
-fn mine() -> Pixmap {
-    let s = NOTE_TEX as f32;
-    let c = s * 0.5;
-    let mut pm = Pixmap::new(NOTE_TEX, NOTE_TEX).expect("pixmap");
-    // Spikes.
-    let mut pb = PathBuilder::new();
-    for i in 0..8 {
-        let a = i as f32 * std::f32::consts::TAU / 8.0;
-        let (sa, ca) = a.sin_cos();
-        let (sb, cb) = (a + 0.22).sin_cos();
-        let (sc, cc) = (a - 0.22).sin_cos();
-        pb.move_to(c + ca * s * 0.44, c + sa * s * 0.44);
-        pb.line_to(c + cb * s * 0.28, c + sb * s * 0.28);
-        pb.line_to(c + cc * s * 0.28, c + sc * s * 0.28);
-        pb.close();
-    }
-    if let Some(p) = pb.finish() {
-        pm.fill_path(
-            &p,
-            &solid(Color::hex(0x2A2A2E)),
-            FillRule::Winding,
-            Transform::identity(),
-            None,
-        );
-        pm.stroke_path(
-            &p,
-            &solid(Color::hex(0x101014)),
-            &stroke(2.0),
-            Transform::identity(),
-            None,
-        );
-    }
-    if let Some(body) = PathBuilder::from_circle(c, c, s * 0.3) {
-        let mut paint = Paint {
-            anti_alias: true,
-            ..Paint::default()
-        };
-        if let Some(shader) = RadialGradient::new(
-            Point::from_xy(c - s * 0.08, c - s * 0.08),
-            0.0,
-            Point::from_xy(c, c),
-            s * 0.32,
-            vec![
-                GradientStop::new(0.0, sk(Color::hex(0xFF8080))),
-                GradientStop::new(0.5, sk(Color::hex(0xD01818))),
-                GradientStop::new(1.0, sk(Color::hex(0x500808))),
-            ],
-            SpreadMode::Pad,
-            Transform::identity(),
-        ) {
-            paint.shader = shader;
-        }
-        pm.fill_path(
-            &body,
-            &paint,
-            FillRule::Winding,
-            Transform::identity(),
-            None,
-        );
-        pm.stroke_path(
-            &body,
-            &solid(Color::hex(0x101014)),
-            &stroke(s * 0.035),
-            Transform::identity(),
-            None,
-        );
-    }
-    if let Some(ring) = PathBuilder::from_circle(c, c, s * 0.12) {
-        pm.stroke_path(
-            &ring,
-            &solid(Color::WHITE.with_alpha(0.85)),
-            &stroke(s * 0.03),
-            Transform::identity(),
-            None,
-        );
-    }
-    pm
-}
-
 fn flash() -> Pixmap {
     let s = NOTE_TEX as f32;
     let c = s * 0.5;
@@ -750,7 +688,6 @@ pub fn rasterize_skin(skin: NoteSkin, shape: Shape) -> Pixmap {
         Shape::HoldCap => flat::cap(false),
         Shape::RollBody => flat::roll_body(),
         Shape::RollCap => flat::cap(true),
-        Shape::Mine => flat::mine(),
         other => rasterize(other),
     }
 }
@@ -765,11 +702,14 @@ pub fn rasterize(shape: Shape) -> Pixmap {
         Shape::HoldCap => cap(false),
         Shape::RollBody => roll_body(),
         Shape::RollCap => cap(true),
-        Shape::Mine => mine(),
         Shape::Flash => flash(),
         Shape::White => white(),
         Shape::Circle => circle(),
         Shape::Glow => glow(),
+        Shape::Bomb(level) => bomb::pixmap(bomb::bomb(NOTE_TEX, usize::from(level))),
+        // Up to two notes wide.
+        Shape::BlastFire => bomb::pixmap(bomb::fire(NOTE_TEX * 2)),
+        Shape::BlastRing => bomb::pixmap(bomb::ring(NOTE_TEX * 2)),
     }
 }
 
@@ -808,7 +748,7 @@ pub fn build_shapes(atlas: &mut Image, packer: &mut ShelfPacker, fine: bool) -> 
     );
     for (skin, shape) in all {
         let mut pm = rasterize_skin(skin, shape);
-        if shape.skinned() && !fine {
+        if (shape.skinned() || shape.bomb()) && !fine {
             pm = halve(&pm);
         }
         let r = packer
@@ -874,31 +814,36 @@ mod tests {
         let mut img = Image::new(1024, 1024);
         let mut packer = ShelfPacker::new(1024, 1024, 2);
         let table = build_shapes(&mut img, &mut packer, false);
-        let r = table.rect(Shape::Mine);
+        let r = table.rect(Shape::Bomb(0));
         assert_eq!((r.w, r.h), (NOTE_TEX / 2, NOTE_TEX / 2));
         let uv = table.uv(Shape::White);
         let px = img.pixel((uv.u0 * 1024.0) as u32, (uv.v0 * 1024.0) as u32);
         assert_eq!(px, [255, 255, 255, 255]);
-        assert!(packer.fill_ratio() < 0.9);
+        // A quarter of the atlas the game makes, which glyphs share.
+        assert!(packer.fill_ratio() < 0.95, "{}", packer.fill_ratio());
         // Each skin has its own arrows; unskinned shapes are shared.
         assert_ne!(
             table.skin_uv(NoteSkin::Flat, Shape::Arrow(Quant::Q4)),
             table.uv(Shape::Arrow(Quant::Q4))
         );
+        // A bomb looks the same in every skin.
         assert_eq!(
-            table.skin_uv(NoteSkin::Classic, Shape::Mine),
-            table.uv(Shape::Mine)
+            table.skin_uv(NoteSkin::Flat, Shape::Bomb(1)),
+            table.uv(Shape::Bomb(1))
         );
         assert_eq!(
             table.skin_uv(NoteSkin::Flat, Shape::White),
             table.uv(Shape::White)
         );
-        assert_eq!(table.skin_rect(NoteSkin::Flat, Shape::Mine).w, NOTE_TEX / 2);
+        assert_eq!(
+            table.skin_rect(NoteSkin::Flat, Shape::Receptor).w,
+            NOTE_TEX / 2
+        );
         // Full size for a big screen, in the atlas it gets.
         let mut img = Image::new(4096, 4096);
         let mut packer = ShelfPacker::new(4096, 4096, 2);
         let table = build_shapes(&mut img, &mut packer, true);
-        assert_eq!(table.rect(Shape::Mine).w, NOTE_TEX);
+        assert_eq!(table.rect(Shape::Bomb(0)).w, NOTE_TEX);
         assert!(packer.fill_ratio() < 0.3, "{}", packer.fill_ratio());
     }
 

@@ -3,6 +3,7 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
+use crate::bomb;
 use crate::color::{Color, Quant};
 use crate::math::UvRect;
 use crate::shapes::{NoteSkin, Shape, ShapeTable, BODY_TILE, BODY_WIDTH, NOTE_TEX};
@@ -131,6 +132,8 @@ pub struct LaneView {
     /// Note-skin explosion for the last tap judged in this column (textured
     /// skins; the procedural ones use `flash`).
     pub explosion: Option<Explosion>,
+    /// Seconds since a bomb went off in this column (see [`crate::bomb`]).
+    pub blast: Option<f32>,
     /// A hold or roll in this column is being held (hold explosion).
     pub holding: bool,
     /// Receptor shift down from [`NotefieldView::receptor_y`] (reverse,
@@ -167,6 +170,7 @@ impl LaneView {
             flash: 0.0,
             flash_color: Color::WHITE,
             explosion: None,
+            blast: None,
             holding: false,
             dy: 0.0,
             alpha: 1.0,
@@ -272,7 +276,7 @@ pub fn layout_fields(
 
 /// Append the sprites of a notefield to `out` (all from the atlas → one batch).
 ///
-/// Order: receptors, receptor glow, hold/roll bodies, heads/taps/mines (later
+/// Order: receptors, receptor glow, hold/roll bodies, blasts, heads/taps/mines (later
 /// notes first so earlier ones end up on top), judgment flashes.
 ///
 /// A textured skin ([`NoteSkin::Textured`]) uses `textured` when it is
@@ -426,6 +430,14 @@ pub fn build_notefield(
         );
     }
 
+    // Bombs going off: over the receptors, under the steps still to come.
+    let blast = [uv(Shape::BlastFire), uv(Shape::BlastRing)];
+    for lane in view.lanes {
+        draw_blast(view, lane, tex, blast, out);
+    }
+
+    let bomb_shape = Shape::Bomb(bomb::level(view.beat) as u8);
+    let bomb_turn = bomb::turn(view.beat);
     // Heads, taps and mines: later notes first so earlier ones are on top.
     for note in view.notes.iter().rev() {
         let Some(lane) = view.lanes.get(note.column as usize) else {
@@ -435,7 +447,7 @@ pub fn build_notefield(
         let c = note.pos(lane);
         let z = size * note.zoom;
         let (shape, rot, tint) = match note.kind {
-            NoteKind::Mine => (Shape::Mine, note.spin, Color::WHITE),
+            NoteKind::Mine => (bomb_shape, bomb_turn + note.spin, Color::WHITE),
             _ => (
                 Shape::Arrow(note.quant),
                 lane.rotation + note.spin,
@@ -474,6 +486,26 @@ pub fn build_notefield(
                 ),
             );
         }
+    }
+}
+
+/// A bomb going off over a lane's receptor: `[fire, ring]` from `tex`.
+fn draw_blast(
+    view: &NotefieldView<'_>,
+    lane: &LaneView,
+    tex: TextureId,
+    [fire, ring]: [UvRect; 2],
+    out: &mut DrawList,
+) {
+    let Some(look) = lane.blast.and_then(bomb::blast_look) else {
+        return;
+    };
+    let c = lane.receptor(view.receptor_y);
+    let fa = view.alpha.clamp(0.0, 1.0);
+    for (uv, [side, a], turn) in [(fire, look.fire, look.turn), (ring, look.ring, 0.0)] {
+        let s = view.note_size * lane.zoom * side;
+        let tint = look.tint.with_alpha(a * fa);
+        out.push(tex, Instance::new(c, [s, s], turn, uv, tint, Blend::Alpha));
     }
 }
 
@@ -777,8 +809,18 @@ pub fn build_skinned(view: &NotefieldView<'_>, t: &SkinTable, out: &mut DrawList
         );
     }
 
+    // Bombs going off: over the receptors, under the steps still to come.
+    for lane in view.lanes {
+        draw_blast(view, lane, parts, t.blast, out);
+    }
+
     // Heads, taps and mines: later notes first so earlier ones are on top.
     let (mine_uv, mine_rot) = t.mine_uv(beat);
+    let mine_texture = if t.mine_with_taps {
+        t.taps_texture
+    } else {
+        parts
+    };
     for note in view.notes.iter().rev() {
         let Some(lane) = view.lanes.get(note.column as usize) else {
             continue;
@@ -788,7 +830,13 @@ pub fn build_skinned(view: &NotefieldView<'_>, t: &SkinTable, out: &mut DrawList
         let (texture, sq, r, uv, tint) = match note.kind {
             NoteKind::Mine => {
                 let m = size * t.mine_size * note.zoom;
-                (parts, [m, m], mine_rot + note.spin, mine_uv, Color::WHITE)
+                (
+                    mine_texture,
+                    [m, m],
+                    mine_rot + note.spin,
+                    mine_uv,
+                    Color::WHITE,
+                )
             }
             _ => {
                 let s = size * t.tap_size * note.zoom;
@@ -964,6 +1012,68 @@ mod tests {
             .find(|i| i.pos[0] == lanes[1].x && i.size[1] > 200.0)
             .unwrap();
         assert!((body.pos[1] - body.size[1] * 0.5 - 200.0).abs() < 1e-3);
+    }
+
+    /// A field of nothing but bombs costs what as many arrows do, and one of
+    /// arrows and bombs is still drawn in one go, whatever the skin.
+    #[test]
+    fn bombs_cost_no_more_than_arrows() {
+        let shapes = table();
+        let cyber = skin::cyber_dir_in(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets"),
+        );
+        let mut cyber = skin::SkinImages::load(&cyber, &[], None, 32).unwrap().table;
+        (cyber.taps_texture, cyber.parts_texture) = (TextureId(1), TextureId(2));
+        let mut lanes = layout_fields(1920.0, 1, 4, 128.0, 0.0).lanes(0, 4);
+        let field = |mine: fn(usize) -> bool| -> Vec<NoteView> {
+            (0..64)
+                .map(|i| NoteView {
+                    kind: if mine(i) {
+                        NoteKind::Mine
+                    } else {
+                        NoteKind::Tap
+                    },
+                    ..NoteView::tap(i as u8 % 4, 100.0 + (i / 4) as f32 * 60.0, Quant::Q4)
+                })
+                .collect()
+        };
+        let draw = |lanes: &[LaneView], notes: &[NoteView], textured: bool| {
+            let mut dl = DrawList::default();
+            let view = NotefieldView {
+                lanes,
+                receptor_y: 100.0,
+                note_size: 128.0,
+                notes,
+                beat_pulse: 0.0,
+                beat: 0.3,
+                alpha: 1.0,
+                skin: if textured {
+                    NoteSkin::Textured(crate::SkinId(0))
+                } else {
+                    NoteSkin::Flat
+                },
+                accent: Color::WHITE,
+                hold_path: &[],
+            };
+            build_notefield(&view, &shapes, Some(&cyber), &mut dl);
+            let area: f32 = dl.instances.iter().map(|i| i.size[0] * i.size[1]).sum();
+            (dl.instances.len(), dl.batches.len(), area)
+        };
+        for textured in [false, true] {
+            let arrows = draw(&lanes, &field(|_| false), textured);
+            assert_eq!(draw(&lanes, &field(|_| true), textured), arrows);
+            assert_eq!(draw(&lanes, &field(|i| i % 3 == 0), textured), arrows);
+        }
+        // Bombs going off in every lane: two quads each, however many did.
+        let calm = draw(&lanes, &field(|_| true), true);
+        for l in &mut lanes {
+            for _ in 0..5 {
+                l.blast = Some(bomb::blast_again(l.blast));
+            }
+        }
+        let burning = draw(&lanes, &field(|_| true), true);
+        assert_eq!(burning.0, calm.0 + 8);
+        assert_eq!(burning.1, calm.1);
     }
 
     #[test]

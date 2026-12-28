@@ -30,7 +30,7 @@ use stepcraft_gameplay::{
 };
 use stepcraft_input::column;
 use stepcraft_music::{SectionKind, Session as Music, Stream, Track};
-use stepcraft_render::{Color, Explosion, Frame, Renderer};
+use stepcraft_render::{bomb, Color, Explosion, Frame, Renderer};
 
 use super::gameplay::{judgment_tier, RECEPTOR_HELD_GLOW};
 use super::uncounted::{self, Uncounted};
@@ -75,6 +75,7 @@ struct Lane {
     flash: f32,
     color: Color,
     explosion: Option<Explosion>,
+    blast: Option<f32>,
     held: bool,
 }
 
@@ -1143,6 +1144,7 @@ impl Playing {
                     l.explosion = None;
                 }
             }
+            bomb::age(&mut l.blast, dt);
         }
         for b in &mut self.burst {
             *b = (*b - dt * 3.0).max(0.0);
@@ -1191,7 +1193,11 @@ impl Playing {
                 l.explosion = Some(u.explosion());
                 self.uncounted = Some(u);
             }
-            Cue::Bomb(_) => ctx.ui_sounds.play(&ctx.audio, UiSound::Mine, 100, now),
+            Cue::Bomb(c) => {
+                let l = &mut self.lanes[usize::from(c)];
+                l.blast = Some(bomb::blast_again(l.blast));
+                ctx.ui_sounds.play(&ctx.audio, UiSound::Mine, 100, now);
+            }
             Cue::Found(c) => {
                 let c = usize::from(c);
                 self.burst[c] = 1.0;
