@@ -283,6 +283,27 @@ fn update_texture_replaces_pixels() {
 /// canvas size shows what a canvas twice the size would (Lee, Dec 24: the
 /// PAUSED title looked rough on a 4K display).
 #[test]
+fn a_frame_stream_carries_on_after_a_rest() {
+    let Some(mut r) = renderer() else { return };
+    let stream = r.frame_stream();
+    let mut texture = None;
+    let size = [64, 32];
+    let frame = vec![255u8; 64 * 32 * 4];
+    assert!(stream.push(size, &frame));
+    assert_eq!(r.update_from_stream(&stream, &mut texture), Some(size));
+    assert!(stream.push(size, &frame));
+    // What was waiting is gone, and new frames come through as before.
+    stream.rest();
+    assert_eq!(r.update_from_stream(&stream, &mut texture), None);
+    for _ in 0..2 {
+        assert!(stream.push(size, &frame));
+        assert_eq!(r.update_from_stream(&stream, &mut texture), Some(size));
+    }
+    assert!(stream.push([32, 32], &frame));
+    assert_eq!(r.update_from_stream(&stream, &mut texture), Some([32, 32]));
+}
+
+#[test]
 fn text_and_shapes_use_the_screens_resolution() {
     let draw = |canvas: [u32; 2], k: f32| {
         let mut r = match Renderer::new_headless(RenderConfig {

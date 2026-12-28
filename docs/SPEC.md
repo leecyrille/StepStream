@@ -1783,6 +1783,11 @@ Decided with Lee (Dec 2026); the reasons are kept in
   closest to when it is due (`visualizer/pace.rs`). A GPU can't leave off a preset halfway, so one that started just
   before the game's frame held that up: at 144 Hz on the RTX 2080 Ti 4 game frames in 100 started over 1 ms late
   while projectM ran, against 1 in 700 without it (Dec 2026). A game slower than 60 gets one preset frame per frame.
+- While no screen shows it, projectM sleeps, and after 0.3 s it gives its big buffers back (`REST_AFTER`): it keeps
+  its picture at 540p and carries on from that, without starting anything again. A song with a picture or a video needs
+  none of them, and at 4K they were over 200 MB. It draws into a texture of its own, not into its hidden window, for
+  which drivers keep another 100 MB at 4K; only a projectM before 4.2, put there by the player, still needs a window
+  of the full size.
 - Benchmark: offered on the first run on a GPU ("Tune the visualizer for this
   PC?", Run it now / Later) and again when the largest useful size or the cost table changes; Settings
   > Display "Benchmark visualizer" any time. It runs `stepcraft visualizer-bench

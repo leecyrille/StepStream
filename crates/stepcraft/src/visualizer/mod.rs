@@ -155,8 +155,8 @@ struct Live {
     thread: Option<JoinHandle<()>>,
     context: sv::SDL_GLContext,
     config: Config,
-    /// The largest size its hidden window can render.
-    largest: quality::Res,
+    /// The largest size it can render (`None`: any).
+    largest: Option<quality::Res>,
     /// Its frames.
     stream: FrameStream,
     tap: PcmTap,
@@ -337,7 +337,8 @@ impl Visualizer {
         }
         // The window grew past what the hidden one can render (it went full
         // screen after the start, or a bigger size was picked): start again.
-        if matches!(&self.state, State::Live(l) if want.config.window_res() < l.largest) {
+        if matches!(&self.state, State::Live(l) if l.largest.is_some_and(|m| want.config.window_res() < m))
+        {
             self.state = State::Idle { retry_at: now };
         }
         // Such a song can start it where nothing else could: don't wait.
@@ -468,11 +469,16 @@ impl Visualizer {
     }
 
     /// Call once per frame after the screen's update: pauses projectM when
-    /// no screen asked for it this frame.
-    pub fn after_frame(&mut self) {
+    /// no screen asked for it this frame, and soon frees its picture.
+    pub fn after_frame(&mut self, renderer: &mut Renderer, now: f64) {
         self.warm.poll();
         if !std::mem::take(&mut self.wanted) {
             self.set_active(false);
+            if self.texture(now).is_none() {
+                if let Some((t, _)) = self.texture.take() {
+                    renderer.free_texture(t);
+                }
+            }
         }
     }
 
@@ -534,10 +540,11 @@ impl Visualizer {
         let Some(video) = &self.video else {
             return Err(Some("no video subsystem".into()));
         };
-        // Big enough for the largest render size; projectM draws into the
-        // bottom-left corner at the size the quality plan picks.
-        let largest = want.config.window_res();
-        let size = largest.size();
+        // The window is only there for its OpenGL context. An older projectM
+        // draws into its bottom-left corner, at the size the quality plan
+        // picks: that one has to be big enough for the largest.
+        let largest = (!projectm::renders_to(&lib)).then(|| want.config.window_res());
+        let size = largest.map_or([64, 64], quality::Res::size);
         let (window, context) =
             hidden_window(video, "StepStream visualizer", size).map_err(Some)?;
 
