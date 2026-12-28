@@ -129,6 +129,8 @@ fn register(exe: &Path, _config: &Path) -> std::io::Result<()> {
     set("", "", "URL:StepStream song")?;
     set("", "URL Protocol", "")?;
     set("\\DefaultIcon", "", &format!("\"{}\",0", exe.display()))?;
+    // Browsers ask "Open StepStream?" with this name; without it, "stepcraft.exe".
+    set("\\shell\\open", "FriendlyAppName", "StepStream")?;
     set("\\shell\\open\\command", "", &windows_command(exe))
 }
 
