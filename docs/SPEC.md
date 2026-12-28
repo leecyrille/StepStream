@@ -1845,7 +1845,8 @@ cabinets, so installing should be "whatever is easiest for each". User steps: do
   installed program hands over to that copy (Unix `exec`, same arguments) as long as it is the newer one. The copy
   uses the package's songs (`STEPCRAFT_PACKAGE_DIR`). Installing a newer package deletes the copy. If the copy can't
   start, the installed game runs.
-- `packaging/install.sh`: one command for every Linux. Batocera gets `packaging/batocera/install.sh`, systems with
+- `packaging/install.sh`: one command for every Linux. `stepstreamgame.com/install.sh` redirects to it on main, so
+  a merge changes what people run. Batocera gets `packaging/batocera/install.sh`, systems with
   apt the .deb, all others the zip in `~/.local/share/StepStream` with menu entries (also when a release has no
   .deb). It checks the release's checksum, and says in plain words what is wrong on a 32-bit or too old system.
   `--kiosk 1|2|all|off` starts a kiosk at login through `~/.config/autostart`.

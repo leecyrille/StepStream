@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs StepStream on any Linux, or updates it. One command for all of them:
 #
-#   wget -qO- https://raw.githubusercontent.com/leecyrille/StepStream/main/packaging/install.sh | bash
+#   wget -qO- https://stepstreamgame.com/install.sh | bash
 #
 # (No wget? "curl -fsSL" instead of "wget -qO-".) It finds out what it runs on:
 #   Batocera                                      Ports, with packaging/batocera/install.sh
