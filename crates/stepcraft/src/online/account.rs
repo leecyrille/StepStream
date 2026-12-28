@@ -56,6 +56,7 @@ pub struct Account {
     /// Settings follow the player.
     pub settings: Settings,
     pub songs: Songs,
+    pub tries: Tries,
 }
 
 /// The website may know which songs this PC has, for the player's own filter
@@ -67,6 +68,18 @@ pub struct Songs {
     pub off: bool,
     /// [`super::digest`] of the list the server has; empty: it has none.
     pub sent: String,
+}
+
+/// Songs that aren't ranked (failed with a level drop, paused, left early) go
+/// to the server too, so the people who make songs can see which steps trip
+/// players, never who. Joining the leaderboards covers it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Tries {
+    pub off: bool,
+    /// The game said so on the song wheel. Nothing is sent before that:
+    /// players who joined earlier had agreed to ranked songs only.
+    pub told: bool,
 }
 
 /// What the server has of a profile's results, from here or from other PCs.
@@ -217,6 +230,11 @@ impl Account {
     /// The website gets the list of this PC's songs.
     pub fn sends_songs(&self) -> bool {
         self.ranks() && !self.songs.off
+    }
+
+    /// Songs that aren't ranked are sent, once the player was told.
+    pub fn sends_tries(&self) -> bool {
+        self.ranks() && !self.tries.off
     }
 
     /// What the server says of the account.

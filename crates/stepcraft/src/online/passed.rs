@@ -8,7 +8,7 @@ use super::{number, percent_apart, Key, Online};
 use crate::song_link::Link;
 
 /// How long the card stays, seconds.
-const SHOWN: f64 = 12.0;
+pub(super) const SHOWN: f64 = 12.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Passed {
@@ -32,6 +32,8 @@ pub struct Card {
     pub title: String,
     pub detail: String,
     pub until: f64,
+    /// It says that songs that aren't ranked are sent.
+    pub(super) tells: bool,
 }
 
 /// The shown name of a level from the server: the fifth is stored as
@@ -135,6 +137,7 @@ impl Online {
             title,
             detail,
             until: now + SHOWN,
+            tells: false,
         });
         let body = json!({ "told": told });
         self.call(Key::Nothing, "/api/passed", Some(&profile), body);

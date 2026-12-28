@@ -58,6 +58,8 @@ enum Row {
     OnWheel,
     /// The website knows which songs this PC has.
     Songs,
+    /// Songs that aren't ranked are sent too.
+    Tries,
     GoBack,
     SignOut,
     Rankings,
@@ -146,7 +148,13 @@ impl OnlineScreen {
                 if a.on {
                     v.push(Row::Ranked);
                     if a.ranks() {
-                        v.extend([Row::Sharing, Row::OnWheel, Row::Notices, Row::Songs]);
+                        v.extend([
+                            Row::Sharing,
+                            Row::OnWheel,
+                            Row::Notices,
+                            Row::Songs,
+                            Row::Tries,
+                        ]);
                     }
                     if ctx.online.kept_by(me).is_none() {
                         v.push(Row::Follow);
@@ -190,6 +198,7 @@ impl OnlineScreen {
             | Row::Sharing
             | Row::Follow
             | Row::Songs
+            | Row::Tries
             | Row::Notices
             | Row::OnWheel => {
                 self.pick(ctx, row);
@@ -249,6 +258,10 @@ impl OnlineScreen {
             Row::Songs => {
                 let on = ctx.online.account(&me).is_some_and(|a| a.sends_songs());
                 ctx.online.set_songs(&me, !on);
+            }
+            Row::Tries => {
+                let on = ctx.online.account(&me).is_some_and(|a| a.sends_tries());
+                ctx.online.set_tries(&me, !on);
             }
             Row::UseSaved | Row::KeepMine => {
                 ctx.online.answer(&mut ctx.store, &me, row == Row::UseSaved);
@@ -480,6 +493,11 @@ impl OnlineScreen {
                 on(account.is_some_and(|a| a.sends_songs())),
                 true,
             ),
+            Row::Tries => (
+                "Help song makers",
+                on(account.is_some_and(|a| a.sends_tries())),
+                true,
+            ),
             Row::GoBack => {
                 let v = ctx.online.versions(me);
                 let s = v.get(self.version + 1);
@@ -500,12 +518,15 @@ impl OnlineScreen {
         let f = &ctx.fonts;
         frame.rect(r, Color::BLACK.with_alpha(SHADE));
         let mut hits = Vec::new();
-        for (k, row) in self.rows(ctx).into_iter().enumerate() {
+        let rows = self.rows(ctx);
+        // With every row there is, they stand closer.
+        let each = ROW_H.min((r.h - 20.0) / rows.len().max(1) as f32);
+        for (k, row) in rows.into_iter().enumerate() {
             let b = Rect::new(
                 r.x + 12.0,
-                r.y + 14.0 + k as f32 * ROW_H,
+                r.y + 14.0 + k as f32 * each,
                 r.w - 24.0,
-                ROW_H - 8.0,
+                each - 8.0,
             );
             let cy = b.y + b.h * 0.5;
             let sel = row == self.sel;
@@ -557,6 +578,7 @@ impl OnlineScreen {
             Row::OnWheel => ("My place on the song wheel", "On: each song shows your place on its leaderboard, if you have a score there."),
             Row::Notices => ("Tell me when I'm passed", "On: when somebody takes your place in a top 3, the game tells you while you choose a song, never during one. The website shows it too. You never get an email."),
             Row::Songs => ("Send My Collection", "On: you can filter the leaderboards to the songs you have. The game keeps the list up to date by itself. Nobody else sees it, and it has no file or folder names. Off: the list is deleted from the website."),
+            Row::Tries => ("Help song makers", "On: songs you pause, leave early or don't pass are sent too. The maker of a song sees which steps trip players, not who. These songs never go on the leaderboards."),
             Row::GoBack => ("Earlier settings", "Brings back your settings from the time shown. Use it when a change from another PC isn't what you want."),
             Row::SignOut => ("Sign out", "This PC stops sending your scores and settings. What is already online stays there."),
             _ => return None,
@@ -604,7 +626,7 @@ impl OnlineScreen {
                 say.push(("Signed in as", a.name.clone()));
                 say.push((
                     "Join the leaderboards",
-                    "Other players can see your name and best scores. Your scores and settings also sync between your PCs. The website learns which songs you have, so you can filter the leaderboards to them. Only you see that list.".into(),
+                    "Other players can see your name and best scores. Your scores and settings also sync between your PCs. The website learns which songs you have, so you can filter the leaderboards to them. Only you see that list. Songs you don't finish are sent too, so their makers see which steps trip players, not who.".into(),
                 ));
                 say.push((
                     "Sync only",

@@ -207,6 +207,8 @@ struct Player {
     fail_handled: bool,
     /// Meter of the easier chart the song finished on.
     dropped_to: Option<i32>,
+    /// Song time of that.
+    dropped_at: Option<f64>,
     /// A fail notice on the field and when it showed (song time).
     fail_note: Option<(FailNote, f64)>,
     /// The song's speed changed mid-song. Kept apart from `fail_note`: one
@@ -1031,6 +1033,7 @@ impl GameplayScreen {
                 changes: Vec::new(),
                 fail_handled: false,
                 dropped_to: None,
+                dropped_at: None,
                 fail_note: None,
                 speed_note: None,
                 last_combo: 0,
@@ -1401,6 +1404,7 @@ impl GameplayScreen {
                     pl.session.life.revive(DROP_LIFE);
                     pl.fail_note = Some((FailNote::Dropped { from, to }, t));
                     pl.dropped_to = Some(to);
+                    pl.dropped_at = Some(t);
                 }
                 None => {
                     log::info!(
@@ -1689,6 +1693,7 @@ impl GameplayScreen {
             })
             .collect();
         let day = crate::localtime::play_day();
+        self.send_tries(ctx, &sides, Some(self.song_time));
         let sides: Vec<PlayStyle> = sides.iter().map(|s| s.0).collect();
         self.write_play_log(
             ctx,
@@ -1756,7 +1761,7 @@ impl GameplayScreen {
         }
         if !self.autoplay || autoplay::counts_as_player() {
             let id = &self.meta.summary.id;
-            for (k, (side, ask)) in sides.into_iter().enumerate() {
+            for (k, (side, ask)) in sides.iter().cloned().enumerate() {
                 players[k].filed.key.side = Some(side);
                 players[k].ask = ask;
             }
@@ -1956,6 +1961,7 @@ impl GameplayScreen {
                     ctx.add_side(k, *side);
                 }
             }
+            self.send_tries(ctx, &sides, None);
             let sent = self.send_online(ctx, &players);
             for (r, id) in players.iter_mut().zip(sent) {
                 r.online = id;
