@@ -1123,6 +1123,8 @@ Windows, Linux and Batocera. The settings keep `\\computer\share\folder` on Wind
   that are away are tried again every 20 s, and folders that were there are checked, on a thread; a small tag says
   when one goes or comes back. Before a song starts, its files are read ahead: if the computer doesn't answer
   within 3 s, the game says so and stays on the wheel.
+- `stepcraft network [address]` says the same as the picker on the command line, for finding out why a
+  folder doesn't open.
 
 ## Songs without audio
 A song's music is its `#MUSIC` file, found in any letter case; if `#MUSIC` is missing

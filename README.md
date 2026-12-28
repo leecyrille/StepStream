@@ -562,6 +562,7 @@ stepcraft gen-test-song DIR        # a few test songs (banners in several shapes
 stepcraft --autoplay --profile C450 --screenshot-after 10 --screenshot-path shot.png --quit-after 12
 stepcraft export backup.stepcraft [--songs]
 stepcraft import backup.stepcraft [--override-machine]
+stepcraft network [nas | smb://nas/songs]   # what the game sees on the network (--sign-in NAME)
 stepcraft mcp                      # MCP server on stdio (config tools)
 stepcraft --console                # Windows: show the log in a console window
 stepcraft coinops --out DIR [--profile C450 ...] [--seconds 30] [--fps 30|60]
