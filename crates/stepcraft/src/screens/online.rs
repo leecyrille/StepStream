@@ -3,7 +3,8 @@
 //!
 //! Left: rows to pick with Up/Down and change with Left/Right, so all of it
 //! works on a dance pad. Right: the ranking of the wheel's song, or how to
-//! connect: a code to scan with a phone, because a pad can't type.
+//! connect: the website opens in this PC's browser, and there is a code to
+//! scan with a phone, because a pad can't type.
 //!
 //! Every profile on the PC has its own switch here, so a parent can keep a
 //! child's scores off the rankings (Lee, Dec 26).
@@ -443,6 +444,7 @@ impl OnlineScreen {
                 ctx.online.board(&q, ctx.now);
             }
         }
+        Self::open_page(ctx);
         self.follow_code(ctx);
         Next::Stay
     }
@@ -451,6 +453,19 @@ impl OnlineScreen {
         ctx.online.link = None;
         ctx.online.note = None;
         Next::Wheel
+    }
+
+    /// Signing in goes on in the browser, already with the code. A public
+    /// cabinet has only the code.
+    fn open_page(ctx: &mut Ctx) {
+        let kiosk = ctx.kiosk;
+        if let Some(l) = ctx.online.page_to_open() {
+            let done = !kiosk
+                && sdl3::url::open_url(&l.url)
+                    .map_err(|e| log::info!("no browser to sign in with: {e}"))
+                    .is_ok();
+            l.opened = Some(done);
+        }
     }
 
     fn follow_code(&mut self, ctx: &Ctx) {
@@ -583,7 +598,7 @@ impl OnlineScreen {
             }
             Row::Connect => {
                 let waiting = ctx.online.link.is_some();
-                let v = if waiting { "New code" } else { "" };
+                let v = if waiting { "Try again" } else { "" };
                 return ("Sign in".into(), v.into(), false);
             }
             Row::RankMe => ("Join the leaderboards", String::new(), false),
@@ -882,7 +897,12 @@ impl OnlineScreen {
                 }
                 say.push((
                     "How to sign in",
-                    "Press Start to get a code. Scan it with your phone and sign in there. Your family can share one account, and each person gets their own name.".into(),
+                    if ctx.kiosk {
+                        "Press Start to get a code. Scan it with your phone and sign in there."
+                    } else {
+                        "Press Start. The website opens in your browser, and you sign in with Google. You can also use your phone. Your family can share one account, and each person gets their own name."
+                    }
+                    .into(),
                 ));
                 say.push((
                     "What others see",
@@ -978,15 +998,46 @@ impl OnlineScreen {
 
     fn draw_code(&self, ctx: &Ctx, frame: &mut Frame<'_>, r: Rect, l: &crate::online::Link) {
         let f = &ctx.fonts;
-        let y = panel(ctx, frame, r, "SCAN WITH YOUR PHONE", "");
+        let opened = l.opened == Some(true);
+        let title = if opened {
+            "SIGN IN"
+        } else {
+            "SCAN WITH YOUR PHONE"
+        };
+        let mut y = panel(ctx, frame, r, title, "");
         let rest = Rect::new(r.x, y, r.w, r.y + r.h - y);
         if let Some(e) = &l.error {
             return empty(ctx, frame, rest, e);
         }
         let Some((_, qr)) = &self.qr else {
-            return empty(ctx, frame, rest, "Getting a code");
+            return empty(ctx, frame, rest, "One moment");
         };
         let cx = r.x + r.w * 0.5;
+        if opened {
+            let head = "Continue in your browser";
+            text(
+                frame,
+                f.bold,
+                head,
+                cx,
+                y + 26.0,
+                34.0,
+                WHITE,
+                Align::Center,
+            );
+            let or = "Or scan this with your phone:";
+            text(
+                frame,
+                f.medium,
+                or,
+                cx,
+                y + 68.0,
+                24.0,
+                soft(),
+                Align::Center,
+            );
+            y += 84.0;
+        }
         // Whole pixels per module, with the quiet border scanners need.
         let n = qr.size() + 8;
         let px = (440.0 / n as f32).floor();
@@ -1025,7 +1076,11 @@ impl OnlineScreen {
             Align::Center,
         );
         cy += 70.0;
-        let what = "Sign in on your phone and choose your name. This screen then continues.";
+        let what = if opened {
+            "Your browser shows the same code. When you're done there, this screen continues."
+        } else {
+            "Sign in on your phone and choose your name. This screen then continues."
+        };
         text(frame, f.medium, what, cx, cy, 24.0, soft(), Align::Center);
     }
 

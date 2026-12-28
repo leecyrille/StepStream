@@ -107,13 +107,16 @@ pub struct Entry {
 /// What a ranking is up to: `None` while it loads.
 type Loaded = Option<Result<Board, String>>;
 
-/// A profile being connected: the code to open on a phone.
+/// A profile being connected: the page to open in the browser, or by code on
+/// a phone.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Link {
     pub profile: String,
     /// Empty until the server gave one.
     pub code: String,
     pub url: String,
+    /// The page was opened in this PC's browser; `None`: not tried yet.
+    pub opened: Option<bool>,
     secret: String,
     until: f64,
     next_poll: f64,
@@ -163,6 +166,8 @@ pub struct Online {
     pub note: Option<String>,
     /// Settings or results came in from another PC: screens look again.
     pub changed: bool,
+    /// Somebody signed in, maybe in this PC's browser: back to the game.
+    pub joined: bool,
     count: u32,
 }
 
@@ -183,6 +188,7 @@ impl Online {
             looked_at: f64::MIN,
             note: None,
             changed: false,
+            joined: false,
             count: 0,
         }
     }
@@ -273,6 +279,7 @@ impl Online {
             profile: profile.into(),
             code: String::new(),
             url: String::new(),
+            opened: None,
             secret: String::new(),
             until: f64::MAX,
             next_poll: f64::MAX,
@@ -291,6 +298,15 @@ impl Online {
             None,
             json!({ "label": format!("{pc} ({profile})") }),
         );
+    }
+
+    /// The page to sign in on, once, when there is one to open. Only ever the
+    /// server's own.
+    pub fn page_to_open(&mut self) -> Option<&mut Link> {
+        let home = format!("{}/", self.server.as_deref()?);
+        self.link
+            .as_mut()
+            .filter(|l| l.opened.is_none() && l.url.starts_with(&home))
     }
 
     // ---- what goes online ------------------------------------------------------
@@ -928,9 +944,17 @@ impl Online {
                 match result {
                     Ok(v) => match v["token"].as_str() {
                         Some(token) => {
+                            self.joined = l.opened == Some(true);
                             self.link = None;
-                            self.note = None;
                             self.accounts.connect(&profile, token, &v["me"], now_unix());
+                            self.note = self.account(&profile).and_then(|a| a.ranked).map(|r| {
+                                if r {
+                                    "You're signed in. Songs you play from now on go on the leaderboards."
+                                } else {
+                                    "You're signed in. Your scores and settings now sync between your PCs."
+                                }
+                                .into()
+                            });
                             self.watch.remove(&profile);
                             self.boards.clear();
                             self.tell_tokens();

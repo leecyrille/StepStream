@@ -6,8 +6,8 @@ possible, and results that follow a player to another PC. Settings follow too, w
 to export or import.
 
 **State:** the server is at https://stepstreamgame.com (the game's new name is StepStream; Lee,
-Dec 26). Nobody can sign in before the sign-in ways are set up, and the game shows nothing online
-until it is built with the server's address.
+Dec 26), and players can sign in with Google (Dec 28). The game shows nothing online until it is
+built with the server's address. The Windows builds of `ci.yml` are, releases aren't yet.
 
 | where | what |
 |---|---|
@@ -52,13 +52,27 @@ Up/Down pick a row, Left/Right change it, Start acts.
   only, 1X only), song speed (100% and faster, or below), pages, report a name. A player
   who is further down sees their own place with the neighbours under the page.
 - Player: every profile on this PC, those playing now first, so a parent can set a child's.
-  "Sign in" shows a code to scan or type on a phone, where somebody signs in and says which of
-  the account's names the profile plays as. Then the profile's switches (next section), what
+  "Sign in": see below. Then the profile's switches (next section), what
   others see, "Sync settings", going back to earlier settings, sign out. Names, data
   download and deleting the account are on the website.
 - Results: a tag with the place, and for 1 and 2 players what is missing to the next one.
 - Guests, quick play and the traditional menu have no account. Nothing is sent before a
   profile is connected.
+
+### Signing in
+Lee, Dec 28: "This needs to be easier", and "It should be able to trigger the login from the game".
+1. In the game, "Sign in" opens the website in this PC's browser, with the code in the address, so
+   nobody types it. Only an address on the game's own server is opened. The screen also shows the code to scan
+   or type on a phone, for a PC without a browser or keyboard. A kiosk shows only that.
+2. On the website: continue with Google, unless this browser is signed in already. Somebody new
+   chooses a name, and **"Join the leaderboards" or "Sync only"**, on one page. Somebody known picks who
+   is playing, with one button when there is one player. The page shows the code and the PC's name to compare with
+   the game: a code sent by a stranger would sign in the stranger's game.
+3. The game notices within a few seconds, comes back to the front, and says what now goes online.
+
+The website never fills in a name. It says that others see it and that it doesn't have to be a
+real one, and a name can be changed freely until its player has made the choice in step 2.
+Somebody who signs in on the website first is told there how to go on in the game.
 
 ## Several people, one PC
 Lee, Dec 26: a family shares a PC, and each profile says for itself what goes online ("if you
@@ -66,8 +80,8 @@ don't want the kids scores to go online, you can toggle them off").
 - **An account holds up to 6 players** (`PLAYERS_MAX`, so names can't be hoarded). A player is a
   name with its scores, results and settings, and belongs to one account. Each profile on a PC
   is connected to one player. Nobody else sees which players share an account.
-- **Nothing is sent before a choice.** Right after connecting the game asks: "Join the leaderboards"
-  or "Sync only" (results and settings, seen by nobody else). Songs played before that
+- **Nothing is sent before a choice.** The website asks while signing in, and the game does when it
+  wasn't answered there: "Join the leaderboards" or "Sync only" (results and settings, seen by nobody else). Songs played before that
   are never ranked. Results from before do go to the player's other PCs, if any sync is chosen.
 - **Online on this PC** (the profile's switch, on this PC only): off, and nothing of the profile leaves
   this PC. Plays that still wait to be ranked are dropped. When it is turned on again, results
@@ -134,7 +148,7 @@ Synced data is private and has nothing to do with what others see.
   account id (or of the address) is kept. No email address, real name or IP address is stored.
 - Usernames are unique without regard to case, spaces and lookalike characters. Vulgar,
   political and offensive ones are refused by a filter, and
-  players can report what gets through. A name can change every 30 days.
+  players can report what gets through. A name can change every 30 days, once it is in use.
 - Others see the name and scores. The skill profile only when the player shares it, and it is
   deleted when they stop.
 - The website has a download of everything, and deleting the account deletes all of it at once.
