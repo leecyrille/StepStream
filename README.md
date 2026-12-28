@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://github.com/leecyrille/StepStream/releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows%20x64-ff2d95?style=for-the-badge&logo=windows&logoColor=white"></a>
   &nbsp;
-  <a href="docs/BATOCERA.md"><img alt="Batocera and Linux" src="https://img.shields.io/badge/Batocera%20%2F%20Linux-x86__64%20%C2%B7%20arm64-ff2d95?style=for-the-badge&logo=linux&logoColor=white"></a>
+  <a href="docs/LINUX.md"><img alt="Batocera and Linux" src="https://img.shields.io/badge/Batocera%20%2F%20Linux-x86__64%20%C2%B7%20arm64-ff2d95?style=for-the-badge&logo=linux&logoColor=white"></a>
   &nbsp;
   <a href="https://github.com/leecyrille/StepStream/releases/download/v0.1.0/STEPcraft-Starter-Songs.zip"><img alt="Free starter songs" src="https://img.shields.io/badge/Starter%20songs-16%20free%20songs-2ed18a?style=for-the-badge"></a>
 </p>
@@ -172,22 +172,27 @@ Each profile on your PC has its own switch for this.
 
 ## Download and play (Batocera and Linux)
 
-**Batocera:** on the Batocera machine (over SSH: `ssh root@batocera.local`, password `linux`) run
-```
-curl -fsSL https://raw.githubusercontent.com/leecyrille/StepStream/main/packaging/batocera/install.sh | bash
-```
-then Start > Game settings > Update gamelists, and StepStream is in **Ports**. It installs the game
-with its songs, the starter songs and the visualizer presets; songs go in `/userdata/roms/stepcraft`. No SSH? Unzip
-**`STEPcraft-batocera-x86_64.zip`** into `roms\ports` on the `\\BATOCERA\share` network share.
-Full steps, Raspberry Pi notes and troubleshooting: [docs/BATOCERA.md](docs/BATOCERA.md).
+**New to Linux, or setting up an arcade cabinet?** [docs/LINUX.md](docs/LINUX.md) has the steps for each system.
 
-**Other Linux (x86_64, or arm64 such as a Raspberry Pi 4/5 with a 64-bit OS):** download
-**`StepStream-linux-x64.zip`** (or **`StepStream-linux-arm64.zip`**) from the
-[latest release](https://github.com/leecyrille/StepStream/releases/latest), unzip it somewhere you own
-and open **StepStream Unlocked** (or **StepStream Locked** for everyday play, a **StepStream Kiosk** one for a public cabinet). Settings and songs live in
-`~/.config/stepcraft`; `./stepcraft shortcuts` adds menu entries. Linux, Batocera and Windows
-builds all update themselves the same way. (The v0.1.0 release has `.tar.gz` Linux packages
-without the launchers: run `./stepcraft --unlocked` there.)
+| Your system | Get this |
+|---|---|
+| Ubuntu, Linux Mint, Debian | [StepStream-linux-x64.deb](https://github.com/leecyrille/StepStream/releases/latest/download/StepStream-linux-x64.deb): double-click it and install |
+| Raspberry Pi OS (64-bit) | [StepStream-linux-arm64.deb](https://github.com/leecyrille/StepStream/releases/latest/download/StepStream-linux-arm64.deb), or the command below |
+| Batocera on a PC or a Raspberry Pi | the command below, or [by hand](docs/BATOCERA.md#install-by-hand-no-ssh) |
+| Steam Deck, Bazzite, Fedora | [StepStream-linux-x64.flatpak](https://github.com/leecyrille/StepStream/releases/latest/download/StepStream-linux-x64.flatpak) |
+| Any other | the command below, or `StepStream-linux-x64.zip` / `StepStream-linux-arm64.zip` from the [latest release](https://github.com/leecyrille/StepStream/releases/latest) |
+
+This one command works on all of them. It finds out what it runs on and installs the right version:
+```
+wget -qO- https://raw.githubusercontent.com/leecyrille/StepStream/main/packaging/install.sh | bash
+```
+(On Batocera, or if it says `wget` is not found: the same with `curl -fsSL` instead of `wget -qO-`.)
+
+On Batocera, run it over SSH (`ssh root@batocera.local`, password `linux`), then choose Start > Game settings >
+Update gamelists, and StepStream is in **Ports**. It also adds the starter songs and the visualizer presets. Songs go in
+`/userdata/roms/stepcraft`. Full steps, Raspberry Pi notes and troubleshooting: [docs/BATOCERA.md](docs/BATOCERA.md).
+
+Settings and songs live in `~/.config/stepcraft`. Every version updates itself, the .deb and the Flatpak too.
 
 ### What has been tested on Linux
 
@@ -195,17 +200,20 @@ So far only in virtual machines, on x86_64, with a simulated Xbox controller (De
 
 | | Batocera 43.1 | Ubuntu 26.04 desktop (GNOME, Wayland) |
 |---|---|---|
-| Install | the one-line installer, from the release | the release zip, unpacked |
-| Start and quit | from the Ports menu, with the pad | yes |
+| Install | the one command | the .deb by double-click, and the one command |
+| Start and quit | from the Ports menu, with the pad | from the applications menu |
+| Kiosk that starts by itself | not tried | yes, with automatic login |
 | Play a song; training mode (newer than the release, from the main branch) | yes | yes |
-| Updating itself | 0.3.0 to 20261225_1552 | failed: needed `curl`, which Ubuntu doesn't come with. The next release also works with `wget`; until then, `sudo apt install curl` |
+| Updating itself | 0.3.0 to 20261225_1552 | not tried again since it learned to use `wget` (Ubuntu has no `curl`) |
 | projectM visualizer | no Vulkan in the VM, so the built-in one ran | yes |
 
 On a real **Raspberry Pi 4** (4 GB, Batocera 43.1, overclocked to 2.1 GHz with the GPU at 750 MHz, passively
 cooled in a FLIRC case): installing, menus, songs, sound,
 a simulated dance pad and updating itself work. Frame rates: [Raspberry Pi 4: 60 and 120 fps](#raspberry-pi-4-60-and-120-fps).
 
-Not tested yet: other real Linux and Batocera machines, real dance pads and arcade encoders on
+The .deb and the Flatpak are also installed and started by themselves on every change, on Ubuntu 22.04.
+
+Not tested yet: Linux Mint, Debian, Raspberry Pi OS, Steam Deck, Bazzite and Fedora, other real Linux and Batocera machines, real dance pads and arcade encoders on
 Linux, audio timing there, and arm64 boards other than the Pi 4.
 
 **If you try it on one of these, please say how it went**, good or bad, in an

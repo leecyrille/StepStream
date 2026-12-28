@@ -6,6 +6,8 @@
 //!   administrator needed).
 //! * Linux with a desktop: a hidden `.desktop` file, made the default with
 //!   `xdg-mime`. Batocera has no desktop and no browser, so nothing there.
+//!   The .deb and the Flatpak bring such a file themselves; the Flatpak has
+//!   only that one.
 //!
 //! It also remembers how the game was started ([`Launch`]), because a click
 //! on a link can't say whether this is the locked or the unlocked game.
@@ -81,6 +83,12 @@ pub fn started(args: &PlayArgs, config: &Path) {
         Ok(e) if usual && !crate::update::is_dev_build(&e) => e,
         _ => return,
     };
+    if crate::package::is_flatpak() {
+        return;
+    }
+    // Not an updated copy of a system package: it has no songs of its own and
+    // goes away with the next package. The package starts it.
+    let exe = crate::package::program().unwrap_or(exe);
     if let Err(e) = register(&exe, config) {
         log::warn!("song links: {e}");
     }

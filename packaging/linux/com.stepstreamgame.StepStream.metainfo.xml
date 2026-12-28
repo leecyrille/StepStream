@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.stepstreamgame.StepStream</id>
+  <name>StepStream</name>
+  <summary>Dance game for dance pads, controllers and keyboards</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="com.pactotech">
+    <name>PactoTech</name>
+  </developer>
+  <description>
+    <p>
+      A clean dance game for one to four players, on dance pads, controllers or a keyboard. It comes with
+      songs of its own, and plays song packs made for StepMania, ITGmania and OutFox.
+    </p>
+    <p>
+      It rates every song, learns how well you play and suggests songs that fit you. New to it? Training
+      starts from the first step. It keeps itself up to date.
+    </p>
+  </description>
+  <launchable type="desktop-id">com.stepstreamgame.StepStream.desktop</launchable>
+  <url type="homepage">https://stepstreamgame.com</url>
+  <url type="bugtracker">https://github.com/leecyrille/StepStream/issues</url>
+  <url type="vcs-browser">https://github.com/leecyrille/StepStream</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>The song list, with how well each song fits you</caption>
+      <image>https://raw.githubusercontent.com/leecyrille/StepStream/main/docs/screenshots/song-wheel.jpg</image>
+    </screenshot>
+    <screenshot>
+      <caption>One player in a song</caption>
+      <image>https://raw.githubusercontent.com/leecyrille/StepStream/main/docs/screenshots/gameplay.jpg</image>
+    </screenshot>
+    <screenshot>
+      <caption>Up to four players</caption>
+      <image>https://raw.githubusercontent.com/leecyrille/StepStream/main/docs/screenshots/gameplay-4p.jpg</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>

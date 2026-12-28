@@ -55,6 +55,7 @@ pub mod nonstop;
 pub mod notes;
 pub mod online;
 pub mod pace;
+pub mod package;
 pub mod pads;
 pub mod playlog;
 pub mod pressed;

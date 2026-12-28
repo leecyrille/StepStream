@@ -1825,6 +1825,37 @@ Packages:
   Windows-made zips (backslash paths) extract correctly.
 User steps: docs/BATOCERA.md.
 
+### The .deb and the Flatpak
+Lee, Dec 28: people who would not normally use Linux are trying it, because of AI and because of arcade
+cabinets, so installing should be "whatever is easiest for each". User steps: docs/LINUX.md.
+- `StepStream-linux-x64.deb` / `StepStream-linux-arm64.deb` (`packaging/linux/deb.sh`) for Ubuntu 22.04,
+  Linux Mint 21, Debian 12, Raspberry Pi OS (64-bit, 2023) and newer: double-click, install, it is in the menu.
+  The game with its songs is in `/opt/stepstream`, `/usr/bin/stepstream` links to it. Hard needs are glibc 2.35,
+  libgcc and ALSA; Vulkan, OpenGL and PipeWire's ALSA plugin are recommended, so apt adds them where missing.
+- `StepStream-linux-x64.flatpak` (`packaging/linux/flatpak.sh`), one file for Steam Deck, Bazzite and Fedora.
+  Runtime `org.freedesktop.Platform` 25.08. It may use every device (pads), the network, the home folder, other
+  drives and GNOME's network mounts (song packs). Its config is in `~/.var/app/com.stepstreamgame.StepStream/config/stepcraft`.
+  Not on Flathub: since October 2026 Flathub accepts apps made with AI if that is disclosed, but the manifest and
+  the submission must be written by a person.
+- Both are made from the finished `StepStream-linux-*.zip` (`packaging/linux/tree.sh`), so they hold the same files.
+  One menu entry, **StepStream**, opens `--unlocked`; Locked, 1 Pad, 2 Pads and the kiosks are in its right-click menu.
+  The id is `com.stepstreamgame.StepStream`.
+- Updates: a file `installed-by-system` beside the program says that the system owns the folder
+  (`crates/stepcraft/src/package.rs`). The updater then unpacks a new version into `<config>/updates/game`, and the
+  installed program hands over to that copy (Unix `exec`, same arguments) as long as it is the newer one. The copy
+  uses the package's songs (`STEPCRAFT_PACKAGE_DIR`). Installing a newer package deletes the copy. If the copy can't
+  start, the installed game runs.
+- `packaging/install.sh`: one command for every Linux. Batocera gets `packaging/batocera/install.sh`, systems with
+  apt the .deb, all others the zip in `~/.local/share/StepStream` with menu entries (also when a release has no
+  .deb). It checks the release's checksum, and says in plain words what is wrong on a 32-bit or too old system.
+  `--kiosk 1|2|all|off` starts a kiosk at login through `~/.config/autostart`.
+- `linux.yml` installs both packages, starts the game from them and removes the .deb again.
+- Tried by hand on Dec 28 in virtual machines: Ubuntu 26.04 (App Center opens a double-clicked .deb, says
+  "Potentially unsafe" and wants Install twice, then the password; the menu entry; the command with `wget`, as Ubuntu
+  has no curl; the kiosk after an automatic login) and the command on Batocera 43.1. A real update of an
+  installed .deb, and the cleanup after a newer package, in the build container. Not tried: Linux Mint, Debian, Raspberry Pi OS, Steam Deck,
+  Bazzite, Fedora.
+
 **Tested on a Raspberry Pi 4** (4 GB, Batocera 43.1, Dec 2026; CPU overclocked to 2.1 GHz and
 GPU to 750 MHz, so a stock Pi is slower; passively cooled in a FLIRC case). Vulkan (V3DV) through sway.
 60 Hz at 1080p also ran on the real output into a NanoKVM; the rows below used a stand-in
@@ -2022,7 +2053,10 @@ it". A song's page on the website has the button; the game's side is `src/song_l
 - **Taking the links:** every start of a game somebody plays with the usual config folder makes
   it the program for `stepstream://` links, so a moved or updated game keeps working. Windows:
   `HKEY_CURRENT_USER\Software\Classes\stepstream`. Linux with a desktop:
-  `~/.local/share/applications/stepstream-link.desktop` and `xdg-mime`. Not on Batocera (no
+  `~/.local/share/applications/stepstream-link.desktop` and `xdg-mime`; a .deb registers the installed
+  program, never the updated copy it hands over to. The .deb and the Flatpak also come with
+  `com.stepstreamgame.StepStream.Link.desktop`, so links work before the first start; it is the only way in a
+  Flatpak. Not on Batocera (no
   desktop, no browser), in a kiosk (which ignores links too), in scripted runs or in a
   developer's own build.
 
@@ -2559,8 +2593,10 @@ updater says "No release is built for this system" there. Code: `crates/stepcraf
   Ports `.sh` launchers outside it don't change, so they keep the name they were
   installed with); `install.sh` still works too, and swaps STEPcraft launchers for
   StepStream ones unless `batocera.conf` starts an old one.
+- The .deb and the Flatpak can't write to their own folder and keep updates in the config folder instead: see
+  "The .deb and the Flatpak".
 - Never installs over a development build (the exe sits in a Cargo `target`
-  folder) or into a folder it can't write to (Program Files, a distro package):
+  folder) or into a folder it can't write to (Program Files):
   Settings then shows the new version with the reason, and the update is
   installed by hand.
 - Settings > Updates (Unlocked): the mode, the version with a button (Check now /
@@ -2578,7 +2614,7 @@ name. 0.1.0 to 0.3.0 came before this. Two places can't hold the label itself:
 Releasing: run `scripts/version.sh set`, write `docs/releases/<label>.md`, merge,
 push the tag `scripts/version.sh tag` prints. `.github/workflows/release.yml` checks the tag matches the crate
 version (else the updated game would think it is still old and update forever),
-builds the three updater zips (`scripts/package.sh`; Windows is cross-built with
+builds the .deb files, the Flatpak and the three updater zips (`scripts/package.sh`; Windows is cross-built with
 mingw-w64; projectM comes from `packaging/projectm/build.sh`, for Windows in a job of its
 own on a Windows runner) and the two Batocera zips, and the zips with the songs ("Songs in the download"), writes `SHA256SUMS.txt` over all of them and
 publishes them, with `docs/releases/<label>.md` as the notes when it exists. Other

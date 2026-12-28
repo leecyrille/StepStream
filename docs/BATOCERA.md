@@ -7,9 +7,9 @@ things go:
 
 | | Desktop Linux | Batocera |
 |---|---|---|
-| Package | `STEPcraft-linux-x64.zip` / `-arm64.zip` | `STEPcraft-batocera-<arch>.zip` |
-| Game | anywhere you unpack it | `/userdata/roms/ports/.data/STEPcraft` |
-| Started from | a terminal or `stepcraft shortcuts` | EmulationStation > Ports > StepStream |
+| Package | [.deb, Flatpak or zip](LINUX.md) | `STEPcraft-batocera-<arch>.zip` |
+| Game | `/opt/stepstream` (.deb), or anywhere you unpack the zip | `/userdata/roms/ports/.data/STEPcraft` |
+| Started from | the applications menu | EmulationStation > Ports > StepStream |
 | Settings, scores, presets, log | `~/.config/stepcraft` | `/userdata/system/configs/stepcraft` |
 | Songs | `~/.config/stepcraft/Songs` or Settings > Songs | `/userdata/roms/stepcraft` (and `/userdata/roms/stepmania` if you have it) |
 
@@ -41,7 +41,7 @@ StepStream writes is under `/userdata`, so Batocera upgrades keep it.
    (Use the IP address from Main menu > Network if `batocera.local` isn't found.)
 3. Run the installer:
    ```
-   curl -fsSL https://raw.githubusercontent.com/leecyrille/StepStream/main/packaging/batocera/install.sh | bash
+   curl -fsSL https://raw.githubusercontent.com/leecyrille/StepStream/main/packaging/install.sh | bash
    ```
    It downloads the right build for the machine, installs it into Ports with its own songs, adds the
    16 free starter songs to `/userdata/roms/stepcraft` and the

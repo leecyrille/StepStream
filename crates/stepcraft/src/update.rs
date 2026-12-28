@@ -12,6 +12,10 @@
 //!   copied in, and the game started again with the same arguments. The
 //!   `.old` files are deleted at the start after that. Any failure puts the
 //!   old files back.
+//! - A game the system installed (a .deb or Flatpak: [`crate::package`]) can't
+//!   write to its own folder. There the staged files become the player's own
+//!   copy in `<config>/updates/game`, and the installed game hands over to it
+//!   for as long as it is the newer one ([`own_copy`]).
 //! - Settings > Updates shows the state, checks now, and restarts into a
 //!   staged update ([`request_restart`]).
 //!
@@ -166,6 +170,9 @@ struct State {
     updated_from: Option<String>,
     /// `.old` files left by the last install, deleted at the next start.
     cleanup: Vec<PathBuf>,
+    /// The version of the player's own copy in [`copy_dir`], when the game
+    /// came as a system package.
+    copy: Option<String>,
 }
 
 fn updates_dir(config: &Path) -> PathBuf {
@@ -187,6 +194,11 @@ fn save_state(config: &Path, state: &State) -> Result<()> {
 
 fn staged_dir(config: &Path, version: Version) -> PathBuf {
     updates_dir(config).join(version.to_string())
+}
+
+/// The player's own, newer copy of a game that the system installed.
+fn copy_dir(config: &Path) -> PathBuf {
+    updates_dir(config).join("game")
 }
 
 /// Drops a downloaded update that hasn't been installed (updates turned off).
@@ -243,6 +255,14 @@ pub(crate) fn is_dev_build(dir: &Path) -> bool {
     })
 }
 
+/// Why this game can't take updates, if it can't.
+fn cannot_update() -> Option<String> {
+    if crate::package::dir().is_some() {
+        return None; // updates go into the player's own copy
+    }
+    install_dir().err()
+}
+
 // ---- installing ----------------------------------------------------------------------
 
 /// Installs a staged update into the install folder and starts the new
@@ -258,6 +278,12 @@ pub fn apply_staged(config: &Path) -> Result<bool> {
         save_state(config, &state)?;
     }
     if std::env::var_os(NO_UPDATE_ENV).is_some() {
+        return Ok(false);
+    }
+    if let Some(package) = crate::package::dir() {
+        if let Some(copy) = own_copy(config, &mut state, Version::current())? {
+            hand_over(&copy, &package);
+        }
         return Ok(false);
     }
     let Some(version) = state.staged.as_deref().and_then(Version::parse) else {
@@ -289,6 +315,10 @@ pub fn apply_staged(config: &Path) -> Result<bool> {
     state.staged = None;
     state.updated_from = Some(version_label().to_string());
     state.cleanup = olds;
+    if fs::canonicalize(copy_dir(config)).is_ok_and(|d| d == dir) {
+        // The player's own copy updated itself (Settings > "Restart to install").
+        state.copy = Some(version.to_string());
+    }
     save_state(config, &state)?;
     let _ = fs::remove_dir_all(&staged);
 
@@ -310,6 +340,63 @@ pub fn apply_staged(config: &Path) -> Result<bool> {
         log::info!("updated game exited: {status}");
         Ok(true)
     }
+}
+
+/// For a game the system installed as version `installed`: turns a staged
+/// update into the player's own copy, and gives that copy's folder when it is
+/// newer than the installed game. An older copy (the package itself was
+/// updated) is deleted.
+fn own_copy(config: &Path, state: &mut State, installed: Version) -> Result<Option<PathBuf>> {
+    let dir = copy_dir(config);
+    let version = |s: &Option<String>| s.as_deref().and_then(Version::parse);
+    let mut have = version(&state.copy).filter(|_| dir.join(GAME).is_file());
+    if let Some(v) = version(&state.staged) {
+        let staged = staged_dir(config, v);
+        if v > have.unwrap_or(installed).max(installed) && staged.join(GAME).is_file() {
+            if dir.exists() {
+                fs::remove_dir_all(&dir).with_context(|| format!("removing {}", dir.display()))?;
+            }
+            fs::rename(&staged, &dir).with_context(|| format!("moving {}", staged.display()))?;
+            let before = have.unwrap_or(installed);
+            state.updated_from = Some(before.max(installed).to_string());
+            have = Some(v);
+        } else {
+            let _ = fs::remove_dir_all(&staged);
+        }
+    }
+    let newer = have.filter(|v| *v > installed);
+    if newer.is_none() && dir.exists() {
+        let _ = fs::remove_dir_all(&dir);
+    }
+    let copy = newer.map(|v| v.to_string());
+    if state.staged.is_some() || state.copy != copy {
+        state.staged = None;
+        state.copy = copy;
+        save_state(config, state)?;
+    }
+    Ok(newer.map(|_| dir))
+}
+
+/// The game's program inside a Linux release.
+const GAME: &str = "stepcraft";
+
+/// Runs the player's own copy in this process's place, with the same
+/// arguments. Only returns if it can't start; the installed game then runs.
+fn hand_over(copy: &Path, package: &Path) {
+    let exe = copy.join(GAME);
+    log::info!("handing over to the newer copy in {}", copy.display());
+    let mut cmd = Command::new(&exe);
+    cmd.args(std::env::args_os().skip(1))
+        .env(crate::package::DIR_ENV, package);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        let err = cmd.exec();
+        log::warn!("can't start {}: {err}", exe.display());
+    }
+    // Packages are Linux only.
+    #[cfg(not(unix))]
+    let _ = cmd;
 }
 
 /// Copies every file under `src` into `dst` (same relative paths). A file
@@ -599,11 +686,11 @@ fn check(config: &Path, force: bool, download: bool, status: &Mutex<Status>) -> 
     if staged == Some(latest) {
         return Ok(Status::Ready(latest));
     }
-    let can_install = install_dir().err();
-    let Some(release) = release.filter(|_| download && can_install.is_none()) else {
+    let blocked = cannot_update();
+    let Some(release) = release.filter(|_| download && blocked.is_none()) else {
         // `notify`, an install that can't update itself, or seen by an
         // earlier run's check (downloaded at the next check).
-        return Ok(Status::Available(latest, can_install));
+        return Ok(Status::Available(latest, blocked));
     };
     *status.lock().unwrap() = Status::Downloading(latest);
     stage(config, &release, &asset)?;
@@ -946,6 +1033,72 @@ mod tests {
         discard_staged(config);
         assert!(!staged_dir(config, v).exists());
         assert_eq!(load_state(config).staged, None);
+    }
+
+    #[test]
+    fn a_package_updates_into_the_players_own_copy() {
+        let tmp = tempfile::tempdir().unwrap();
+        let config = tmp.path();
+        let installed = Version(20270105, 907, 0);
+        let newer = Version(20270201, 1200, 0);
+        let newest = Version(20270301, 1200, 0);
+        let stage = |v: Version| {
+            let dir = staged_dir(config, v);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join(GAME), v.to_string()).unwrap();
+            let mut state = load_state(config);
+            state.staged = Some(v.to_string());
+            save_state(config, &state).unwrap();
+        };
+        let start = |installed: Version| {
+            let mut state = load_state(config);
+            own_copy(config, &mut state, installed).unwrap()
+        };
+
+        // Nothing downloaded: the installed game runs.
+        assert_eq!(start(installed), None);
+
+        // A download becomes the copy, and stays in use at later starts.
+        stage(newer);
+        let copy = copy_dir(config);
+        assert_eq!(start(installed), Some(copy.clone()));
+        assert_eq!(
+            fs::read_to_string(copy.join(GAME)).unwrap(),
+            newer.to_string()
+        );
+        assert_eq!(load_state(config).staged, None);
+        assert_eq!(take_updated_from(config), Some(installed.to_string()));
+        assert_eq!(start(installed), Some(copy.clone()));
+        assert_eq!(take_updated_from(config), None);
+
+        // The next download replaces it.
+        stage(newest);
+        assert_eq!(start(installed), Some(copy.clone()));
+        assert_eq!(
+            fs::read_to_string(copy.join(GAME)).unwrap(),
+            newest.to_string()
+        );
+        assert_eq!(take_updated_from(config), Some(newer.to_string()));
+
+        // A stale download never replaces something newer.
+        stage(newer);
+        assert_eq!(start(installed), Some(copy.clone()));
+        assert_eq!(
+            fs::read_to_string(copy.join(GAME)).unwrap(),
+            newest.to_string()
+        );
+        assert!(!staged_dir(config, newer).exists());
+
+        // The package itself was updated: the copy goes.
+        assert_eq!(start(newest), None);
+        assert!(!copy.exists());
+        assert_eq!(load_state(config).copy, None);
+
+        // A copy without its program (deleted by hand) isn't used.
+        stage(newer);
+        assert!(start(installed).is_some());
+        fs::remove_file(copy.join(GAME)).unwrap();
+        assert_eq!(start(installed), None);
     }
 
     #[test]

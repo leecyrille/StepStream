@@ -109,13 +109,16 @@ pub fn find_noteskin(name: &str) -> Option<PathBuf> {
 }
 
 /// The songs that came with the game: `Songs` beside the program, in the
-/// downloads that have them (docs/SPEC.md "Songs in the download").
+/// downloads that have them (docs/SPEC.md "Songs in the download"). An updated
+/// copy of a system package has none beside it and uses the package's.
 pub fn included_songs() -> Option<PathBuf> {
-    std::env::current_exe()
-        .ok()?
-        .parent()
+    let exe = std::env::current_exe().ok()?;
+    exe.parent()
+        .map(Path::to_path_buf)
+        .into_iter()
+        .chain(crate::package::handed_over_from())
         .map(|d| d.join("Songs"))
-        .filter(|d| d.is_dir())
+        .find(|d| d.is_dir())
 }
 
 /// First existing `name` in [`image_dirs`].

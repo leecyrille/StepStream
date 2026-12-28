@@ -1,0 +1,37 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=StepStream
+GenericName=Dance game
+Comment=Dance game for dance pads, controllers and keyboards
+Exec=stepstream --unlocked
+Icon=com.stepstreamgame.StepStream
+Terminal=false
+Categories=Game;ArcadeGame;
+Keywords=dance;pad;rhythm;music;arcade;stepmania;
+StartupWMClass=stepcraft
+Actions=locked;one-pad;two-pads;kiosk-one-pad;kiosk-two-pads;kiosk-all-pads;
+
+[Desktop Action locked]
+Name=Everyday play, no settings (Locked)
+Exec=stepstream --locked
+
+[Desktop Action one-pad]
+Name=1 Pad + Profiles
+Exec=stepstream --unlocked --pads=1
+
+[Desktop Action two-pads]
+Name=2 Pads + Profiles
+Exec=stepstream --unlocked --pads=2
+
+[Desktop Action kiosk-one-pad]
+Name=Kiosk 1 Pad (Alt+F4 closes it)
+Exec=stepstream --kiosk --pads=1
+
+[Desktop Action kiosk-two-pads]
+Name=Kiosk 2 Pad (Alt+F4 closes it)
+Exec=stepstream --kiosk --pads=2
+
+[Desktop Action kiosk-all-pads]
+Name=Kiosk All Pads (Alt+F4 closes it)
+Exec=stepstream --kiosk
