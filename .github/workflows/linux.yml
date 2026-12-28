@@ -161,7 +161,9 @@ jobs:
           # What the game's updater downloads with.
           flatpak run --command=sh $app -c "command -v curl || command -v wget"
           # Links from the website.
-          grep -r -- "--open @@u %u @@" ~/.local/share/flatpak/exports/share/applications/
+          link=~/.local/share/flatpak/exports/share/applications/$app.Link.desktop
+          cat "$link"
+          grep -- "--open .*%u" "$link"
           # Song folders on the network.
           flatpak run --command=sh $app -c "command -v gio" || echo "::warning::no gio in the Flatpak runtime"
           shot="$HOME/flatpak.png"
