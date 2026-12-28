@@ -959,6 +959,9 @@ impl Parts {
             if rects.len() < self.images.len() {
                 continue;
             }
+            // Only as tall as they need.
+            let bottom = rects.iter().map(|r| r.y + r.h).max().unwrap_or(0);
+            let h = (bottom + 2).min(h);
             let mut atlas = Image::new(w, h);
             let mut uvs = Vec::new();
             for ((img, inset), r) in self.images.iter().zip(rects) {
