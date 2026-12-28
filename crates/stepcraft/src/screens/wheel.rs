@@ -63,7 +63,6 @@ use crate::hints::Press;
 use crate::images::{Decode, ImageLoader, Job, TextureCache};
 use crate::library::{MenuPick, SongMeta};
 use crate::logo_colors::{LogoColors, LogoFade};
-use crate::songart;
 use crate::theme::{self, pal, player_color, rgb8, H, W};
 use crate::ui::{self, hit, HintStyle};
 use crate::visualizer;
@@ -200,7 +199,7 @@ impl PackArt {
         let banner = songs
             .first()
             .and_then(|&i| ctx.library.songs[i].dir.parent()?.parent())
-            .and_then(songart::find_pack_banner);
+            .and_then(|d| ctx.library.pack_banner(d));
         // One song with a banner from each of the first packs.
         let mut pick: Vec<usize> = Vec::new();
         let mut packs: Vec<&str> = Vec::new();
@@ -238,11 +237,11 @@ impl PackArt {
             .collect();
         dirs.sort_by_cached_key(|d| d.to_string_lossy().to_lowercase());
         dirs.dedup();
-        let mut banner = dirs.iter().find_map(|d| songart::find_pack_banner(d));
+        let mut banner = dirs.iter().find_map(|d| ctx.library.pack_banner(d));
         if banner.is_none() && dirs.len() > 1 {
             let parent = dirs[0].parent();
             if parent.is_some() && dirs.iter().all(|d| d.parent() == parent) {
-                banner = parent.and_then(songart::find_pack_banner);
+                banner = parent.and_then(|d| ctx.library.pack_banner(d));
             }
         }
         let mut pick: Vec<usize> = songs
@@ -648,10 +647,33 @@ impl WheelScreen {
             }
             folders = None;
         }
+        // A song somebody asked for, wherever it is listed.
+        let jump = ctx.wheel_memory.jump.take();
+        let mut overrides = vec![None; session.players()];
+        let mut overrides_song = None;
+        if let Some(j) = &jump {
+            let found = wheel.select_song(&j.song_id)
+                || {
+                    wheel.set_group(0);
+                    wheel.select_song(&j.song_id)
+                }
+                || {
+                    // Outside the players' levels.
+                    wheel.set_show_all(true);
+                    wheel.select_song(&j.song_id)
+                };
+            if found {
+                folders = None;
+                let songs = &wheel.library().songs;
+                overrides_song = songs.iter().position(|s| s.id == j.song_id);
+                if let Some(o) = overrides.get_mut(j.player) {
+                    *o = j.chart;
+                }
+            }
+        }
         if ctx.args.autoplay {
             folders = None;
         }
-        let players = session.players();
         let double_tap = f64::from(g.double_tap_ms) / 1000.0;
         let mut w = WheelScreen {
             wheel,
@@ -660,8 +682,8 @@ impl WheelScreen {
             skills,
             badges,
             style,
-            overrides: vec![None; players],
-            overrides_song: None,
+            overrides,
+            overrides_song,
             flow,
             last_scroll: None,
             last_diff: None,
@@ -1373,7 +1395,13 @@ impl WheelScreen {
         if now {
             self.checked = cur;
             if let Some(song) = cur {
-                if !ctx.library.songs[song].file.is_file() {
+                let meta = &ctx.library.songs[song];
+                if !crate::net::answers(&meta.file) {
+                    if crate::net::is_network(&meta.file) {
+                        let title = meta.summary.title.clone();
+                        ctx.unreachable_song(&title);
+                        return false;
+                    }
                     ctx.remove_missing_song(song);
                     self.reload_library(ctx);
                     return false;
@@ -1392,7 +1420,11 @@ impl WheelScreen {
             let spawned = std::thread::Builder::new()
                 .name("song-check".into())
                 .spawn(move || {
-                    let _ = tx.send(file.is_file());
+                    // A pack that can't be read either is a network folder or
+                    // a stick that went away: the next scan sorts that out.
+                    let pack = file.parent().and_then(|d| d.parent());
+                    let deleted = !file.is_file() && pack.is_some_and(|p| p.is_dir());
+                    let _ = tx.send(!deleted);
                 });
             if spawned.is_ok() {
                 self.checking = Some((id, rx));
@@ -2595,7 +2627,13 @@ impl WheelScreen {
                 Align::Center,
             );
             let r = self.wheel.range();
-            let msg = if ctx.library.songs.is_empty() {
+            let away = ctx.library.roots.iter().find(|r| r.waiting > 0);
+            let msg = if let (true, Some(r)) = (ctx.library.songs.is_empty(), away) {
+                format!(
+                    "Can't reach {}. Its songs come back by themselves when it does.",
+                    Ctx::folder_name(&r.path)
+                )
+            } else if ctx.library.songs.is_empty() {
                 "Add a folder with song packs in StepStream Unlocked, under Settings > Songs. The \"Find more songs\" button there lists places to download packs.".to_string()
             } else if empty && self.search.is_some() {
                 "No song, artist or pack matches your search.".to_string()

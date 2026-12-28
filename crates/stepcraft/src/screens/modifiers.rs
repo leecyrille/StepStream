@@ -528,7 +528,8 @@ impl ModifiersScreen {
                 }
             }
         });
-        let simfile = meta.and_then(|m| match load_song_file(&m.file) {
+        let meta_there = meta.filter(|m| crate::net::answers(&m.file));
+        let simfile = meta_there.and_then(|m| match load_song_file(&m.file) {
             Ok(mut song) => {
                 crate::timing::correct(&ctx.timing, m, &mut song);
                 Some(song)

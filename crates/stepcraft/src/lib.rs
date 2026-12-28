@@ -26,6 +26,7 @@
 //! - [`pads`]: `--pads`, the play modes for a machine's pads.
 //! - [`report`]: "Report a problem", a text to read and paste into an issue.
 //! - [`shortcuts`]: `stepcraft shortcuts` (the launchers as OS shortcuts).
+//! - [`song_link`]: `stepstream://` links, which open a leaderboard song on the wheel.
 //! - [`online`]: the online leaderboard and what follows a player between PCs.
 //! - [`update`]: automatic updates from the GitHub releases.
 //! - [`ui`]: shared drawing helpers (cards, buttons, keycaps, difficulty strips).
@@ -49,6 +50,7 @@ pub mod localtime;
 pub mod logo;
 pub mod logo_colors;
 pub mod moments;
+pub mod net;
 pub mod nonstop;
 pub mod notes;
 pub mod online;
@@ -66,6 +68,7 @@ pub mod shortcuts;
 pub mod sides;
 pub mod skill;
 pub mod skins;
+pub mod song_link;
 pub mod songart;
 pub mod speed;
 pub mod standalone;
