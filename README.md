@@ -260,8 +260,9 @@ In a 50 second song at 120 Hz, at most 5 frames in 600 came late.
 **For 120 fps on a Pi 4:** use a display with a 1280x720 120 Hz mode, and choose that mode in Batocera, which
 usually picks 60 Hz by itself. The steps are in [docs/BATOCERA.md](docs/BATOCERA.md#75-90-or-120-hz). Songs with a video ran at
 about 105 to 113 there until the video was switched off, which happens by itself after a few seconds.
-At 1920x1080 and 60 Hz, songs with a picture or the visualizer dropped no frame in about a minute. With a video, 14 to 26 single
-frames a minute were dropped.
+At 1920x1080 and 60 Hz, songs with a picture or the visualizer dropped no frame in about a minute. With a video it
+dropped single frames, and after 35 to 52 seconds the game switched to a picture by itself, as it does when it can't keep up.
+We're working on it.
 
 #### Next to OutFox, ITGmania and StepMania on the same Pi
 
@@ -308,8 +309,8 @@ We measured this ourselves on December 28, 2026, so read it with these in mind:
 - **Same for all four:** the song (Useful Engine), the arrow speed, autoplay and 30 seconds of play, nearly always three
   times, with vertical sync off. Each game counted its own frames.
 - **No limit is only for measuring:** these numbers show how much room there is, not how smooth it looks. Leave vertical sync
-  on when you play. At 1080p without it, only 34 of about 120 frames per second reached the screen. Held to 60, all 60 did, with a picture or
-  the visualizer. A video drops a few.
+  on when you play. At 1080p without it, only 34 of about 120 frames per second reached the screen. Held to 60, all 60 did,
+  with a picture or the visualizer. A video at 1080p is still too much to hold 60, as described above.
 - **At its best:** the other games had their fastest graphics settings, and Batocera's power mode was High Performance.
   StepStream ran as installed.
 - **Different:** each game drew its own default theme, so they don't draw the same things. StepStream was tuned on this
