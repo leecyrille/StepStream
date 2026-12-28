@@ -190,7 +190,18 @@ struct Logged {
 }
 
 fn read(line: &str) -> Option<Logged> {
-    let v: serde_json::Value = serde_json::from_str(line).ok()?;
+    read_value(&serde_json::from_str(line).ok()?)
+}
+
+/// The percent score of a line of the play log under `timing`; `None` for one
+/// that wasn't saved.
+pub fn percent_of(line: &serde_json::Value, timing: JudgeTiming) -> Option<f64> {
+    let l = read_value(line)?;
+    let (_, score) = l.scores.into_iter().find(|(t, _)| *t == timing)?;
+    Some(score.percent)
+}
+
+fn read_value(v: &serde_json::Value) -> Option<Logged> {
     let (chart, setup, result) = (&v["chart"], &v["setup"], &v["result"]);
     let n = |v: &serde_json::Value| v.as_u64().unwrap_or(0) as u32;
     let changed = result["level_changes"]
@@ -201,8 +212,8 @@ fn read(line: &str) -> Option<Logged> {
     }
     let events = v["events"].as_array()?;
     let steps: Vec<Judged> = events.iter().filter_map(Judged::from_json).collect();
-    let rates = moments::rates_of(&v);
-    let played_with = moments::windows_of(&v);
+    let rates = moments::rates_of(v);
+    let played_with = moments::windows_of(v);
     let others = events.iter().filter_map(|e| e["k"].as_str());
     let played = Played::new(&steps, others, &rates, &played_with);
     let rate = moments::average_rate(&steps, &rates);
@@ -225,7 +236,7 @@ fn read(line: &str) -> Option<Logged> {
         music_rate: rate_mod.then_some(rate as f32),
         achieved: v["time"].as_u64()?,
     };
-    let timing = moments::timing_of(&v);
+    let timing = moments::timing_of(v);
     let text = |v: &serde_json::Value| v.as_str().map(str::to_string);
     Some(Logged {
         profile: text(&v["profile"])?,
@@ -235,7 +246,7 @@ fn read(line: &str) -> Option<Logged> {
             difficulty: text(&chart["difficulty"])?,
             rate_mod,
             speed: SpeedTier::Any,
-            side: Some(moments::side_of(&v)),
+            side: Some(moments::side_of(v)),
             // Not in lines from before Dec 26, 2026.
             steps: text(&chart["steps"]).unwrap_or_default(),
         },

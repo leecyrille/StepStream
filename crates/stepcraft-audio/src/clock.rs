@@ -69,6 +69,12 @@ impl SongClock {
         self.last_instant = None;
     }
 
+    /// The time counted from another moment, `by` seconds away (the raw
+    /// positions move with it): nothing else changes.
+    pub fn shift(&mut self, by: f64) {
+        self.last_output += by;
+    }
+
     /// The last value returned.
     pub fn last(&self) -> f64 {
         self.last_output

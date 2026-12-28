@@ -52,6 +52,9 @@ pub struct PreviewConfig {
     /// `start`). Lets the song wheel start mid-song, play to the end, then
     /// loop the whole song.
     pub loop_start: Option<f64>,
+    /// The end of a pass runs straight into the next one, with a short
+    /// crossfade and no fades: for a loop that keeps the beat.
+    pub seamless: bool,
     /// Linear volume 0..1.
     pub volume: f32,
 }
@@ -65,6 +68,7 @@ impl Default for PreviewConfig {
             fade_out: 1.5,
             looping: true,
             loop_start: None,
+            seamless: false,
             volume: 1.0,
         }
     }
@@ -133,6 +137,9 @@ pub(crate) enum Command {
         frame: i64,
         epoch: u64,
     },
+    /// From here on the transport goes round between these frames (start,
+    /// end), until it is told to play, switch or stop.
+    Loop(Option<(i64, i64)>),
     /// Pause (true) or resume (false) the transport.
     Pause(bool),
     Metronome(Option<Metronome>),
@@ -165,7 +172,8 @@ pub(crate) enum Command {
 pub(crate) struct Report {
     /// Matches the engine's epoch once the latest play/seek/stop was applied.
     pub epoch: u64,
-    /// Transport frame at the start of the last buffer.
+    /// Transport frame at the start of the last buffer. A loop's jumps back
+    /// don't show in it: it counts on past the loop's end.
     pub frame: i64,
     /// Transport advancing?
     pub running: bool,
@@ -234,6 +242,7 @@ struct PreviewVoice {
     fade_in: usize,
     fade_out: usize,
     looping: bool,
+    seamless: bool,
     volume: f32,
     /// Remaining frames of a stop fade, and its total length.
     stopping: Option<(u32, u32)>,
@@ -269,6 +278,7 @@ impl PreviewVoice {
             fade_in: (config.fade_in.max(0.0) * rate) as usize,
             fade_out: (config.fade_out.max(0.0) * rate) as usize,
             looping: config.looping && end > loop_start,
+            seamless: config.seamless,
             volume: config.volume,
             stopping: None,
             handover: None,
@@ -317,6 +327,7 @@ impl PreviewVoice {
         self.loop_start = loop_start;
         self.fade_out = (config.fade_out.max(0.0) * rate) as usize;
         self.looping = config.looping && end > loop_start;
+        self.seamless = config.seamless;
         self.volume = config.volume;
     }
 
@@ -327,6 +338,14 @@ impl PreviewVoice {
             if !self.looping {
                 return None;
             }
+            if self.seamless {
+                self.handover = Some(Handover {
+                    sound: Arc::clone(&self.sound),
+                    pos: self.pos,
+                    rem: HANDOVER_FRAMES,
+                });
+                self.fade_in = 0;
+            }
             self.pos = self.loop_start;
             self.start = self.loop_start;
         }
@@ -336,7 +355,7 @@ impl PreviewVoice {
         if self.fade_in > 0 && into < self.fade_in {
             g *= into as f32 / self.fade_in as f32;
         }
-        if self.fade_out > 0 && left < self.fade_out {
+        if self.fade_out > 0 && left < self.fade_out && !self.seamless {
             g *= left as f32 / self.fade_out as f32;
         }
         if let Some((rem, total)) = self.stopping.as_mut() {
@@ -383,6 +402,10 @@ pub(crate) struct Mixer {
     sample_rate: u32,
     epoch: u64,
     transport: Option<i64>,
+    /// The frames the transport goes round between, and how many it has
+    /// jumped back in all since the last play or seek.
+    looped: Option<(i64, i64)>,
+    jumped: i64,
     running: bool,
     song: Option<Arc<Sound>>,
     stream: Option<Box<dyn StreamSource>>,
@@ -410,6 +433,8 @@ impl Mixer {
             sample_rate,
             epoch: 0,
             transport: None,
+            looped: None,
+            jumped: 0,
             running: false,
             song: None,
             stream: None,
@@ -436,6 +461,7 @@ impl Mixer {
                 self.song = song;
                 self.stream = None;
                 self.leaving = None;
+                (self.looped, self.jumped) = (None, 0);
                 self.transport = Some(start_frame);
                 self.running = true;
                 self.epoch = epoch;
@@ -449,6 +475,7 @@ impl Mixer {
                 self.song = None;
                 self.stream = Some(source);
                 self.leaving = None;
+                (self.looped, self.jumped) = (None, 0);
                 self.transport = Some(start_frame);
                 self.running = true;
                 self.epoch = epoch;
@@ -462,6 +489,7 @@ impl Mixer {
                         pos: pos as usize,
                         rem: SWITCH_FRAMES,
                     });
+                    (self.looped, self.jumped) = (None, 0);
                     self.transport = Some((pos as f64 * ratio).round() as i64);
                     self.shared.song_ended.store(false, Ordering::Relaxed);
                 }
@@ -472,25 +500,23 @@ impl Mixer {
                 self.stream = None;
                 self.leaving = None;
                 self.claps = None;
+                (self.looped, self.jumped) = (None, 0);
                 self.transport = None;
                 self.running = false;
                 self.epoch = epoch;
             }
             Command::Seek { frame, epoch } => {
                 if let Some(pos) = self.transport {
-                    // A jump while it plays (a looped section) fades over
-                    // from where it was: no click.
-                    let old = self.song.as_ref().filter(|_| self.running && pos >= 0);
-                    self.leaving = old.map(|sound| Handover {
-                        sound: Arc::clone(sound),
-                        pos: pos as usize,
-                        rem: SWITCH_FRAMES,
-                    });
+                    if self.running {
+                        self.leave_from(pos);
+                    }
+                    self.jumped = 0;
                     self.transport = Some(frame);
                     self.shared.song_ended.store(false, Ordering::Relaxed);
                 }
                 self.epoch = epoch;
             }
+            Command::Loop(l) => self.looped = l.filter(|(a, b)| b > a),
             Command::Pause(p) => self.running = !p && self.transport.is_some(),
             Command::Metronome(m) => self.metronome = m,
             Command::Claps(c) => self.claps = c,
@@ -523,6 +549,71 @@ impl Mixer {
         }
     }
 
+    /// The song fades over from frame `pos` to where it jumps: no click.
+    fn leave_from(&mut self, pos: i64) {
+        let old = self.song.as_ref().filter(|_| pos >= 0);
+        self.leaving = old.map(|sound| Handover {
+            sound: Arc::clone(sound),
+            pos: pos as usize,
+            rem: SWITCH_FRAMES,
+        });
+    }
+
+    /// The transport's sounds from frame `pos` on, into `out`: a stretch of
+    /// the output block, `skip` frames into it.
+    fn render_transport(&mut self, pos: i64, out: &mut [f32], skip: usize) {
+        let frames = out.len() / 2;
+        let rate = self.sample_rate as f64;
+        let v = self.volumes;
+        if let Some(song) = &self.song {
+            let g = v.song;
+            for (i, f) in out.chunks_exact_mut(2).enumerate() {
+                let (mut l, mut r) = song.frame(pos + i as i64);
+                if let Some(h) = self.leaving.as_mut() {
+                    let w = h.rem as f32 / SWITCH_FRAMES as f32;
+                    let (ol, or) = h.sound.frame(h.pos as i64);
+                    l = l * (1.0 - w) + ol * w;
+                    r = r * (1.0 - w) + or * w;
+                    h.pos += 1;
+                    h.rem -= 1;
+                    if h.rem == 0 {
+                        self.leaving = None;
+                    }
+                }
+                f[0] += l * g;
+                f[1] += r * g;
+            }
+            if self.looped.is_none() && pos + frames as i64 >= song.frames() as i64 {
+                self.shared.song_ended.store(true, Ordering::Relaxed);
+            }
+        }
+        if let Some(source) = self.stream.as_mut() {
+            for (k, block) in out.chunks_mut(STREAM_BLOCK * 2).enumerate() {
+                let buf = &mut self.stream_buf[..block.len()];
+                buf.fill(0.0);
+                source.render(pos + (k * STREAM_BLOCK) as i64, buf);
+                for (f, s) in block.iter_mut().zip(buf) {
+                    *f += *s * v.song;
+                }
+            }
+        }
+        if let Some(m) = &self.metronome {
+            for (i, f) in out.chunks_exact_mut(2).enumerate() {
+                let s = m.sample_at((pos + i as i64) as f64 / rate) * v.sfx;
+                f[0] += s;
+                f[1] += s;
+            }
+        }
+        let end = pos + frames as i64;
+        if let Some(c) = &self.claps {
+            let first = c.at.partition_point(|t| *t < pos);
+            for t in c.at[first..].iter().take_while(|t| **t < end) {
+                let wait = skip + (t - pos) as usize;
+                push_voice(&mut self.sfx, Arc::clone(&c.sound), c.volume, wait);
+            }
+        }
+    }
+
     /// Fill `out` (interleaved stereo) and publish the transport position.
     pub fn render(&mut self, out: &mut [f32], timing: CallbackTiming) {
         while let Ok(cmd) = self.rx.try_recv() {
@@ -531,7 +622,7 @@ impl Mixer {
         if let Ok(mut r) = self.shared.report.try_lock() {
             *r = Report {
                 epoch: self.epoch,
-                frame: self.transport.unwrap_or(0),
+                frame: self.transport.unwrap_or(0) + self.jumped,
                 running: self.running,
                 timing,
                 valid: true,
@@ -539,60 +630,25 @@ impl Mixer {
         }
 
         out.iter_mut().for_each(|s| *s = 0.0);
-        let frames = out.len() / 2;
-        let rate = self.sample_rate as f64;
         let v = self.volumes;
 
-        // Transport: song + metronome.
-        if let (Some(pos), true) = (self.transport, self.running) {
-            if let Some(song) = &self.song {
-                let g = v.song;
-                for (i, f) in out.chunks_exact_mut(2).enumerate() {
-                    let (mut l, mut r) = song.frame(pos + i as i64);
-                    if let Some(h) = self.leaving.as_mut() {
-                        let w = h.rem as f32 / SWITCH_FRAMES as f32;
-                        let (ol, or) = h.sound.frame(h.pos as i64);
-                        l = l * (1.0 - w) + ol * w;
-                        r = r * (1.0 - w) + or * w;
-                        h.pos += 1;
-                        h.rem -= 1;
-                        if h.rem == 0 {
-                            self.leaving = None;
-                        }
-                    }
-                    f[0] += l * g;
-                    f[1] += r * g;
+        // Transport: song + metronome, in one go up to a loop's end.
+        let frames = out.len() / 2;
+        let mut done = 0;
+        while let (Some(pos), true, true) = (self.transport, self.running, done < frames) {
+            let mut n = frames - done;
+            if let Some((from, to)) = self.looped {
+                if pos >= to {
+                    self.leave_from(pos);
+                    self.transport = Some(from);
+                    self.jumped += pos - from;
+                    continue;
                 }
-                if pos + frames as i64 >= song.frames() as i64 {
-                    self.shared.song_ended.store(true, Ordering::Relaxed);
-                }
+                n = n.min((to - pos) as usize);
             }
-            if let Some(source) = self.stream.as_mut() {
-                for (k, block) in out.chunks_mut(STREAM_BLOCK * 2).enumerate() {
-                    let buf = &mut self.stream_buf[..block.len()];
-                    buf.fill(0.0);
-                    source.render(pos + (k * STREAM_BLOCK) as i64, buf);
-                    for (f, s) in block.iter_mut().zip(buf) {
-                        *f += *s * v.song;
-                    }
-                }
-            }
-            if let Some(m) = &self.metronome {
-                for (i, f) in out.chunks_exact_mut(2).enumerate() {
-                    let s = m.sample_at((pos + i as i64) as f64 / rate) * v.sfx;
-                    f[0] += s;
-                    f[1] += s;
-                }
-            }
-            let end = pos + frames as i64;
-            if let Some(c) = &self.claps {
-                let first = c.at.partition_point(|t| *t < pos);
-                for t in c.at[first..].iter().take_while(|t| **t < end) {
-                    let wait = (t - pos) as usize;
-                    push_voice(&mut self.sfx, Arc::clone(&c.sound), c.volume, wait);
-                }
-            }
-            self.transport = Some(end);
+            self.render_transport(pos, &mut out[done * 2..(done + n) * 2], done);
+            self.transport = Some(pos + n as i64);
+            done += n;
         }
 
         // One-shots.
@@ -721,6 +777,64 @@ mod tests {
         let mut buf = vec![0.0; 16];
         mixer.render(&mut buf, timing());
         assert!(buf.iter().all(|s| *s == 0.0));
+    }
+
+    /// A loop jumps on the very frame, wherever in a block that is, claps and
+    /// all, and the reported position counts on.
+    #[test]
+    fn a_loop_goes_round_on_the_frame() {
+        let (tx, mut mixer, shared) = setup();
+        tx.send(Command::Play {
+            song: Some(dc(0.0, 1000)),
+            start_frame: 0,
+            epoch: 1,
+        })
+        .unwrap();
+        tx.send(Command::Claps(Some(Claps {
+            sound: dc(0.5, 1),
+            at: vec![5, 12, 25],
+            volume: 1.0,
+        })))
+        .unwrap();
+        tx.send(Command::Loop(Some((10, 23)))).unwrap();
+        let mut heard = Vec::new();
+        for _ in 0..8 {
+            let mut buf = vec![0.0; 16];
+            mixer.render(&mut buf, timing());
+            heard.extend(buf.chunks(2).map(|f| f[0]));
+        }
+        let on: Vec<usize> = (0..heard.len()).filter(|i| heard[*i] > 0.0).collect();
+        // Every 13 frames from the first pass on; never the one at 25.
+        assert_eq!(on, [5, 12, 25, 38, 51]);
+        assert_eq!(shared.report.lock().unwrap().frame, 56);
+        assert!(!shared.song_ended.load(Ordering::Relaxed));
+        // A seek counts from there again.
+        tx.send(Command::Seek {
+            frame: 11,
+            epoch: 2,
+        })
+        .unwrap();
+        mixer.render(&mut [0.0; 2], timing());
+        assert_eq!(shared.report.lock().unwrap().frame, 11);
+        mixer.render(&mut [0.0; 2], timing());
+        assert_eq!(shared.report.lock().unwrap().frame, 12);
+    }
+
+    /// A loop shorter than the output block goes round inside it.
+    #[test]
+    fn a_tiny_loop_fits_in_a_block() {
+        let (tx, mut mixer, shared) = setup();
+        tx.send(Command::Play {
+            song: Some(dc(0.5, 1000)),
+            start_frame: 0,
+            epoch: 1,
+        })
+        .unwrap();
+        tx.send(Command::Loop(Some((0, 3)))).unwrap();
+        mixer.render(&mut [0.0; 40], timing());
+        mixer.render(&mut [0.0; 2], timing());
+        assert_eq!(shared.report.lock().unwrap().frame, 20);
+        assert_eq!(mixer.transport, Some(3));
     }
 
     /// Jumping back while the song plays has no step in it.
@@ -912,6 +1026,7 @@ mod tests {
             fade_out: 0.01,
             looping: true,
             loop_start: None,
+            seamless: false,
             volume: 1.0,
         };
         tx.send(Command::Preview {
@@ -941,6 +1056,7 @@ mod tests {
             fade_out: 0.01,
             looping: true,
             loop_start: Some(0.0),
+            seamless: false,
             volume: 1.0,
         };
         // 100 frames at 1 kHz: the first pass is frames 50..100, then 0..100.
@@ -967,6 +1083,7 @@ mod tests {
             fade_out: 0.0,
             looping: true,
             loop_start: Some(0.0),
+            seamless: false,
             volume: 1.0,
         };
         // The quick clip: what the whole sound holds from frame 30 on.
@@ -985,6 +1102,7 @@ mod tests {
                 start: 0.0,
                 looping: false,
                 loop_start: None,
+                seamless: false,
                 ..config
             },
         })

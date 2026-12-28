@@ -29,8 +29,6 @@ use crate::ui;
 const LOOP: f64 = 15.0;
 /// Of those, the time before the first step.
 const LEAD: f64 = 1.0;
-/// After the end of a part that was asked for, so its last steps are seen.
-const PART_TAIL: f64 = 0.3;
 /// Steps after the loop's end that may already be in view.
 const AHEAD: f64 = 10.0;
 /// The music follows once the speed stays put this long (the steps change at
@@ -68,9 +66,19 @@ pub struct Shown {
     /// Song speed.
     pub rate: f64,
     pub music: Option<PathBuf>,
-    /// This part (song time from, to) and not the busiest: the section
-    /// being practiced.
-    pub part: Option<(f64, f64)>,
+    /// This part and not the busiest: the section being practiced.
+    pub part: Option<Part>,
+}
+
+/// A part of the song on a loop that keeps the beat.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Part {
+    /// Song time of its first step or a little before, and of its end.
+    pub from: f64,
+    pub to: f64,
+    /// Song time the loop goes round between: around the part, whole
+    /// measures long.
+    pub round: (f64, f64),
 }
 
 struct Field {
@@ -189,9 +197,8 @@ impl Busiest {
             .flat_map(|(_, (notes, timing))| rows(notes, timing, shown.columns))
             .collect();
         rows.sort_by(|a, b| a.time.total_cmp(&b.time));
-        let (first, from, length) = if let Some((a, b)) = shown.part {
-            let from = (a - LEAD).max(0.0).min(a);
-            (a, from, b - from + PART_TAIL)
+        let (first, from, length) = if let Some(p) = shown.part {
+            (p.from, p.round.0, p.round.1 - p.round.0)
         } else if let Some((first, last)) = busiest_rows(&rows, LOOP - LEAD) {
             let from = first - LEAD;
             // A song shorter than the loop.
@@ -202,6 +209,8 @@ impl Busiest {
             return;
         };
         self.part = (from, length);
+        // The time the steps take.
+        let long = shown.part.map_or(length - LEAD, |p| p.to - p.from).max(1.0);
         let inside = |t: f64| (first - 1e-6..from + length).contains(&t);
         self.fields = charts
             .into_iter()
@@ -218,7 +227,7 @@ impl Busiest {
                     player: lane.player,
                     skin: lane.skin.clone(),
                     dark: lane.mods.hide.contains(&Hide::Dark),
-                    pace: n as f64 / (length - LEAD).max(1.0) * shown.rate,
+                    pace: n as f64 / long * shown.rate,
                     preview: ModPreview::looping(
                         LoopSpec {
                             notes,
@@ -301,6 +310,8 @@ impl Busiest {
             - ctx.audio.global_offset()
             - ctx.store.machine().audio.visual_offset_ms / 1000.0;
         let start = (ctx.now - self.since + offset).rem_euclid(length);
+        // A part's loop is cut on the beat: no fades to hear it by.
+        let seamless = self.shown.as_ref().is_some_and(|s| s.part.is_some());
         ctx.audio.play_preview(
             sound,
             PreviewConfig {
@@ -310,6 +321,7 @@ impl Busiest {
                 fade_out: FADE_OUT,
                 looping: true,
                 loop_start: Some(base),
+                seamless,
                 volume: 1.0,
             },
         );
@@ -348,6 +360,7 @@ impl Busiest {
         let cy = r.y + HEAD * 0.5;
         let (a, b) = shown
             .part
+            .map(|p| (p.from, p.to))
             .unwrap_or((self.part.0, self.part.0 + self.part.1));
         let when = format!("{} \u{2013} {}", clock(a), clock(b));
         let (tx, ty) = (r.x + PAD + 4.0, cy);
