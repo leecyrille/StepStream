@@ -604,7 +604,7 @@ fn places_are_asked_together_and_remembered() {
     a.online.set_places("1X", false);
     assert!(ask(&mut a.online, 1, 0.0).is_empty(), "turned off");
     a.online.set_places("1X", true);
-    let key = ask(&mut a.online, 1, 0.0).remove(0);
+    let key = ask(&mut a.online, 1, 2.0).remove(0);
     let hex = |i: usize| all[i][3..19].to_string();
     assert_eq!(
         key,
