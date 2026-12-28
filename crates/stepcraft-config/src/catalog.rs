@@ -391,7 +391,7 @@ pub(crate) const SHARED: &[Desc] = &[
             min: 500,
             max: 10_000,
         },
-        "Hold Back (Esc) this long (ms) to exit a song while it plays; a tap does nothing (default 2000).",
+        "Hold Back (Esc) this long (ms) to exit a song while it plays; a tap pauses it (default 2000).",
     ),
     d(
         "gameplay.debounce_release_ms",

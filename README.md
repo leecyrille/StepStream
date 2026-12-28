@@ -34,6 +34,10 @@
   Check out <a href="https://store.pactotech.com">arcade encoders and LED controllers from PactoTech</a>.
 </p>
 
+<p align="center">
+  <sub>StepStream is free. If you like it, you can <a href="https://stepstreamgame.com/support">support it</a>.</sub>
+</p>
+
 https://github.com/user-attachments/assets/777e310e-2f03-48c7-8af4-66986d71416b
 
 <p align="center"><sub>The 90-second trailer, with sound: song ratings, your challenge level, the visualizer, up to four players, Nonstop and the results analysis. Also <a href="https://youtu.be/5TUd6mi16Gw">on YouTube</a>.</sub></p>
@@ -652,7 +656,7 @@ bindings). Back + Start quits from anywhere.
   LB/RB change group. Favorites have a gold star and their own FAVORITES group.
   In multiplayer Player 1 drives the wheel and each player's Up/Down changes
   their own difficulty.
-- **In a song:** tap Start to pause, hold Start 2 s or hold Back 2 s to leave. Switching
+- **In a song:** tap Start or Back (Esc) to pause, hold Start 2 s or hold Back 2 s to leave. Switching
   to another window pauses the song and mutes the game; tap Start to go on. If nobody
   steps for 10 seconds while arrows go by, the song pauses until a button is pressed.
   After a pause the song goes back 3 seconds: the steps you already did go by in grey while
