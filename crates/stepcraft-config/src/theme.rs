@@ -217,7 +217,7 @@ theme_colors! {
     difficulty_easy = 0x5BE36A: "Easy charts.";
     difficulty_medium = 0xFFE04A: "Medium charts.";
     difficulty_hard = 0xFF5A5A: "Hard charts.";
-    difficulty_challenge = 0xC77DFF: "Challenge charts.";
+    difficulty_challenge = 0xC77DFF: "Expert (Challenge) charts.";
     difficulty_edit = 0xB0B0B0: "Edit charts.";
 }
 

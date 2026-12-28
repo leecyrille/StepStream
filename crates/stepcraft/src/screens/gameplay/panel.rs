@@ -596,7 +596,7 @@ impl GameplayScreen {
             68.0,
             44.0,
         );
-        let diff = pl.chart.difficulty.as_str().to_uppercase();
+        let diff = self.level_name(pl.chart_index).to_uppercase();
         let dw = ui::spaced(
             frame,
             f.heavy,

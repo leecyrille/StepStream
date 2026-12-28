@@ -459,6 +459,7 @@ mod tests {
                     difficulty: Difficulty::Medium,
                     meter: l.round() as i32,
                     rating_x10: Some((l * 10.0).round() as i32),
+                    own_name: None,
                 })
                 .collect(),
         }

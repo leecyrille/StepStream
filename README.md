@@ -100,7 +100,10 @@ so it can update.
 ### Songs
 
 The download comes with the **StepStream Song Pack**: original songs by PactoTech, made with
-Suno. Each has five levels from Beginner to Challenge, and a sixth, Edit, for expert players.
+Suno. Every song has five levels from Beginner to Expert, and at least one harder one called
+Expert+, rated 9 or 10. Five songs have a second Expert+ for very strong players: Boots of the
+Damned 11, Fast Dark Socks 11, Useful Engine 11, Beowulf's Last Fight 12 and Trial by Arrow 13.
+Nobody has played those five yet, so their numbers are the game's own estimate.
 
 | Song | Style | Length |
 |---|---|---|
@@ -846,7 +849,7 @@ brightness. Details: docs/SPEC.md "Backgrounds and visualizer".
 Song art: banners, backgrounds and jackets load PNG, JPEG, WebP (lossy and
 lossless), GIF (first frame) and BMP; `*banner*` / `*bn*` images are picked up when
 a simfile names none. In songs the background is darkened by a tone map driven by
-the preset's background brightness (new presets default to 50%).
+the preset's background brightness (new presets default to 45%).
 
 Audio: OGG Vorbis/Opus, MP3, MP1/MP2, FLAC, WAV, AIFF, CAF, M4A (AAC/ALAC) and
 WebM/MKV. Opus uses libopus, built from source (needs CMake, like SDL3); it is the default

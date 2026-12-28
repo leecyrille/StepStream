@@ -378,9 +378,10 @@ impl Badge {
     }
 }
 
-/// One player's badges: by song id, then by difficulty. Looked up once per
+/// One player's badges: by song id, each with its difficulty and the steps
+/// it was made on (a song can have several Edits). Looked up once per
 /// visit, so scrolling never searches the scores.
-type Badges = HashMap<String, Vec<(String, Badge)>>;
+type Badges = HashMap<String, Vec<(String, String, Badge)>>;
 
 /// The badges of everyone in `session`, for the steps `ctx.library` has now.
 fn all_badges(ctx: &Ctx, session: &Session, style: ChartStyle) -> Vec<Badges> {
@@ -418,7 +419,7 @@ fn badges_of(
         if let Some(b) = Badge::of(&e.score) {
             all.entry(k.song.clone())
                 .or_default()
-                .push((k.difficulty.clone(), b));
+                .push((k.difficulty.clone(), k.steps.clone(), b));
         }
     }
     all
@@ -3047,7 +3048,7 @@ impl WheelScreen {
             ui::spaced(
                 frame,
                 f.semi,
-                &c.difficulty.as_str().to_uppercase(),
+                &c.name().to_uppercase(),
                 x + 22.0,
                 cy,
                 20.0,
@@ -3817,9 +3818,13 @@ impl WheelScreen {
             }
             // The grade of their best, once they have cleared the chart.
             let badge = self.badges.get(p).and_then(|b| {
-                let song = b.get(&sum.id)?;
+                let best = b.get(&sum.id)?;
                 let d = chart.difficulty.as_str();
-                song.iter().find(|(k, _)| k == d).map(|(_, b)| b)
+                let meta = ctx.library.songs.get(song);
+                let steps = meta.map_or("", |m| m.chart_steps(c));
+                let same = |s: &str| s.is_empty() || s == steps;
+                let best = best.iter().find(|(k, s, _)| k == d && same(s));
+                best.map(|(_, _, b)| b)
             });
             if let Some(b) = badge {
                 let x = cr.x + face_w;
@@ -4665,8 +4670,8 @@ mod tests {
         let of = |d: &str| {
             b["a"]
                 .iter()
-                .find(|(k, _)| k == d)
-                .map(|(_, b)| b.full_combo)
+                .find(|(k, _, _)| k == d)
+                .map(|(_, _, b)| b.full_combo)
         };
         assert_eq!(of("Hard"), Some(true));
         assert_eq!(of("Medium"), Some(false));

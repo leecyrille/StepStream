@@ -604,7 +604,7 @@ impl OnlineScreen {
             Row::Player => ("Player", me.to_string(), true),
             Row::Level => {
                 let v = self.charts.get(self.level);
-                let v = v.map(|c| format!("{} {}", c.difficulty.as_str(), c.meter));
+                let v = v.map(|c| format!("{} {}", c.name(), c.meter));
                 ("Level", v.unwrap_or_default(), self.charts.len() > 1)
             }
             Row::Input => {

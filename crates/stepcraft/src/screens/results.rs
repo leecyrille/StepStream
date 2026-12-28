@@ -165,6 +165,8 @@ pub struct PlayerResult {
     pub max_combo: u32,
     pub failed: bool,
     pub difficulty: Difficulty,
+    /// The level's name as players see it.
+    pub level_name: String,
     pub meter: i32,
     /// "Drop level": the meter of the easier chart the song finished on.
     pub dropped_to: Option<i32>,
@@ -1503,7 +1505,7 @@ impl ResultsScreen {
             on_pc,
             Align::Center,
         );
-        let diff = p.difficulty.as_str().to_uppercase();
+        let diff = p.level_name.to_uppercase();
         let dw = ui::spaced_width(frame, f.bold, &diff, 18.0, 2.0);
         ui::spaced(
             frame,
@@ -2954,8 +2956,8 @@ impl ResultsScreen {
         }
         let charts = &self.data.meta.summary.charts;
         if let Some(c) = charts.iter().find(|c| c.index == *chart) {
-            let name = c.difficulty.as_str().to_uppercase();
-            // The longest name (CHALLENGE) shrinks a little; two to a row
+            let name = c.name().to_uppercase();
+            // A long name (BEGINNER) shrinks a little; two to a row
             // there's no room for names.
             let px = [13.0, 12.0, 11.0]
                 .into_iter()
