@@ -101,6 +101,12 @@ impl Links {
         true
     }
 
+    /// A song the player picked in the game, from a leaderboard notice.
+    pub fn open(&mut self, link: Link) {
+        self.missing = None;
+        self.pending = Some(Pending::new(link, false));
+    }
+
     fn busy(screen: &Screen, ctx: &Ctx) -> Busy {
         match screen {
             Screen::Gameplay(_) => Busy::Song,

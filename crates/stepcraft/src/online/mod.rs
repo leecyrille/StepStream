@@ -11,6 +11,7 @@
 
 pub mod account;
 mod net;
+pub mod passed;
 pub mod results;
 mod worker;
 
@@ -173,6 +174,16 @@ pub struct Online {
     /// Somebody signed in, maybe in this PC's browser: back to the game.
     pub joined: bool,
     count: u32,
+    /// Places the players lost, the newest first, and what the wheel says.
+    passed: Vec<passed::Passed>,
+    pub passed_card: Option<passed::Card>,
+    /// A song to open on the wheel.
+    pub go_to: Option<crate::song_link::Link>,
+}
+
+/// "1.23%" between two scores.
+fn percent_apart(n: u32) -> String {
+    format!("{:.2}%", f64::from(n) / 10_000.0)
 }
 
 /// The most charts the server takes in a list.
@@ -217,6 +228,9 @@ impl Online {
             changed: false,
             joined: false,
             count: 0,
+            passed: Vec::new(),
+            passed_card: None,
+            go_to: None,
         }
     }
 
@@ -1173,6 +1187,12 @@ impl Online {
         }
         let before = a.live();
         a.take(v);
+        if a.notices {
+            self.take_passed(profile, &v["passed"]);
+        }
+        let Some(a) = self.accounts.profiles.get(profile) else {
+            return;
+        };
         let (user, live, off) = (a.user, a.live(), a.ranked == Some(false));
         if off {
             // Turned off on another PC or on the website.

@@ -506,3 +506,62 @@ fn the_song_list_is_sent_only_when_asked_for() {
     a.online.follow_songs(4, have.into_iter(), 1005.0);
     assert!(sent().is_empty());
 }
+
+#[test]
+fn being_passed_is_said_once_and_leads_to_the_song() {
+    let mut a = Pc::new(|_| Online::disabled());
+    a.connect("1X", 7, "t");
+    let one = |by: &str, title: &str, c: &str, at: u64| {
+        json!({ "by": by, "place": 1, "at": at, "steps": format!("s1:{}", c.repeat(64)), "title": title,
+            "difficulty": "Hard", "meter": 9, "mine": 900_000, "theirs": 912_300 })
+    };
+    let me = |passed: Value| json!({ "id": 7, "name": "Lee", "ranked": true, "notices": true, "passed": passed });
+    a.online
+        .take_me("1X", &me(json!([one("Zoe", "Song", "a", 5)])));
+    a.online.show_passed(&["Kid"], 0.0);
+    assert!(a.online.passed_card.is_none(), "not theirs");
+    assert!(
+        a.online.passed_song(&["1X"]).is_none(),
+        "not before the card"
+    );
+    a.online.show_passed(&["1X"], 0.0);
+    let card = a.online.passed_card.take().unwrap();
+    assert_eq!(card.title, "Zoe passed you on Song");
+    assert!(card
+        .detail
+        .starts_with("Hard 9. You were number 1, and Zoe is ahead by 1.23%."));
+    // The server may say it again before it knows.
+    a.online
+        .take_me("1X", &me(json!([one("Zoe", "Song", "a", 5)])));
+    a.online.show_passed(&["1X"], 1.0);
+    assert!(a.online.passed_card.is_none());
+    // Several are one card.
+    a.online.take_me(
+        "1X",
+        &me(json!([
+            one("Bo", "Two", "b", 6),
+            one("Cy", "Three", "c", 7)
+        ])),
+    );
+    a.online.show_passed(&["1X", "Kid"], 2.0);
+    let card = a.online.passed_card.take().unwrap();
+    assert_eq!(card.title, "1X was passed on 2 leaderboards");
+    assert!(card.detail.starts_with("The newest: Cy on Three, Hard 9."));
+    a.online.go_to_passed(&["1X"]);
+    let link = a.online.go_to.take().unwrap();
+    assert_eq!(link.title.as_deref(), Some("Three"));
+    assert_eq!(link.player.as_deref(), Some("Lee"));
+    let next = a.online.passed_song(&["1X"]).unwrap();
+    assert_eq!(next.label(), "Go to Two, Hard 9");
+    a.online.set_notices("1X", false);
+    assert!(a.online.passed_song(&["1X"]).is_none());
+    // Levels go by the names people see.
+    let mut own = one("Zoe", "Ours", "d", 9);
+    own["difficulty"] = "Edit".into();
+    own["level_name"] = "Expert+".into();
+    let mut fifth = one("Zoe", "Fifth", "e", 8);
+    fifth["difficulty"] = "Challenge".into();
+    a.online.take_me("1X", &me(json!([own, fifth])));
+    let names: Vec<String> = a.online.passed.iter().map(|p| p.label()).collect();
+    assert_eq!(names, ["Go to Ours, Expert+ 9", "Go to Fifth, Expert 9"]);
+}

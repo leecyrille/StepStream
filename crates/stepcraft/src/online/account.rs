@@ -39,6 +39,8 @@ pub struct Account {
     pub has_scores: bool,
     /// The skill profile is shown to others too.
     pub share: bool,
+    /// "Somebody passed you" is wanted.
+    pub notices: bool,
     /// The name was taken away; the player has to pick another on the web.
     pub rename: bool,
     /// Unix seconds of connecting: the first one's shared settings count.
@@ -224,6 +226,8 @@ impl Account {
         if let Some(s) = me["has_scores"].as_bool() {
             self.has_scores = s;
         }
+        // A server that doesn't say has none.
+        self.notices = me["notices"] == true;
         self.rename = me["rename"] == true;
     }
 }

@@ -27,7 +27,7 @@ Must have (v1, Windows):
 - Play modes: SOLO, DOUBLES, 2P, 3P, 4P, 2P DOUBLE (see "Play modes").
 - Pause/exit rules (below). Background brightness setting.
 - Modifiers (StepMania 5's set, see "Modifiers"), saved per preset.
-- Online leaderboards, and scores and settings on every PC (optional; docs/ONLINE.md).
+- Online leaderboards, a notice when somebody passes you in a top 3, and scores and settings on every PC (optional; docs/ONLINE.md).
 Not doing: song editor, Roku.
 
 ## Stack

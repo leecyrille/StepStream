@@ -88,6 +88,17 @@ pub struct Session {
 }
 
 impl Session {
+    /// The profiles that play, each once.
+    pub fn names(&self) -> Vec<&str> {
+        let mut v: Vec<&str> = Vec::new();
+        for l in self.presets.iter().filter(|_| !self.traditional) {
+            if !v.contains(&l.name.as_str()) {
+                v.push(&l.name);
+            }
+        }
+        v
+    }
+
     /// `presets` is padded with P1's preset (or cut) to the mode's player count.
     pub fn new(mode: PlayMode, mut presets: Vec<Launcher>) -> Self {
         let n = usize::from(mode.players());
@@ -2141,6 +2152,10 @@ pub fn run(args: PlayArgs) -> Result<()> {
                 window.restore();
             }
             window.raise();
+        }
+
+        if let Some(link) = ctx.online.go_to.take() {
+            links.open(link);
         }
 
         // ---- kiosk: is anybody there? -------------------------------------------

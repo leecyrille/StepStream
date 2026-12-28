@@ -56,8 +56,14 @@ Up/Down pick a row, Left/Right change it, Start acts.
   who is further down sees their own place with the neighbours under the page.
 - Player: every profile on this PC, those playing now first, so a parent can set a child's.
   "Sign in": see below. Then the profile's switches (next section), what
-  others see, "Sync settings", "Send My Collection", going back to earlier settings, sign out. Names, data
+  others see, "Sync settings", "Send My Collection", "Tell me when I'm passed", going back to earlier settings, sign out. Names, data
   download and deleting the account are on the website.
+- Song wheel: "Zoe passed you on Useful Engine" when somebody took a place from the player in a top 3 (Lee, Dec 28).
+  The card says which level, the place they had and how far ahead the other one is. It shows for 12 seconds on the
+  wheel, never during a song. Several at once are one card. The hold-Start menu then begins with "Go to Useful
+  Engine, Hard 9", which opens the song as a link from the website does. Each is shown once; the game asks every
+  10 minutes, and the server only sends what is still true. "Tell me when I'm passed" turns it off, for the website
+  too. No emails, not on a kiosk.
 - Results: a tag with the place, and for 1 and 2 players what is missing to the next one.
 - Guests, quick play and the traditional menu have no account. Nothing is sent before a
   profile is connected.

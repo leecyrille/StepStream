@@ -69,6 +69,8 @@ enum Row {
     UseSaved,
     KeepMine,
     Follow,
+    /// "Somebody passed you" in a top 3.
+    Notices,
     /// The website knows which songs this PC has.
     Songs,
     GoBack,
@@ -223,7 +225,7 @@ impl OnlineScreen {
                 if a.on {
                     v.push(Row::Ranked);
                     if a.ranks() {
-                        v.push(Row::Sharing);
+                        v.extend([Row::Sharing, Row::Notices]);
                     }
                     if ctx.online.kept_by(me).is_none() {
                         v.push(Row::Follow);
@@ -307,7 +309,7 @@ impl OnlineScreen {
                     ctx.online.versions(self.profile()).len().saturating_sub(1),
                 );
             }
-            Row::Online | Row::Ranked | Row::Sharing | Row::Follow | Row::Songs => {
+            Row::Online | Row::Ranked | Row::Sharing | Row::Follow | Row::Songs | Row::Notices => {
                 self.pick(ctx, row);
             }
             _ => return,
@@ -368,6 +370,10 @@ impl OnlineScreen {
             Row::Follow => {
                 let on = ctx.online.account(&me).is_some_and(|a| a.settings.on);
                 ctx.online.set_follow(&me, !on);
+            }
+            Row::Notices => {
+                let on = ctx.online.account(&me).is_some_and(|a| a.notices);
+                ctx.online.set_notices(&me, !on);
             }
             Row::Songs => {
                 let on = ctx.online.account(&me).is_some_and(|a| a.songs.on);
@@ -658,6 +664,11 @@ impl OnlineScreen {
                 on(account.is_some_and(|a| a.settings.on)),
                 true,
             ),
+            Row::Notices => (
+                "Tell me when I'm passed",
+                on(account.is_some_and(|a| a.notices)),
+                true,
+            ),
             Row::Songs => (
                 "Send My Collection",
                 on(account.is_some_and(|a| a.songs.on)),
@@ -862,6 +873,7 @@ impl OnlineScreen {
             Row::Ranked => ("Show on leaderboards", "On: other players see your name and best scores. Turn it off to keep new scores to yourself, on all your PCs."),
             Row::Sharing => ("Others see", "Choose if other players also see your skill level, how fast you can play, and how many songs and steps you have played."),
             Row::Follow => ("Sync settings", "On: this PC uses the same settings as your other PCs. Turn it off if this PC needs its own."),
+            Row::Notices => ("Tell me when I'm passed", "On: when somebody takes your place in a top 3, the game tells you while you choose a song, never during one. The website shows it too. You never get an email."),
             Row::Songs => ("Send My Collection", "On: the website's leaderboards can show only the songs in your collection. The website learns which songs are on this PC, but no file or folder names. Nobody else sees the list."),
             Row::GoBack => ("Earlier settings", "Brings back your settings from the time shown. Use it when a change from another PC isn't what you want."),
             Row::SignOut => ("Sign out", "This PC stops sending your scores and settings. What is already online stays there."),

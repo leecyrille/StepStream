@@ -1565,6 +1565,15 @@ impl WheelScreen {
                 }
             }
         }
+        if !self.kiosk
+            && ctx
+                .online
+                .passed_card
+                .as_ref()
+                .is_none_or(|c| c.until <= ctx.now)
+        {
+            ctx.online.show_passed(&self.session.names(), ctx.now);
+        }
         if super::attract::touched(ctx, inputs) {
             self.last_input = ctx.now;
         }
@@ -2048,11 +2057,34 @@ impl WheelScreen {
         );
     }
 
-    /// A song that couldn't be played: what went wrong, over the wheel.
+    /// A song that couldn't be played: what went wrong, over the wheel. Else
+    /// who passed a player on a leaderboard.
     fn draw_notice(&self, ctx: &Ctx, frame: &mut Frame<'_>) {
-        let Some(n) = ctx.notice.as_ref().filter(|n| n.until > ctx.now) else {
-            return;
-        };
+        if let Some(n) = ctx.notice.as_ref().filter(|n| n.until > ctx.now) {
+            self.draw_card(ctx, frame, n, pal().judgment_miss, 21.0);
+        } else if let Some(p) = ctx
+            .online
+            .passed_card
+            .as_ref()
+            .filter(|p| p.until > ctx.now)
+        {
+            let n = crate::app::Notice {
+                title: p.title.clone(),
+                detail: p.detail.clone(),
+                until: p.until,
+            };
+            self.draw_card(ctx, frame, &n, ui::STAR, 25.0);
+        }
+    }
+
+    fn draw_card(
+        &self,
+        ctx: &Ctx,
+        frame: &mut Frame<'_>,
+        n: &crate::app::Notice,
+        edge: stepcraft_render::Color,
+        px: f32,
+    ) {
         let f = &ctx.fonts;
         // Fade out over the last half second.
         let a = ((n.until - ctx.now) / 0.5).clamp(0.0, 1.0) as f32;
@@ -2063,27 +2095,28 @@ impl WheelScreen {
             r,
             18.0,
             pal().card.with_alpha(0.97 * a),
-            pal().judgment_miss.with_alpha(a),
+            edge.with_alpha(a),
             3.0,
         );
+        let title = theme::fit_text(frame, f.bold, &n.title, 32.0, w - 60.0);
         ui::label(
             frame,
             f.bold,
-            &n.title,
+            &title,
             W * 0.5,
             r.y + 44.0,
             32.0,
             pal().text.with_alpha(a),
             Align::Center,
         );
-        let detail = theme::fit_text(frame, f.body, &n.detail, 21.0, w - 60.0);
+        let detail = theme::fit_text(frame, f.body, &n.detail, px, w - 60.0);
         ui::label(
             frame,
             f.body,
             &detail,
             W * 0.5,
             r.y + 94.0,
-            21.0,
+            px,
             pal().muted.with_alpha(a),
             Align::Center,
         );
