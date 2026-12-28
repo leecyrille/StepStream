@@ -606,8 +606,8 @@ artist and charts) is shown once, from the folder listed first.
 A folder on another computer or a NAS works on Windows, Linux and Batocera: the picker finds the
 computers on your network, lists their shared folders and signs in where one asks for it. You can also
 type or paste a path like `\\nas\songs` or `smb://nas/songs`. If that computer is off, the game starts as
-usual without its songs, and they come back when it does. Linux needs `mount.cifs` (Batocera has it) or `gio`
-with the SMB backend (Ubuntu and other GNOME systems have it).
+usual without its songs, and they come back when it does. Batocera has everything it takes; other Linux
+systems need `gio` with its SMB part (package `gvfs-backends`; Ubuntu and other GNOME systems have it).
 
 A song's audio is its
 `#MUSIC` file (any letter case), else the first audio file in its folder, as in
