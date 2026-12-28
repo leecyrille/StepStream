@@ -386,6 +386,7 @@ pub fn open_store(dir: Option<&PathBuf>) -> Result<ConfigStore> {
 
 /// Entry point for the binary.
 pub fn run() -> Result<()> {
+    crate::memory::keep_little();
     crate::console::attach(std::env::args_os().any(|a| a == "--console"));
     let args: Vec<_> = std::env::args_os().collect();
     if let Err(e) = crate::song_link::check_args(&args) {

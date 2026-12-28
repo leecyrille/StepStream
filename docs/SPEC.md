@@ -757,7 +757,9 @@ fallback fonts the operating system already has, so nothing extra ships: on Wind
 Malgun Gothic, Yu Gothic (then Meiryo), Microsoft YaHei, Leelawadee UI, Nirmala UI,
 Segoe UI and Segoe UI Symbol/Emoji; on Linux Noto (Noto Sans CJK etc.) or WenQuanYi.
 Each fallback loads on a background thread the first time text needs one of its
-characters (a CJK face takes a moment), so startup isn't slowed. Text is not shaped,
+characters (a CJK face takes a moment), so startup isn't slowed. A letter's outline is
+worked out when it is first drawn (`vendor/fontdue`, our copy with that one change), not
+all of a font's thousands when it loads. Text is not shaped,
 so Arabic shows unjoined letters and Indic conjuncts are not formed. Titles show in their
 original script.
 
@@ -852,8 +854,9 @@ own nominal, and each player can change their difficulty before the song starts.
 Decode with symphonia (pure Rust): OGG Vorbis, MP3 (and MP1/MP2), FLAC, WAV/AIFF/CAF
 PCM and ADPCM, AAC-LC and ALAC in MP4/M4A, and MKV/WebM containers. Opus (in OGG or
 WebM) via libopus (BSD) because symphonia has no Opus decoder. Songs are decoded fully
-into RAM before play for sample-accurate sync; that keeps Pi 4 and Fire TV fine (a
-3-minute stereo song is about 60 MB as f32, or half that if stored as i16 on Low tier).
+into RAM before play for sample-accurate sync, at 16 bits a sample (a 3-minute stereo
+song is about 35 MB), scaled to the song's loudest sample so that peaks above full
+scale, which loud MP3s have, aren't cut off.
 Opus is the recommended format for exported bundles and optimized packs.
 - libopus comes from the `opus` crate, built from source with cmake (the same tool SDL3
   needs), behind the default-on `opus` feature of stepcraft-audio. Mono and stereo
@@ -1716,6 +1719,9 @@ frame used to fill the screen 2.7 times, all of it blended.
 Lee, Dec 2026: "we really need a lock on the 60FPS", at the display's own rate up to 120 and beyond.
 `crates/stepcraft/src/pace.rs`, `settings.video.auto_detail` (Settings > Display > Hold the frame
 rate, on by default). The target is `target_fps`, at most the display's rate with vsync on.
+- With vsync, a frame starts with the wait for the display (`Renderer::wait_for_display`), and only then reads the
+  pads and the clock. The wait used to come after them, so a frame showed the notes and presses of up to one frame
+  earlier (7 ms at 144 Hz, 17 ms at 60 Hz). Judgments use the time of the press and don't depend on this.
 - Keep awake (ARM Linux only): a thread in the kernel's idle class spins while a song plays or someone
   uses the menus (20 s after the last input), so the processor's clock doesn't drop between
   frames. From the start on a Raspberry Pi 4 or older, elsewhere once a song runs slow. Not with
@@ -1739,6 +1745,12 @@ Lee, Dec 28, 2026: "we can suggest setting it to visualizer only automatically i
 - The answer is kept in `<config>/memory.json` with the memory size, so a computer with another size is asked again.
 - Why: on a Raspberry Pi 4 at 1080p the game adds 381 MB with a picture, 370 MB with the visualizer and 548 MB with a
   video (Dec 2026). The limits are estimates from that, until the game has been measured with 1 GB.
+- The graphics drivers of systems the game doesn't use aren't loaded: it asks Vulkan first, and Direct3D and OpenGL
+  only if that finds no graphics card (on Linux: no graphics chip either). `connect` in
+  `stepcraft-render/src/renderer.rs`.
+- Memory that is no longer used goes back to the system at once. On Linux the allocator would keep the blocks of
+  pictures decoded while a song loads, for each thread that decoded one (110 MB), so the game sets a fixed limit of
+  1 MB for blocks it may keep (`memory::keep_little`).
 - `STEPCRAFT_MEMORY_MB=900` pretends a size, to see it. Code: `crates/stepcraft/src/memory.rs`; the card is `offer.rs`.
 
 ### Visualizer quality
@@ -1993,8 +2005,9 @@ answers GPU timer queries with 0, so the quality plan would think every preset i
 
 Graphics memory (Dec 28): the graphics library takes memory from the driver in blocks, and a Pi 4 needs about 1 ms
 for each MB. A picture as big as the screen, made at the first 100 combo, took a block of 128 MB there: one frame of 127 ms.
-So nothing big may be made during a song, and on everything but a graphics card the blocks are small
-(`renderer.rs`, `memory_hints`: 4 to 64 MB instead of 64 to 256).
+So nothing big may be made during a song, and the blocks are small (`renderer.rs`, `MemoryHints::MemoryUsage`: 4 to
+64 MB instead of 64 to 256), on graphics cards too: the big ones held 224 MB for the 63 MB a song uses. The log shows
+both numbers every 5 seconds with `RUST_LOG=info,stepcraft=debug`.
 
 The start of a song (Dec 28): the loading screen gets the glowing letters of the song's screen ready, because blurring
 them takes a while. It spends at most 5 ms a frame on that (`Frame::warm_text`), and the song starts once they are

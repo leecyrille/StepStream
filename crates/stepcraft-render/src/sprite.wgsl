@@ -23,7 +23,7 @@ struct Instance {
 struct VsOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) uv: vec2<f32>,
-    @location(1) color: vec4<f32>,
+    @location(1) @interpolate(flat) color: vec4<f32>,
     // Position from the quad's centre, unrotated, canvas pixels.
     @location(2) local: vec2<f32>,
     @location(3) @interpolate(flat) dims: vec4<f32>,
@@ -56,7 +56,7 @@ fn vs_main(@builtin(vertex_index) vi: u32, inst: Instance) -> VsOut {
 struct PlainOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) uv: vec2<f32>,
-    @location(1) color: vec4<f32>,
+    @location(1) @interpolate(flat) color: vec4<f32>,
 };
 
 @vertex
@@ -135,7 +135,7 @@ const EDGE: f32 = 1.0;
 
 struct SlantOut {
     @builtin(position) clip: vec4<f32>,
-    @location(0) color: vec4<f32>,
+    @location(0) @interpolate(flat) color: vec4<f32>,
     // Distance from the middle line of the leaning sides and of the box.
     @location(1) dist: vec2<f32>,
     @location(2) @interpolate(flat) extent: vec2<f32>,

@@ -1,5 +1,5 @@
-//! Little memory: suggesting the visualizer instead of song videos
-//! (docs/SPEC.md "Little memory").
+//! Little memory: giving back what is no longer used, and suggesting the
+//! visualizer instead of song videos (docs/SPEC.md "Little memory").
 //!
 //! Measured on a Raspberry Pi 4 at 1080p (Dec 2026, release 20261228_0549),
 //! memory the game adds: a picture behind the song 381 MB, the visualizer
@@ -11,6 +11,28 @@ use serde::{Deserialize, Serialize};
 use stepcraft_config::{ConfigStore, Quality, SongBackground};
 
 use crate::offer::Words;
+
+/// Makes big blocks go back to the system as soon as they are freed. Call it
+/// first of all, before there are other threads.
+///
+/// Linux's allocator (glibc) starts that way, but the first freed picture
+/// teaches it to keep blocks of that size, up to 32 MB, for each thread that
+/// had one: after loading a song, some 110 MB that nothing used (Dec 2026).
+/// Windows gives big blocks back by itself.
+pub fn keep_little() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        const MB: libc::c_int = 1 << 20;
+        // SAFETY: plain calls that set two numbers.
+        let set = unsafe {
+            libc::mallopt(libc::M_MMAP_THRESHOLD, MB)
+                & libc::mallopt(libc::M_TRIM_THRESHOLD, 4 * MB)
+        };
+        if set == 0 {
+            log::debug!("the memory allocator keeps its own settings");
+        }
+    }
+}
 
 /// Computers with less than this are asked, MB. An estimate until the game
 /// has been measured with 1 GB: beside the system, a computer sold with 1 GB

@@ -1379,9 +1379,14 @@ pub(crate) fn load_fonts(
     let shipped_display = assets::find_font(assets::DISPLAY_FONT)
         .ok_or_else(|| anyhow!("font {} not found", assets::DISPLAY_FONT))
         .and_then(|p| Ok(r.load_display_font(p, 640.0)?));
-    let fallback = assets::system_body_font()
-        .and_then(|p| r.load_font(&p).ok())
-        .unwrap_or(heading);
+    // Only read where Inter is missing.
+    let fallback = if ui.iter().any(Option::is_some) {
+        heading
+    } else {
+        assets::system_body_font()
+            .and_then(|p| r.load_font(&p).ok())
+            .unwrap_or(heading)
+    };
     let pick = |want: usize| -> stepcraft_render::FontId {
         (0..6)
             .flat_map(|d| [want + d, want.wrapping_sub(d)])
@@ -1935,6 +1940,9 @@ pub fn run(args: PlayArgs) -> Result<()> {
     let mut attract_clock = crate::screens::attract::Clock::new(last_frame);
 
     'main: loop {
+        // First of all, so that the frame shows what is pressed and where the
+        // music is as late as possible.
+        renderer.wait_for_display();
         // ---- events -------------------------------------------------------------
         let now_s = sdl_seconds();
         let mut ptr = Pointer::default();
@@ -2651,7 +2659,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
             let before_end = Instant::now();
             match frame.end() {
                 Ok(stats) => {
-                    let end = before_end.elapsed();
+                    let end = before_end.elapsed() + stats.waited_before;
                     let parts = crate::fps::Parts([
                         before_change - before_update,
                         before_rest - before_change,
@@ -2709,6 +2717,11 @@ pub fn run(args: PlayArgs) -> Result<()> {
                 f64::from(fps_frames) / (frame_start - fps_since),
                 std::mem::take(&mut spent).show(1e6 / f64::from(fps_frames.max(1)))
             );
+            if log::log_enabled!(log::Level::Debug) {
+                if let Some(report) = renderer.memory_report() {
+                    log::debug!("graphics memory: {report}");
+                }
+            }
             fps_frames = 0;
             fps_since = frame_start;
         }

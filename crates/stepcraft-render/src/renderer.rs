@@ -12,6 +12,7 @@ use crate::color::Color;
 use crate::error::{RenderError, Result};
 use crate::math::{Letterbox, Rect, UvRect};
 use crate::notefield::{build_notefield, NotefieldView};
+use crate::runs::Letter;
 use crate::shapes::{build_shapes, Image, Shape, ShapeTable};
 use crate::simplify;
 use crate::sprite::{BatchKind, Blend, DrawList, Instance, Shader, Sprite, TextureId};
@@ -105,6 +106,8 @@ pub struct FrameStats {
     pub upload: Duration,
     /// Time spent waiting for the screen to take another frame.
     pub wait: Duration,
+    /// How much of it came before the frame ([`Renderer::wait_for_display`]).
+    pub waited_before: Duration,
     /// Whether the frame reached the screen (false if the surface was lost/outdated).
     pub presented: bool,
 }
@@ -141,7 +144,35 @@ enum Capture {
 
 struct SurfaceState {
     surface: wgpu::Surface<'static>,
+    /// The next frame's picture and how long it took to get, from
+    /// [`Renderer::wait_for_display`].
+    next: Option<(wgpu::SurfaceTexture, Duration)>,
     config: wgpu::SurfaceConfiguration,
+}
+
+impl SurfaceState {
+    /// Applies `config`.
+    fn configure(&mut self, device: &wgpu::Device) {
+        // One of the old size or mode can't be shown any more.
+        self.next = None;
+        self.surface.configure(device, &self.config);
+    }
+
+    /// The picture to draw the next frame into, once the display takes it.
+    fn acquire(&mut self, device: &wgpu::Device) -> Option<wgpu::SurfaceTexture> {
+        if self.config.width == 0 || self.config.height == 0 {
+            return None;
+        }
+        match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(t)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(t) => return Some(t),
+            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                self.configure(device);
+            }
+            other => log::debug!("skipping frame: {other:?}"),
+        }
+        None
+    }
 }
 
 struct Offscreen {
@@ -276,11 +307,12 @@ impl Renderer {
             .display_handle()
             .map_err(|e| RenderError::Surface(e.to_string()))?
             .as_raw();
-        let instance = make_instance(&config, Some(display));
-        let surface = instance
-            .create_surface(window)
-            .map_err(|e| RenderError::Surface(e.to_string()))?;
-        Self::init(instance, Some(surface), size, config)
+        let window = std::sync::Arc::new(window);
+        let (gpu, surface) = connect(&config, Some(display), |instance| {
+            let surface = instance.create_surface(window.clone());
+            surface.map(Some)
+        })?;
+        Self::init(gpu, surface, size, config)
     }
 
     /// Create a renderer from a borrowed window (for window types that are not
@@ -297,44 +329,35 @@ impl Renderer {
             .display_handle()
             .map_err(|e| RenderError::Surface(e.to_string()))?
             .as_raw();
-        let instance = make_instance(&config, Some(display));
         // SAFETY: forwarded to the caller.
-        let target = unsafe { wgpu::SurfaceTargetUnsafe::from_display_and_window(window, window) }
-            .map_err(|e| RenderError::Surface(e.to_string()))?;
-        // SAFETY: forwarded to the caller.
-        let surface = unsafe { instance.create_surface_unsafe(target) }
-            .map_err(|e| RenderError::Surface(e.to_string()))?;
-        Self::init(instance, Some(surface), size, config)
+        let target =
+            || unsafe { wgpu::SurfaceTargetUnsafe::from_display_and_window(window, window) };
+        target().map_err(|e| RenderError::Surface(e.to_string()))?;
+        let (gpu, surface) = connect(&config, Some(display), |instance| {
+            let target = target().expect("worked just now");
+            // SAFETY: forwarded to the caller.
+            unsafe { instance.create_surface_unsafe(target) }.map(Some)
+        })?;
+        Self::init(gpu, surface, size, config)
     }
 
     /// A renderer with no window: every frame is drawn into an offscreen canvas-sized
     /// texture (tests, thumbnails, the MCP screenshot tool on a headless box).
     pub fn new_headless(config: RenderConfig) -> Result<Self> {
-        let instance = make_instance(&config, None);
+        let (gpu, _) = connect(&config, None, |_| Ok(None))?;
         let size = config.headless_size.unwrap_or(config.canvas);
-        Self::init(instance, None, size, config)
+        Self::init(gpu, None, size, config)
     }
 
     fn init(
-        instance: wgpu::Instance,
-        surface: Option<wgpu::Surface<'static>>,
+        (instance, adapter): Gpu,
+        surface: MaybeSurface,
         size: [u32; 2],
         mut config: RenderConfig,
     ) -> Result<Self> {
         if std::env::var("STEPCRAFT_SIMPLIFY").is_ok_and(|v| v == "0") {
             config.simplify = false;
         }
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: if config.low_power {
-                wgpu::PowerPreference::LowPower
-            } else {
-                wgpu::PowerPreference::HighPerformance
-            },
-            force_fallback_adapter: false,
-            compatible_surface: surface.as_ref(),
-            ..Default::default()
-        }))
-        .map_err(|e| RenderError::NoAdapter(e.to_string()))?;
         let info = adapter.get_info();
         log::info!(
             "GPU: {} ({:?}, {:?})",
@@ -353,7 +376,11 @@ impl Renderer {
             label: Some("stepcraft"),
             required_features: if direct { mappable } else { Default::default() },
             required_limits: limits.clone(),
-            memory_hints: memory_hints(info.device_type),
+            // Memory comes from the driver in blocks of 4 to 64 MB. The usual
+            // 64 to 256 MB left 160 of 224 MB empty (Dec 2026), and one more
+            // block in the middle of a song was a frame of 127 ms on a
+            // Raspberry Pi 4, which needs about 1 ms for each MB.
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
             ..Default::default()
         }))
         .map_err(|e| RenderError::Device(e.to_string()))?;
@@ -548,6 +575,7 @@ impl Renderer {
             surface.configure(&r.device, &surface_config);
             r.surface = Some(SurfaceState {
                 surface,
+                next: None,
                 config: surface_config,
             });
         }
@@ -598,7 +626,7 @@ impl Renderer {
         if let Some(s) = self.surface.as_mut() {
             s.config.width = width;
             s.config.height = height;
-            s.surface.configure(&self.device, &s.config);
+            s.configure(&self.device);
         }
         self.fit_atlas();
         // Dragging a window's edge asks for every letter at many sizes.
@@ -623,9 +651,46 @@ impl Renderer {
         if let Some(s) = self.surface.as_mut() {
             s.config.present_mode = present_mode(vsync);
             if s.config.width > 0 && s.config.height > 0 {
-                s.surface.configure(&self.device, &s.config);
+                s.configure(&self.device);
             }
         }
+    }
+
+    /// With vsync, waits until the display takes another frame. Call it
+    /// before reading the input and the clock for that frame: otherwise the
+    /// wait comes after them, in [`Frame::end`](crate::Frame::end), and what
+    /// is shown is older by as much.
+    pub fn wait_for_display(&mut self) {
+        if !self.config.vsync {
+            return;
+        }
+        if let Some(s) = self.surface.as_mut().filter(|s| s.next.is_none()) {
+            let start = Instant::now();
+            s.next = s.acquire(&self.device).map(|t| (t, start.elapsed()));
+        }
+    }
+
+    /// Graphics memory for the log: what is used of the blocks taken from the
+    /// driver, and the biggest pieces. The display's own pictures aren't in it.
+    pub fn memory_report(&self) -> Option<String> {
+        let mut report = self.device.generate_allocator_report()?;
+        report
+            .allocations
+            .sort_by_key(|a| std::cmp::Reverse(a.size));
+        let mb = |bytes: u64| bytes as f64 / f64::from(1 << 20);
+        let biggest: Vec<_> = report
+            .allocations
+            .iter()
+            .take(8)
+            .map(|a| format!("{} {:.1}", a.name, mb(a.size)))
+            .collect();
+        Some(format!(
+            "{:.0} of {:.0} MB in {} blocks ({})",
+            mb(report.total_allocated_bytes),
+            mb(report.total_reserved_bytes),
+            report.blocks.len(),
+            biggest.join(", ")
+        ))
     }
 
     /// Current settings.
@@ -1635,19 +1700,15 @@ impl Renderer {
         // Window.
         let mut frame_tex = None;
         let start = Instant::now();
-        if let Some(s) = &self.surface {
-            if s.config.width > 0 && s.config.height > 0 {
-                match s.surface.get_current_texture() {
-                    wgpu::CurrentSurfaceTexture::Success(t)
-                    | wgpu::CurrentSurfaceTexture::Suboptimal(t) => frame_tex = Some(t),
-                    wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                        s.surface.configure(&self.device, &s.config);
-                    }
-                    other => log::debug!("skipping frame: {other:?}"),
-                }
-            }
+        if let Some(s) = &mut self.surface {
+            let (t, before) = match s.next.take() {
+                Some((t, wait)) => (Some(t), wait),
+                None => (s.acquire(&self.device), Duration::ZERO),
+            };
+            frame_tex = t;
+            stats.wait = before + start.elapsed();
+            stats.waited_before = before;
         }
-        stats.wait = start.elapsed();
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1809,14 +1870,61 @@ impl Renderer {
     }
 }
 
-fn make_instance(config: &RenderConfig, display: Option<RawDisplayHandle>) -> wgpu::Instance {
-    let mut desc = match display {
-        Some(d) => wgpu::InstanceDescriptor::new_with_display_handle(Box::new(RawDisplay(d))),
-        None => wgpu::InstanceDescriptor::new_without_display_handle(),
+type Gpu = (wgpu::Instance, wgpu::Adapter);
+type MaybeSurface = Option<wgpu::Surface<'static>>;
+
+/// Finds the GPU to draw with, and what `surface` makes of the window for it.
+///
+/// Left to choose, Vulkan alone is asked first: only looking at what Direct3D
+/// and OpenGL have to offer loads their drivers, which then stay in memory for
+/// nothing.
+fn connect(
+    config: &RenderConfig,
+    display: Option<RawDisplayHandle>,
+    surface: impl Fn(&wgpu::Instance) -> std::result::Result<MaybeSurface, wgpu::CreateSurfaceError>,
+) -> Result<(Gpu, MaybeSurface)> {
+    let connect = |backends: wgpu::Backends| -> Result<(Gpu, MaybeSurface)> {
+        let mut desc = match display {
+            Some(d) => wgpu::InstanceDescriptor::new_with_display_handle(Box::new(RawDisplay(d))),
+            None => wgpu::InstanceDescriptor::new_without_display_handle(),
+        };
+        desc.backends = backends;
+        // Environment overrides (WGPU_BACKEND etc.) for troubleshooting on odd drivers.
+        let instance = wgpu::Instance::new(desc.with_env());
+        let surface = surface(&instance).map_err(|e| RenderError::Surface(e.to_string()))?;
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: if config.low_power {
+                wgpu::PowerPreference::LowPower
+            } else {
+                wgpu::PowerPreference::HighPerformance
+            },
+            force_fallback_adapter: false,
+            compatible_surface: surface.as_ref(),
+            ..Default::default()
+        }))
+        .map_err(|e| RenderError::NoAdapter(e.to_string()))?;
+        Ok(((instance, adapter), surface))
     };
-    desc.backends = config.backend.backends();
-    // Environment overrides (WGPU_BACKEND etc.) for troubleshooting on odd drivers.
-    wgpu::Instance::new(desc.with_env())
+    if config.backend == BackendChoice::Auto && cfg!(not(target_os = "macos")) {
+        match connect(wgpu::Backends::VULKAN) {
+            Ok(found) if good_enough(found.0 .1.get_info().device_type, config.low_power) => {
+                return Ok(found)
+            }
+            Ok(_) => {}
+            Err(e) => log::debug!("Vulkan: {e}"),
+        }
+    }
+    connect(config.backend.backends())
+}
+
+/// Whether to take Vulkan's GPU without looking for a better one.
+fn good_enough(gpu: wgpu::DeviceType, low_power: bool) -> bool {
+    match gpu {
+        wgpu::DeviceType::DiscreteGpu => !low_power,
+        // On Windows a graphics card may have a driver for Direct3D only.
+        wgpu::DeviceType::IntegratedGpu => cfg!(not(windows)),
+        _ => false,
+    }
 }
 
 fn present_mode(vsync: bool) -> wgpu::PresentMode {
@@ -1824,17 +1932,6 @@ fn present_mode(vsync: bool) -> wgpu::PresentMode {
         wgpu::PresentMode::AutoVsync
     } else {
         wgpu::PresentMode::AutoNoVsync
-    }
-}
-
-/// How much memory to take from the driver at a time. The usual 64 to 256 MB
-/// suit a graphics card. A Raspberry Pi 4 needs about 1 ms for each MB, so one
-/// more block in the middle of a song was a frame of 127 ms (Dec 2026), and it
-/// shares that memory with everything else.
-fn memory_hints(gpu: wgpu::DeviceType) -> wgpu::MemoryHints {
-    match gpu {
-        wgpu::DeviceType::DiscreteGpu => wgpu::MemoryHints::Performance,
-        _ => wgpu::MemoryHints::MemoryUsage,
     }
 }
 
@@ -2282,7 +2379,7 @@ impl Frame<'_> {
             draw,
             ..
         } = &mut *self.r;
-        let letters = ts.letters(packer, font, text, [style.px, px], style.align, soft);
+        let letters = ts.letters(packer, font, text, style, px, soft);
         let snap = text::snap(style.px, snap);
         let (s, c) = if angle == 0.0 {
             (0.0, 1.0)
@@ -2296,13 +2393,20 @@ impl Frame<'_> {
             Blend::Alpha
         };
         let z = style.zoom;
-        let mut pass = |offset: [f32; 2], color: Color| {
+        let mut pass = |letters: &[Letter], offset: [f32; 2], color: Color| {
             for l in letters {
                 let gl = &l.glyph;
-                let x = snap(pos[0] + l.pen[0]);
+                // Spaced letters grow about their own left edges.
+                let own = if style.spacing.is_some() {
+                    l.pen[0]
+                } else {
+                    0.0
+                };
+                let edge = pos[0] + own * z;
+                let x = snap(edge + (l.pen[0] - own));
                 let baseline = snap(pos[1] + l.pen[1]);
                 let at = rot([
-                    (x + (gl.xmin + gl.w * 0.5) * k - pos[0]) * z,
+                    (x + (gl.xmin + gl.w * 0.5) * k - edge) * z + own * z,
                     (baseline + (gl.h * 0.5 - gl.top) * k - pos[1]) * z,
                 ]);
                 let center = [pos[0] + offset[0] + at[0], pos[1] + offset[1] + at[1]];
@@ -2313,25 +2417,32 @@ impl Frame<'_> {
                 );
             }
         };
-        if let Some((color, off)) = style.shadow {
-            pass(rot(off), color);
-        }
-        if let Some((color, w)) = style.outline {
-            const DIRS: [[f32; 2]; 8] = [
-                [1.0, 0.0],
-                [0.707, 0.707],
-                [0.0, 1.0],
-                [-0.707, 0.707],
-                [-1.0, 0.0],
-                [-0.707, -0.707],
-                [0.0, -1.0],
-                [0.707, -0.707],
-            ];
-            for d in DIRS {
-                pass([d[0] * w, d[1] * w], color);
+        const DIRS: [[f32; 2]; 8] = [
+            [1.0, 0.0],
+            [0.707, 0.707],
+            [0.0, 1.0],
+            [-0.707, 0.707],
+            [-1.0, 0.0],
+            [-0.707, -0.707],
+            [0.0, -1.0],
+            [0.707, -0.707],
+        ];
+        // Spaced letters are drawn one after the other.
+        let at_once = match style.spacing {
+            Some(_) => 1,
+            None => letters.len().max(1),
+        };
+        for letters in letters.chunks(at_once) {
+            if let Some((color, off)) = style.shadow {
+                pass(letters, rot(off), color);
             }
+            if let Some((color, w)) = style.outline {
+                for d in DIRS {
+                    pass(letters, [d[0] * w, d[1] * w], color);
+                }
+            }
+            pass(letters, [0.0, 0.0], style.color);
         }
-        pass([0.0, 0.0], style.color);
     }
 
     /// Rasterize `text`'s glyphs now, drawing nothing, so their first real

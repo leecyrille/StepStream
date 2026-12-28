@@ -252,7 +252,7 @@ mod tests {
         let asked = 60_000i64;
         let real = (asked - 1_203) as usize;
         let clip = Sound::from_stereo(
-            full.samples()[real * 2..(real + 96_000) * 2].to_vec(),
+            full.samples().skip(real * 2).take(96_000 * 2).collect(),
             48_000,
         );
         assert_eq!(align(&clip, &full, asked), real as i64);

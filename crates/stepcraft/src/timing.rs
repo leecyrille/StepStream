@@ -40,10 +40,9 @@ fn items(library: &SongLibrary) -> Vec<Item> {
 /// Decodes with the game's own decoder, so the check hears what players do.
 fn decode(path: &Path) -> Result<(Vec<f32>, u32), String> {
     let s = Sound::decode_file(path, 48_000).map_err(|e| e.to_string())?;
-    let mono = s
-        .samples()
-        .chunks_exact(2)
-        .map(|c| 0.5 * (c[0] + c[1]))
+    let mono = (0..s.frames() as i64)
+        .map(|i| s.frame(i))
+        .map(|(l, r)| 0.5 * (l + r))
         .collect();
     Ok((mono, s.sample_rate()))
 }
