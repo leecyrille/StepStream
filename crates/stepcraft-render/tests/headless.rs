@@ -406,29 +406,56 @@ fn on_720p(draw: impl Fn(&mut stepcraft_render::Frame<'_>)) -> Option<Image> {
 }
 
 /// A tone layer that changes nothing isn't drawn, and one of plain shapes
-/// has its colours toned instead of every pixel. Neither may be seen.
+/// has its colours toned instead of every pixel, also while it zooms. Neither
+/// may be seen.
 #[test]
 fn a_cheaper_tone_layer_looks_the_same() {
-    use stepcraft_render::ToneMap;
-    for tone in [ToneMap::IDENTITY, ToneMap::for_brightness(0.4)] {
-        let draw = |zoom: f32| {
-            on_720p(|f| {
-                f.begin_tone_layer(tone);
-                f.round_rect(
-                    Rect::new(300.0, 200.0, 900.0, 600.0),
-                    80.0,
-                    Color::rgba(0.9, 0.3, 0.6, 0.8),
+    use stepcraft_render::{Blend, Shape, ToneMap};
+    let draw = |tone: ToneMap, zoom: f32, layer: bool| {
+        on_720p(|f| {
+            f.begin_tone_layer(tone);
+            f.round_rect(
+                Rect::new(300.0, 200.0, 900.0, 600.0),
+                80.0,
+                Color::rgba(0.9, 0.3, 0.6, 0.8),
+            );
+            let card = Rect::new(1250.0, 200.0, 300.0, 600.0);
+            f.round_border(card, 40.0, 20.0, Color::rgba(0.2, 0.8, 0.6, 0.9));
+            f.slant(Rect::new(60.0, 300.0, 120.0, 400.0), 0.2, Color::WHITE);
+            f.shape(
+                Shape::White,
+                [900.0, 900.0],
+                [1000.0, 30.0],
+                0.3,
+                Color::rgb(0.3, 0.5, 0.9),
+                Blend::Alpha,
+            );
+            if layer {
+                // Light can't be toned by itself, so this needs the layer.
+                let none = Color::rgb(0.0, 0.0, 0.0);
+                f.shape(
+                    Shape::White,
+                    [9.0, 9.0],
+                    [1.0, 1.0],
+                    0.0,
+                    none,
+                    Blend::Additive,
                 );
-                f.end_tone_layer_with(Color::rgb(1.0, 0.9, 1.0), zoom);
-                f.rect(Rect::new(1000.0, 0.0, 200.0, 1080.0), Color::WHITE);
-            })
-        };
-        // A zoom too small to see still takes the whole way round.
-        let (Some(short), Some(long)) = (draw(1.0), draw(1.000_001)) else {
-            return;
-        };
-        let (worst, _) = difference(&short, &long);
-        assert!(worst <= 8, "{worst}");
+            }
+            f.end_tone_layer_with(Color::rgb(1.0, 0.9, 1.0), zoom);
+            f.rect(Rect::new(1700.0, 0.0, 200.0, 1080.0), Color::WHITE);
+        })
+    };
+    for tone in [ToneMap::IDENTITY, ToneMap::for_brightness(0.4)] {
+        // The layer is stretched when it zooms, which softens the edges.
+        for (zoom, most) in [(1.0, 8), (1.06, 64)] {
+            let (Some(short), Some(long)) = (draw(tone, zoom, false), draw(tone, zoom, true))
+            else {
+                return;
+            };
+            let (worst, _) = difference(&short, &long);
+            assert!(worst <= most, "zoom {zoom}: {worst}");
+        }
     }
 }
 

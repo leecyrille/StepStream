@@ -334,7 +334,7 @@ impl Renderer {
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("stepcraft"),
             required_limits: limits.clone(),
-            memory_hints: wgpu::MemoryHints::Performance,
+            memory_hints: memory_hints(info.device_type),
             ..Default::default()
         }))
         .map_err(|e| RenderError::Device(e.to_string()))?;
@@ -1731,6 +1731,17 @@ fn present_mode(vsync: bool) -> wgpu::PresentMode {
     }
 }
 
+/// How much memory to take from the driver at a time. The usual 64 to 256 MB
+/// suit a graphics card. A Raspberry Pi 4 needs about 1 ms for each MB, so one
+/// more block in the middle of a song was a frame of 127 ms (Dec 2026), and it
+/// shares that memory with everything else.
+fn memory_hints(gpu: wgpu::DeviceType) -> wgpu::MemoryHints {
+    match gpu {
+        wgpu::DeviceType::DiscreteGpu => wgpu::MemoryHints::Performance,
+        _ => wgpu::MemoryHints::MemoryUsage,
+    }
+}
+
 fn create_instance_buffer(device: &wgpu::Device, cap: usize) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("instances"),
@@ -2078,10 +2089,12 @@ impl Frame<'_> {
             // Nothing to do to it: no layer needed.
             return self.r.draw.flatten_layer();
         }
-        if zoom == 1.0 {
+        if zoom >= 1.0 {
             // Only lines and boxes, each of one colour (the built-in
             // backdrop): the colours can go through the tone map here
-            // instead of every pixel of the screen.
+            // instead of every pixel of the screen, and the shapes grow by
+            // themselves. A layer for the zoom of a combo alone would have
+            // to be made in the middle of a song.
             let [w, h] = self.r.canvas_size();
             let tone = self.r.tone;
             let white = self.r.shapes.uv(Shape::White);
@@ -2096,6 +2109,7 @@ impl Frame<'_> {
                 for i in shapes {
                     let at = [i.pos[0] / w, i.pos[1] / h];
                     i.color = tone.apply_premultiplied(i.color, at, tint);
+                    i.zoom([w * 0.5, h * 0.5], zoom);
                 }
                 return self.r.draw.flatten_layer();
             }
