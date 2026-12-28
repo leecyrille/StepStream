@@ -406,7 +406,7 @@ impl Online {
     /// The website's "Songs in My Collection": whether it gets the list.
     pub fn set_songs(&mut self, profile: &str, on: bool) {
         if let Some(a) = self.accounts.profiles.get_mut(profile) {
-            a.songs.on = on;
+            a.songs.off = !on;
             self.songs_of = None;
             self.songs_at = f64::MIN;
             self.save();
@@ -425,7 +425,7 @@ impl Online {
         if self.songs_of == Some(library) || now < self.songs_at || !self.on() {
             return;
         }
-        let wanted = |a: &Account| a.on && (a.songs.on || !a.songs.sent.is_empty());
+        let wanted = |a: &Account| a.sends_songs() || (a.on && !a.songs.sent.is_empty());
         let all = &self.accounts.profiles;
         let names: Vec<String> = all
             .iter()
@@ -439,14 +439,15 @@ impl Online {
         let list = songs(steps);
         let now_have = digest(&list);
         for name in names {
-            let s = &self.accounts.profiles[&name].songs;
+            let a = &self.accounts.profiles[&name];
+            let on = a.sends_songs();
             // A library that isn't there (a drive that is off) says nothing.
-            if s.on && list.is_empty() {
+            if on && list.is_empty() {
                 continue;
             }
-            let want = if s.on { now_have.as_str() } else { "" };
-            if s.sent != want {
-                let body = json!({ "charts": s.on.then_some(&list) });
+            let want = if on { now_have.as_str() } else { "" };
+            if a.songs.sent != want {
+                let body = json!({ "charts": on.then_some(&list) });
                 let key = Key::Songs(name.clone(), want.into());
                 self.call(key, "/api/collection", Some(&name), body);
             }
@@ -1186,7 +1187,11 @@ impl Online {
             return;
         }
         let before = a.live();
+        let songs = (a.sends_songs(), a.songs.sent.clone());
         a.take(v);
+        if songs != (a.sends_songs(), a.songs.sent.clone()) {
+            self.songs_of = None;
+        }
         if a.notices {
             self.take_passed(profile, &v["passed"]);
         }

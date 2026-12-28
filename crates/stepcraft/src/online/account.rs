@@ -57,11 +57,12 @@ pub struct Account {
 }
 
 /// The website may know which songs this PC has, for the player's own filter
-/// there. Off until they turn it on.
+/// there. Joining the leaderboards covers it (Lee, Dec 28: nobody would look
+/// for a switch); this turns it off.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Songs {
-    pub on: bool,
+    pub off: bool,
     /// [`super::digest`] of the list the server has; empty: it has none.
     pub sent: String,
 }
@@ -211,6 +212,11 @@ impl Account {
         self.on && self.ranked == Some(true)
     }
 
+    /// The website gets the list of this PC's songs.
+    pub fn sends_songs(&self) -> bool {
+        self.ranks() && !self.songs.off
+    }
+
     /// What the server says of the account.
     pub fn take(&mut self, me: &Value) {
         if let Some(n) = me["name"].as_str() {
@@ -225,6 +231,10 @@ impl Account {
         }
         if let Some(s) = me["has_scores"].as_bool() {
             self.has_scores = s;
+        }
+        if me["collection"] == false {
+            // Deleted on the website.
+            self.songs.sent.clear();
         }
         // A server that doesn't say has none.
         self.notices = me["notices"] == true;

@@ -172,9 +172,11 @@ Synced data is private and has nothing to do with what others see.
 - The leaderboards are also on the website, for anyone (Lee, Dec 28). Others see the name, the scores and
   how a ranked play went, step by step (`Judged::detail`). The skill profile only when the player shares it, and it is
   deleted when they stop.
-- **"Send My Collection"** (Lee, Dec 28: a leaderboard filter for "Songs in My Collection") is off until the player
-  turns it on. The website then gets the first 16 digits of each steps hash on this PC, never a file or folder name.
-  Only that player's own filter uses it. Turning it off deletes the list. With two PCs, the last one that sent counts.
+- **"Send My Collection"** (Lee, Dec 28: a leaderboard filter for "Songs in My Collection") comes with joining the
+  leaderboards, because nobody would look for a switch (Lee, the same day); the text beside "Join" says so. The
+  website gets the first 16 digits of each steps hash on this PC, never a file or folder name, again whenever songs
+  are added or removed. Only that player's own filter uses it. The switch turns it off, which deletes the list, and so
+  does leaving the leaderboards. "Sync only" sends nothing. With two PCs, the last one that sent counts.
 - The website has a download of everything, and deleting the account deletes all of it at once.
 - `<config>/online/` holds the sign-in tokens and is left out of `.stepcraft` bundles.
 

@@ -477,9 +477,11 @@ fn the_song_list_is_sent_only_when_asked_for() {
         });
         calls.collect()
     };
+    a.online.accounts.profiles.get_mut("1X").unwrap().ranked = Some(false);
     a.online.follow_songs(1, have.into_iter(), 0.0);
-    assert!(sent().is_empty(), "off until the player turns it on");
-    a.online.set_songs("1X", true);
+    assert!(sent().is_empty(), "not with \"Sync only\"");
+    let me = |ranked: bool, has: bool| json!({ "id": 7, "name": "1X", "ranked": ranked, "collection": has });
+    a.online.take_me("1X", &me(true, false));
     a.online.follow_songs(1, [].into_iter(), 1.0);
     assert!(sent().is_empty(), "no songs is a drive that is off");
     a.online.follow_songs(2, have.into_iter(), 2.0);
@@ -498,6 +500,13 @@ fn the_song_list_is_sent_only_when_asked_for() {
     a.online.answered(&mut a.store, key, ok.clone(), 1001.0);
     a.online.follow_songs(3, have.into_iter(), 1002.0);
     assert!(sent().is_empty(), "the same songs");
+    a.online.take_me("1X", &me(true, true));
+    a.online.follow_songs(3, have.into_iter(), 1002.0);
+    assert!(sent().is_empty(), "the server still has them");
+    a.online.take_me("1X", &me(true, false));
+    a.online.follow_songs(3, have.into_iter(), 1002.0);
+    let (key, _) = sent().remove(0);
+    a.online.answered(&mut a.store, key, ok.clone(), 1002.0);
     a.online.set_songs("1X", false);
     a.online.follow_songs(3, have.into_iter(), 1003.0);
     let (key, body) = sent().remove(0);

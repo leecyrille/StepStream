@@ -225,11 +225,10 @@ impl OnlineScreen {
                 if a.on {
                     v.push(Row::Ranked);
                     if a.ranks() {
-                        v.extend([Row::Sharing, Row::Notices]);
+                        v.extend([Row::Sharing, Row::Notices, Row::Songs]);
                     }
                     if ctx.online.kept_by(me).is_none() {
                         v.push(Row::Follow);
-                        v.push(Row::Songs);
                         if ctx.online.versions(me).len() > 1 {
                             v.push(Row::GoBack);
                         }
@@ -376,7 +375,7 @@ impl OnlineScreen {
                 ctx.online.set_notices(&me, !on);
             }
             Row::Songs => {
-                let on = ctx.online.account(&me).is_some_and(|a| a.songs.on);
+                let on = ctx.online.account(&me).is_some_and(|a| a.sends_songs());
                 ctx.online.set_songs(&me, !on);
             }
             Row::UseSaved | Row::KeepMine => {
@@ -671,7 +670,7 @@ impl OnlineScreen {
             ),
             Row::Songs => (
                 "Send My Collection",
-                on(account.is_some_and(|a| a.songs.on)),
+                on(account.is_some_and(|a| a.sends_songs())),
                 true,
             ),
             Row::GoBack => {
@@ -874,7 +873,7 @@ impl OnlineScreen {
             Row::Sharing => ("Others see", "Choose if other players also see your skill level, how fast you can play, and how many songs and steps you have played."),
             Row::Follow => ("Sync settings", "On: this PC uses the same settings as your other PCs. Turn it off if this PC needs its own."),
             Row::Notices => ("Tell me when I'm passed", "On: when somebody takes your place in a top 3, the game tells you while you choose a song, never during one. The website shows it too. You never get an email."),
-            Row::Songs => ("Send My Collection", "On: the website's leaderboards can show only the songs in your collection. The website learns which songs are on this PC, but no file or folder names. Nobody else sees the list."),
+            Row::Songs => ("Send My Collection", "On: you can filter the leaderboards to the songs you have. The game keeps the list up to date by itself. Nobody else sees it, and it has no file or folder names. Off: the list is deleted from the website."),
             Row::GoBack => ("Earlier settings", "Brings back your settings from the time shown. Use it when a change from another PC isn't what you want."),
             Row::SignOut => ("Sign out", "This PC stops sending your scores and settings. What is already online stays there."),
             _ => return None,
@@ -922,7 +921,7 @@ impl OnlineScreen {
                 say.push(("Signed in as", a.name.clone()));
                 say.push((
                     "Join the leaderboards",
-                    "Other players can see your name and best scores. Your scores and settings also sync between your PCs.".into(),
+                    "Other players can see your name and best scores. Your scores and settings also sync between your PCs. The website learns which songs you have, so you can filter the leaderboards to them. Only you see that list.".into(),
                 ));
                 say.push((
                     "Sync only",
