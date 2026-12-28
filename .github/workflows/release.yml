@@ -118,10 +118,24 @@ jobs:
       - name: Batocera zip
         if: startsWith(matrix.platform, 'linux-')
         run: packaging/linux/package.sh ${{ matrix.arch }} target/${{ matrix.target }}/release pm-out
+      - name: .deb
+        if: startsWith(matrix.platform, 'linux-')
+        run: packaging/linux/deb.sh dist/StepStream-${{ matrix.platform }}.zip
+      # For Steam Deck, Bazzite and Fedora, which are PCs.
+      - name: Flatpak
+        if: matrix.platform == 'linux-x64'
+        run: |
+          sudo apt-get install -y --no-install-recommends flatpak
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub org.freedesktop.Platform//25.08
+          packaging/linux/flatpak.sh dist/StepStream-linux-x64.zip
       - uses: actions/upload-artifact@v4
         with:
           name: STEPcraft-${{ matrix.platform }}
-          path: dist/*.zip
+          path: |
+            dist/*.zip
+            dist/*.deb
+            dist/*.flatpak
           if-no-files-found: error
 
   publish:
@@ -138,7 +152,7 @@ jobs:
           merge-multiple: true
       - name: Checksums
         working-directory: dist
-        run: sha256sum *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt
+        run: sha256sum *.zip *.deb *.flatpak > SHA256SUMS.txt && cat SHA256SUMS.txt
       # The LGPL's source offer for the projectM library in the zips.
       - name: projectM source
         run: packaging/projectm/build.sh source dist

@@ -6,6 +6,9 @@
 # packages:
 #   STEPcraft-linux-<x64|arm64>.zip   any desktop Linux (scripts/package.sh)
 #   STEPcraft-batocera-<arch>.zip     Batocera Ports (docs/BATOCERA.md)
+#   StepStream-linux-<x64|arm64>.deb  Ubuntu, Linux Mint, Debian, Raspberry Pi OS
+#   StepStream-linux-x64.flatpak      Steam Deck, Bazzite, Fedora
+# Here the .deb and the Flatpak have no songs; the released ones do.
 #
 # Pull requests and pushes to main: build, smoke-test and keep the packages as
 # workflow artifacts. Releases are built and published by release.yml (same
@@ -113,6 +116,56 @@ jobs:
           cp -L pm-out/libprojectM-4.so pm-out/LICENSE-projectM.txt pm-out/README-projectM.txt pm-extras/
           scripts/package.sh "$platform" target/release pm-extras
           packaging/linux/package.sh ${{ matrix.arch }} target/release pm-out
+
+      # From a copy of the update zip, under the name people download.
+      - name: Package the .deb
+        run: |
+          case "${{ matrix.arch }}" in x86_64) platform=linux-x64 ;; aarch64) platform=linux-arm64 ;; esac
+          echo "PLATFORM=$platform" >> "$GITHUB_ENV"
+          cp "dist/STEPcraft-$platform.zip" "dist/StepStream-$platform.zip"
+          packaging/linux/deb.sh "dist/StepStream-$platform.zip"
+
+      - name: Package the Flatpak
+        if: matrix.arch == 'x86_64'
+        run: |
+          sudo apt-get install -y --no-install-recommends flatpak dbus-x11
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub org.freedesktop.Platform//25.08
+          packaging/linux/flatpak.sh dist/StepStream-linux-x64.zip
+
+      - name: Install with the one-line installer, start, remove
+        run: |
+          sudo apt-get install -y --no-install-recommends desktop-file-utils appstream xvfb mesa-vulkan-drivers shellcheck
+          shellcheck -x packaging/install.sh packaging/linux/deb.sh packaging/linux/flatpak.sh
+          (cd dist && sha256sum StepStream-* > SHA256SUMS.txt)
+          STEPCRAFT_BASE_URL="file://$PWD/dist" sh -s -- --kiosk 1 < packaging/install.sh
+          stepstream --version
+          grep -- "--kiosk --pads=1" ~/.config/autostart/stepstream-kiosk.desktop
+          rm ~/.config/autostart/stepstream-kiosk.desktop
+          desktop-file-validate /usr/share/applications/com.stepstreamgame.StepStream.desktop
+          appstreamcli validate --no-net /usr/share/metainfo/com.stepstreamgame.StepStream.metainfo.xml || true
+          export STEPCRAFT_HOME="$RUNNER_TEMP/deb-home"
+          xvfb-run -a -s "-screen 0 1280x720x24" stepstream --windowed \
+            --screenshot-after 5 --screenshot-path "$RUNNER_TEMP/deb.png" --quit-after 7
+          ls -l "$RUNNER_TEMP/deb.png"
+          sudo apt-get remove -y stepstream
+          test ! -e /opt/stepstream
+          rm dist/SHA256SUMS.txt "dist/StepStream-$PLATFORM.zip"
+
+      - name: Install the Flatpak and start it
+        if: matrix.arch == 'x86_64'
+        run: |
+          flatpak install --user -y --noninteractive dist/StepStream-linux-x64.flatpak
+          app=com.stepstreamgame.StepStream
+          # What the game's updater downloads with.
+          flatpak run --command=sh $app -c "command -v curl || command -v wget"
+          # Song folders on the network.
+          flatpak run --command=sh $app -c "command -v gio" || echo "::warning::no gio in the Flatpak runtime"
+          shot="$HOME/flatpak.png"
+          xvfb-run -a -s "-screen 0 1280x720x24" dbus-run-session -- \
+            flatpak run $app --windowed --screenshot-after 5 --screenshot-path "$shot" --quit-after 7
+          ls -l "$shot"
+          tail -n 30 ~/.var/app/$app/config/stepcraft/logs/stepcraft.log
 
       - uses: actions/upload-artifact@v4
         with:

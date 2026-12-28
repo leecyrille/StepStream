@@ -7,6 +7,10 @@ Home page, help and source: https://github.com/leecyrille/StepStream
 The arm64 build is for a Raspberry Pi 4 or 5 running a 64-bit OS (Raspberry Pi
 OS Bookworm or newer) and other 64-bit ARM boards.
 
+On Ubuntu, Linux Mint, Debian, Raspberry Pi OS, a Steam Deck, Bazzite or Fedora
+there is an easier way than this zip, a file you double-click to install:
+https://github.com/leecyrille/StepStream/blob/main/docs/LINUX.md
+
 Getting started
 ---------------
 1. Keep this folder together (the game needs assets/, fonts/ and images/ next
