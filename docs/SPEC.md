@@ -1661,8 +1661,13 @@ frame used to fill the screen 2.7 times, all of it blended.
   what is below. It cuts that picture into pieces along the edges of the see-through boxes lying on it (the
   dark lane, the stats panel, the progress bar), works the boxes' colours into each piece, and draws the pieces
   without blending. That is about 1.5 screens a frame, less than 0.6 of it blended.
-- The picture stays the same: colours are within rounding (5 of 255 at most, on single pixels). A box is only worked in when
-  nothing drawn before it lies under it. A test compares both ways of drawing
+- What lies between the picture and the boxes (the light of a combo milestone, the lines of the built-in
+  visualizer) is drawn after them instead, in the colour it had under them, cut at the edges of the pieces. This
+  is done once a frame, for what is under the first big box. After that, a box is only worked in when nothing
+  drawn since lies under it.
+- The picture stays the same: colours are within rounding (6 of 255 at most, on single pixels). Only added light that
+  went past white before a dark box came over it is a little lighter: the rings of a combo milestone under the
+  lanes, by 5% of white for half a second. A test compares both ways of drawing
   (`leaving_out_hidden_pixels_changes_nothing`). `STEPCRAFT_SIMPLIFY=0` turns it off, for measuring.
 - Every pipeline is made at the start, so the first use of a shader never costs a frame.
 

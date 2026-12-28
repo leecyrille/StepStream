@@ -20,8 +20,6 @@ use crate::sprite::{Batch, BatchKind, DrawList, Instance, Shader, TextureId};
 
 /// Boxes smaller than this share of the canvas are left alone.
 const MIN_BOX: f32 = 0.004;
-/// Boxes this big are worth a second, exact look at what is under them.
-const BIG_BOX: f32 = 0.03;
 /// Pieces at most (a stop for odd screens; a song has about 40).
 const MAX_PIECES: usize = 200;
 /// Boxes this big are worth moving what lies under them.
@@ -238,8 +236,8 @@ pub(crate) fn simplify(draw: &mut DrawList, look: &Look<'_>) {
             }
             let share = (e[2] - e[0]) * (e[3] - e[1]) / (w * h);
             if share >= MIN_BOX && pieces.len() < MAX_PIECES && look.is_box(b, inst) {
-                let mut free = !drawn.touches(e)
-                    || (share >= BIG_BOX && !left.iter().any(|l| overlap(l.at, e)));
+                // The map is quick, but can't tell boxes side by side apart.
+                let mut free = !drawn.touches(e) || !left.iter().any(|l| overlap(l.at, e));
                 if !free
                     && moved.is_none()
                     && movable
