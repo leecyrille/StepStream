@@ -7,7 +7,8 @@
 //! download page where a pack has one per song.
 //!
 //! One line per chart: `{"steps", "pack", "title", "artist", "style",
-//! "difficulty", "meter", "rating", "length"}`, with `title_translit` and
+//! "difficulty", "meter", "rating", "length"}`, with `name` for a
+//! level in the Edit slot that has its own, `title_translit` and
 //! `artist_translit` where the simfile has them and `page` where the list
 //! does. Nothing about the PC it ran on (paths, folder names) is written.
 use std::collections::HashSet;
@@ -102,6 +103,7 @@ fn main() {
                     "length": (length * 10.0).round() / 10.0,
                 });
                 for (key, text) in [
+                    ("name", chart.own_name().unwrap_or_default()),
                     ("title_translit", song.title_translit.as_str()),
                     ("artist_translit", song.artist_translit.as_str()),
                     ("page", page.unwrap_or_default()),

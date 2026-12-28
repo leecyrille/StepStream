@@ -38,7 +38,7 @@ use stepcraft_gameplay::{Collection, Library, SongSummary};
 use crate::songart::{self, StepStats};
 
 /// Bump when [`SongMeta`] changes shape.
-const CACHE_VERSION: u32 = 6;
+const CACHE_VERSION: u32 = 7;
 /// Cache file name inside the config directory.
 pub const CACHE_FILE: &str = "song-cache.json";
 

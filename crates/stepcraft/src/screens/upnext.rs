@@ -391,6 +391,7 @@ mod tests {
                     difficulty: slots[i.min(4)],
                     meter: m,
                     rating_x10: None,
+                    own_name: None,
                 })
                 .collect(),
         }

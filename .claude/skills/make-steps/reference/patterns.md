@@ -32,7 +32,7 @@ chart or part of one is in this repository. `official.json` has more rows and is
 | Bars with the rhythm of 4 bars before, % | 57 | 38 | 33 | 26 | 20 | 22 | 22 | 19 | 18 | 21 |
 | Different bar rhythms, % of bars | 7.3 | 12 | 22 | 29 | 34 | 35 | 39 | 41 | 44 | 39 |
 
-The levels of the StepStream Song Pack aim for about 1.4 (Beginner), 3.6 (Easy), 5.4 (Medium), 7.4 (Hard), 8.5 (Challenge) and 10 (Stampede, in the Edit slot).
+The levels of the StepStream Song Pack aim for about 1.4 (Beginner), 3.6 (Easy), 5.4 (Medium), 7.4 (Hard), 8.5 (Expert, `Challenge` in the file) and 10 (Expert+, in the `Edit` slot); some songs have a second Expert+ at 11 to 13.
 
 ## What it says
 

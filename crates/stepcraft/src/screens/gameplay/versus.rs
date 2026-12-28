@@ -193,7 +193,7 @@ impl GameplayScreen {
         ui::label(frame, f.bold, &name, left, upper, npx, white, Align::Left);
         let x = left + frame.measure_text(f.bold, &name, npx)[0] + 7.0 * k;
         ui::label(frame, f.heading, &speed, x, upper, spx, tone, Align::Left);
-        let diff = pl.chart.difficulty.as_str().to_uppercase();
+        let diff = self.level_name(pl.chart_index).to_uppercase();
         ui::spaced(
             frame,
             f.bold,

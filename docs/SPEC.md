@@ -1278,6 +1278,21 @@ in `screens/gameplay/replay.rs`):
 - To judge a play again: find the chart by `steps`, apply `fix`, `setup.mods` and the seed, and
   feed the presses to a judge. Speed changes are in `result.rate_changes`.
 
+#### A level's name
+A level shows its slot's name, with one change: Challenge is **Expert** (Lee, Dec 28: "I think
+expert is better"). The Edit slot is where the format puts every level above that, and "Edit"
+says nothing about it (Lee, Dec 28: "What the heck is edit 10?"), so a level there shows its own
+name, `#CHARTNAME`. Without one, or with one over 12 letters (too long for its place), it stays
+"Edit", the word ITG and DDR players know. This holds wherever a level is named: the wheel,
+Modifiers, the pause card, in-game, Results, Up Next and the leaderboards.
+- Only the shown name changes. Simfiles, saved scores, the play log and what the game sends the
+  leaderboard keep Challenge and Edit, so other games read our songs and no best is lost.
+- The song pack calls everything above Expert **Expert+** (Lee, Dec 28). A song can have two or
+  more; the number, always beside the name, tells them apart, and `#DESCRIPTION` has it too
+  (`Expert+ 13`), because StepMania tells Edit levels apart by that tag. The wheel lists them by
+  level; bests, the wheel's grade and the leaderboards go by the steps, not by the slot.
+- Code: `Difficulty::label`, `Chart::own_name`, `ChartSummary::name`.
+
 #### What identifies a chart
 `chart.hash` is of the whole simfile, so a new title changes it. For matching scores there are
 two more, one per chart (`stepcraft_chart::ChartHashes`, `hash.rs`):

@@ -1553,7 +1553,7 @@ impl ModifiersScreen {
                     Align::Center,
                 );
                 // StepStream's rating follows the song speed as it is changed.
-                let mut d = capitalize(ch.difficulty.as_str());
+                let mut d = capitalize(ch.name());
                 let rated = crate::skill::chart_at(ch, self.song_speed);
                 if let Some(r) = super::wheel::rating_text(&rated) {
                     d = format!("{d}  {r}");
