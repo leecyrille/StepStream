@@ -152,11 +152,15 @@ pub fn choose(all: Vec<Preset>, dirs: &[PathBuf], mode: VisualizerPresets) -> Ve
 /// The presets that come with the game, drawn for it: only songs that ask for
 /// one show them.
 pub fn shipped() -> Vec<Preset> {
-    let dirs: Vec<PathBuf> = crate::assets::asset_dirs()
+    installed(&shipped_dirs())
+}
+
+/// Where the game's own presets and their pictures are.
+fn shipped_dirs() -> Vec<PathBuf> {
+    crate::assets::asset_dirs()
         .into_iter()
         .map(|d| d.join("visualizer").join("presets"))
-        .collect();
-    installed(&dirs)
+        .collect()
 }
 
 /// The preset a song asks for by name (as a line in curated.txt), the
@@ -253,11 +257,17 @@ pub fn line_up(
 /// Image files projectM loads as textures.
 const IMAGE_EXTENSIONS: [&str; 7] = ["jpg", "jpeg", "dds", "png", "tga", "bmp", "dib"];
 
-/// Texture folders for presets that use images: only the folders that hold
-/// images. projectM goes through every file below these folders again for each
+/// Texture folders for presets that use images, the player's presets first and
+/// then the game's own: only the folders that hold images. projectM goes through every file below these folders again for each
 /// preset that uses an image, which took 0.6 s a time when they included the
 /// 9,795 presets of Cream of the Crop.
 pub fn texture_dirs(dirs: &[PathBuf]) -> Vec<PathBuf> {
+    let mut out = folders_with_images(dirs);
+    out.extend(folders_with_images(&shipped_dirs()));
+    out
+}
+
+fn folders_with_images(dirs: &[PathBuf]) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for d in dirs {
         image_folders(d, 0, &mut out);
@@ -481,9 +491,34 @@ mod tests {
         }
         let missing = tmp.path().join("missing");
         assert_eq!(
-            texture_dirs(&[root.clone(), missing]),
+            folders_with_images(&[root.clone(), missing]),
             vec![root.join("pack/images/deep"), root.join("textures")]
         );
+    }
+
+    /// Every picture a shipped preset samples comes with it: without one,
+    /// projectM shows a plain picture and says nothing.
+    #[test]
+    fn shipped_presets_bring_their_pictures() {
+        let folders = texture_dirs(&[]);
+        let mut sampled = 0;
+        for p in shipped() {
+            let text = std::fs::read_to_string(&p.path).unwrap();
+            for name in text.split("sampler_stepstream_").skip(1) {
+                let name: String = name
+                    .chars()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_')
+                    .collect();
+                let file = format!("stepstream_{name}.jpg");
+                assert!(
+                    folders.iter().any(|d| d.join(&file).is_file()),
+                    "{} needs {file}",
+                    p.rel
+                );
+                sampled += 1;
+            }
+        }
+        assert!(sampled > 0);
     }
 
     #[test]
