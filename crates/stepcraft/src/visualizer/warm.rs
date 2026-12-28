@@ -171,7 +171,8 @@ fn draw_each(
     let installed = presets::installed(dirs);
     let shipped = presets::shipped();
     let pm = projectm::Instance::new(&api, Res::P540.size(), 60).ok_or("projectm_create failed")?;
-    pm.set_texture_paths(&presets::texture_dirs(dirs));
+    let mut textures = None;
+    pm.set_texture_paths(&presets::texture_dirs(dirs, None));
     for name in names {
         let Some(p) = presets::named(name, &installed, &shipped) else {
             continue;
@@ -180,6 +181,11 @@ fn draw_each(
             break;
         }
         let t = Instant::now();
+        let folder = presets::song_folder(name);
+        if folder != textures {
+            pm.set_texture_paths(&presets::texture_dirs(dirs, folder.as_deref()));
+            textures = folder;
+        }
         pm.load_preset(&p.path, false);
         for _ in 0..FRAMES {
             pm.render();

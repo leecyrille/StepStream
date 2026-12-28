@@ -250,7 +250,7 @@ pub fn run(
     );
     let pm =
         projectm::Instance::new(&api, size, 60).ok_or_else(|| anyhow!("projectm_create failed"))?;
-    pm.set_texture_paths(&presets::texture_dirs(&opts.dirs));
+    pm.set_texture_paths(&presets::texture_dirs(&opts.dirs, None));
 
     let mut out = std::io::BufWriter::new(
         std::fs::File::create(&opts.out)
@@ -357,7 +357,7 @@ pub fn calibrate(
     let mut measured = quality::Measured::load(&path, &g.renderer);
     let pm = projectm::Instance::new(&api, g.fit(largest.size()), 60)
         .ok_or_else(|| anyhow!("projectm_create failed"))?;
-    pm.set_texture_paths(&presets::texture_dirs(dirs));
+    pm.set_texture_paths(&presets::texture_dirs(dirs, None));
     // SAFETY: plain GL call on the current context.
     let query = unsafe { g.gl.create_query() }.map_err(|e| anyhow!(e))?;
     let mut t_audio = 0u64;

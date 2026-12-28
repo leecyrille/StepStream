@@ -514,6 +514,8 @@ fn run_inner(
     // the ones that rotate, if it isn't one of them).
     let mut cue: Option<(String, Option<usize>)> = None;
     let mut cue_showing = false;
+    // The song whose own pictures projectM can find.
+    let mut song_folder: Option<PathBuf> = None;
     // Frames read of a preset loaded before its beat.
     let mut ahead = 0;
     // Frames drawn of it by then.
@@ -593,7 +595,7 @@ fn run_inner(
             rescan = false;
             relist = true;
             installed = presets::installed(&config.dirs);
-            pm.set_texture_paths(&presets::texture_dirs(&config.dirs));
+            pm.set_texture_paths(&presets::texture_dirs(&config.dirs, song_folder.as_deref()));
         }
         if relist {
             relist = false;
@@ -648,7 +650,7 @@ fn run_inner(
                     list.iter()
                         .position(|q| q.path == p.path)
                         .unwrap_or_else(|| {
-                            list.push(p.clone());
+                            list.push(p);
                             plan_inputs = None; // it needs a place in the plan
                             list.len() - 1
                         })
@@ -749,6 +751,12 @@ fn run_inner(
         if let Some(i) = held.filter(|_| held != current) {
             sampling = Sampling::default();
             let t = Instant::now();
+            // A song's own preset has its pictures in the song's folder.
+            let folder = asked.and_then(|name| presets::song_folder(name));
+            if folder != song_folder {
+                song_folder = folder;
+                pm.set_texture_paths(&presets::texture_dirs(&config.dirs, song_folder.as_deref()));
+            }
             pm.load_preset(&list[i].path, showing && was_active && !waiting);
             log::debug!(
                 "visualizer: the song's preset {} (loaded in {} ms{})",
