@@ -257,13 +257,15 @@ impl ConfigStore {
         &self.profile
     }
 
-    /// This machine's song folders with relative entries resolved against the config dir.
+    /// This machine's song folders: relative entries resolved against the
+    /// config dir, network addresses to where this machine opens them
+    /// ([`crate::netpath`]).
     pub fn song_roots(&self) -> Vec<PathBuf> {
         self.machine()
             .library
             .song_roots
             .iter()
-            .map(|r| self.dir.join(r))
+            .map(|r| crate::netpath::resolve(&self.dir, r))
             .collect()
     }
 

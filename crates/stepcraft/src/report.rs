@@ -64,6 +64,13 @@ impl Scrubber {
         let mut s = Scrubber::default();
         for r in store.song_roots().iter().chain(extra_songs) {
             s.folder(r, "[songs]");
+            // The name of a computer in the house, in every spelling.
+            if let Some(a) = stepcraft_config::netpath::Address::of(r) {
+                for text in [a.unc(), a.url()] {
+                    s.folder(Path::new(&text), "[songs]");
+                }
+                s.word(&a.server, "[computer]");
+            }
         }
         s.folder(store.dir(), "[settings]");
         if let Some(dir) = std::env::current_exe()
@@ -458,6 +465,23 @@ mod tests {
             ("it's 60 fps", "it's 60 fps"),
         ] {
             assert_eq!(s.clean(from), to);
+        }
+    }
+
+    #[test]
+    fn computers_in_the_house_are_taken_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConfigStore::open(dir.path()).unwrap();
+        let root = stepcraft_config::netpath::resolve(dir.path(), "smb://frodos-nas/songs/ITG");
+        let s = Scrubber::new(&store, std::slice::from_ref(&root));
+        for line in [
+            format!("{}/Pack: read", root.display()),
+            "smb://frodos-nas/songs/ITG: no answer".into(),
+            r"\\FRODOS-NAS\songs\ITG\Pack".into(),
+            "frodos-nas: asks for a sign-in".into(),
+        ] {
+            let out = s.clean(&line);
+            assert!(!out.to_lowercase().contains("frodo"), "{line} -> {out}");
         }
     }
 

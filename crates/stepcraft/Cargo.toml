@@ -54,6 +54,12 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_System_Console",
+  # Network song folders (src/net/windows.rs).
+  "Win32_NetworkManagement_NetManagement",
+  "Win32_NetworkManagement_WNet",
+  "Win32_Security_Credentials",
+  "Win32_Storage_FileSystem",
+  "Win32_System_WindowsProgramming",
   # stepstream:// links (src/song_link).
   "Win32_System_Registry",
   "Win32_UI_WindowsAndMessaging",

@@ -27,6 +27,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
@@ -35,6 +36,7 @@ use stepcraft_chart::{find_simfile, load_song_file, DisplayBpm, Song};
 use stepcraft_config::Profile;
 use stepcraft_gameplay::{Collection, Library, SongSummary};
 
+use crate::net::{self, Fail};
 use crate::songart::{self, StepStats};
 
 /// Bump when [`SongMeta`] changes shape.
@@ -357,6 +359,28 @@ struct CacheEntry {
 struct CacheFile {
     version: u32,
     entries: Vec<CacheEntry>,
+    /// The song folders as last scanned.
+    #[serde(default)]
+    roots: Vec<CacheRoot>,
+    /// Banner of each folder holding songs, and of the folders above
+    /// ([`SongLibrary::pack_banner`]).
+    #[serde(default)]
+    banners: Banners,
+}
+
+type Banners = HashMap<PathBuf, Option<PathBuf>>;
+
+/// A song folder in the cache, so that a start needs no look at the folder
+/// itself (which may be on a computer that is asleep).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CacheRoot {
+    /// As given.
+    path: PathBuf,
+    /// As its songs' paths start.
+    full: PathBuf,
+    /// It was there. The songs of one that wasn't stay in the cache, so they
+    /// are back at once when it is, but not on the wheel.
+    found: bool,
 }
 
 /// Scan statistics.
@@ -398,6 +422,12 @@ pub struct RootInfo {
     pub duplicates: usize,
     /// Songs in this root with no playable audio.
     pub missing_audio: usize,
+    /// Why it can't be read, when it isn't `found`.
+    pub fail: Option<Fail>,
+    /// Songs it had when it was last there, when it isn't `found`.
+    pub waiting: usize,
+    /// The root as its songs' paths start.
+    full: PathBuf,
 }
 
 /// All songs found, in root / path order, duplicates removed.
@@ -409,6 +439,7 @@ pub struct SongLibrary {
     pub roots: Vec<RootInfo>,
     /// Songs left off the wheel because they have no playable audio.
     pub no_audio: Vec<SongMeta>,
+    banners: Arc<Banners>,
 }
 
 fn stamp(path: &Path) -> Option<(u64, u128)> {
@@ -421,12 +452,17 @@ fn stamp(path: &Path) -> Option<(u64, u128)> {
     Some((m.len(), mtime))
 }
 
-fn sorted_subdirs(dir: &Path) -> Vec<PathBuf> {
+pub(crate) fn sorted_subdirs(dir: &Path) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = fs::read_dir(dir)
         .map(|rd| {
             rd.flatten()
+                // The listing says what is a folder; asking for each one again
+                // is slow over a network.
+                .filter(|e| match e.file_type() {
+                    Ok(t) if !t.is_symlink() => t.is_dir(),
+                    _ => e.path().is_dir(),
+                })
                 .map(|e| e.path())
-                .filter(|p| p.is_dir())
                 .filter(|p| {
                     !p.file_name()
                         .and_then(|n| n.to_str())
@@ -439,7 +475,7 @@ fn sorted_subdirs(dir: &Path) -> Vec<PathBuf> {
     v
 }
 
-fn has_simfile(dir: &Path) -> bool {
+pub(crate) fn has_simfile(dir: &Path) -> bool {
     matches!(find_simfile(dir), Ok(Some(_)))
 }
 
@@ -556,13 +592,116 @@ impl ScanControl {
 /// How often a running scan reports the songs found so far.
 const PARTIAL_EVERY: std::time::Duration = std::time::Duration::from_millis(400);
 
-fn read_cache(cache_path: Option<&Path>) -> Vec<CacheEntry> {
-    cache_path
+/// The cache file, empty when there is none to use. One from before it named
+/// its song folders gets them from `roots`.
+fn read_cache(cache_path: Option<&Path>, roots: &[PathBuf]) -> CacheFile {
+    let mut cache = cache_path
         .and_then(|p| fs::read(p).ok())
         .and_then(|b| serde_json::from_slice::<CacheFile>(&b).ok())
         .filter(|c| c.version == CACHE_VERSION)
-        .map(|c| c.entries)
-        .unwrap_or_default()
+        .unwrap_or_default();
+    if cache.roots.is_empty() && !cache.entries.is_empty() {
+        let here = roots.iter().filter(|r| !net::is_network(r));
+        cache.roots = here
+            .filter_map(|r| {
+                Some(CacheRoot {
+                    path: r.clone(),
+                    full: r.canonicalize().ok()?,
+                    found: true,
+                })
+            })
+            .collect();
+    }
+    cache
+}
+
+/// How long a scan waits for a song folder that doesn't answer, from the
+/// start of the scan. Long enough for a server's disks to start turning.
+const ROOT_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Threads that look into song folders on the network at once: each look is a
+/// question and an answer, so one at a time a big library takes minutes.
+const NETWORK_LOOKS: usize = 12;
+
+/// Opens every root at once, each on its own thread, so one that is off holds
+/// up nobody. `config` is where the sign-ins are.
+fn open_roots(roots: &[PathBuf], config: &Path) -> Vec<net::Task<(Result<PathBuf, Fail>, bool)>> {
+    roots
+        .iter()
+        .map(|r| {
+            let (dir, config) = (r.clone(), config.to_path_buf());
+            net::task("song-folder", move || {
+                let full = net::open(&config, &dir)
+                    .and_then(|()| dir.canonicalize().map_err(|e| Fail::Other(e.to_string())));
+                let empty = fs::read_dir(&dir).is_ok_and(|mut d| d.next().is_none());
+                (full, empty)
+            })
+        })
+        .collect()
+}
+
+/// A song folder's simfile with its size and time, and for a cached song
+/// whose music has gone (`Some(None)`) or changed place what it is now.
+struct Look {
+    file: PathBuf,
+    size: u64,
+    mtime_ns: u128,
+    music: Option<Option<PathBuf>>,
+}
+
+fn look(dir: &Path, old: &HashMap<PathBuf, CacheEntry>) -> Option<Look> {
+    let file = find_simfile(dir).ok()??;
+    let (size, mtime_ns) = stamp(&file)?;
+    // Audio may have been added or removed since the cache was written (the
+    // simfile didn't change): look again.
+    let music = old.get(&file).and_then(|e| {
+        let there = e.meta.music.as_deref().is_some_and(Path::is_file);
+        (!there).then(|| resolve_music(&e.meta.dir, e.meta.music_name.as_deref()))
+    });
+    Some(Look {
+        file,
+        size,
+        mtime_ns,
+        music,
+    })
+}
+
+/// [`look`] into each of `dirs`, on `threads` threads. `None` if cancelled.
+fn look_all(
+    dirs: &[SongDir],
+    old: &HashMap<PathBuf, CacheEntry>,
+    threads: usize,
+    ctl: &ScanControl,
+) -> Option<Vec<Option<Look>>> {
+    let next = AtomicUsize::new(0);
+    let work = || {
+        let mut mine = Vec::new();
+        while ctl.proceed() {
+            let i = next.fetch_add(1, Ordering::Relaxed);
+            let Some(d) = dirs.get(i) else { break };
+            let l = look(&d.dir, old);
+            if l.is_some() {
+                ctl.found.fetch_add(1, Ordering::Relaxed);
+            }
+            mine.push((i, l));
+        }
+        mine
+    };
+    let mut out: Vec<Option<Look>> = Vec::new();
+    out.resize_with(dirs.len(), || None);
+    std::thread::scope(|sc| {
+        let workers: Vec<_> = (1..threads.min(dirs.len()))
+            .map(|_| sc.spawn(work))
+            .collect();
+        let mut done = work();
+        for w in workers {
+            done.extend(w.join().unwrap_or_default());
+        }
+        for (i, l) in done {
+            out[i] = l;
+        }
+    });
+    (!ctl.cancel.load(Ordering::Relaxed)).then_some(out)
 }
 
 /// Builds the library from scanned entries (in library order, each with its
@@ -620,6 +759,7 @@ fn assemble(
         stats,
         roots: infos,
         no_audio,
+        banners: Arc::default(),
     }
 }
 
@@ -646,40 +786,44 @@ impl SongLibrary {
     /// The library as the cache file last saw it, without touching the song
     /// folders (no directory listing, no simfile reads): what the wheel shows
     /// at once while [`SongLibrary::scan_progress`] runs in the background.
-    /// Only entries under one of `roots` are kept, in cache order. `None`
-    /// when there is no usable cache.
+    /// Only entries under one of `roots` that was there last time are kept, in
+    /// cache order. `None` when there is no usable cache.
     pub fn from_cache(
         roots: &[PathBuf],
         cache_path: Option<&Path>,
         opts: ScanOptions,
     ) -> Option<Self> {
-        let cached = read_cache(cache_path);
-        if cached.is_empty() {
+        let cached = read_cache(cache_path, roots);
+        if cached.entries.is_empty() {
             return None;
         }
-        let mut infos: Vec<RootInfo> = Vec::new();
-        let mut canon: Vec<Option<PathBuf>> = Vec::new();
-        for given in roots {
-            let c = given.canonicalize().ok();
-            infos.push(RootInfo {
-                path: given.clone(),
-                found: c.is_some(),
-                ..RootInfo::default()
-            });
-            canon.push(c);
-        }
+        let infos: Vec<RootInfo> = roots
+            .iter()
+            .map(|given| {
+                let known = cached.roots.iter().find(|r| r.path == *given);
+                RootInfo {
+                    path: given.clone(),
+                    found: known.is_some_and(|r| r.found),
+                    full: known.map(|r| r.full.clone()).unwrap_or_default(),
+                    ..RootInfo::default()
+                }
+            })
+            .collect();
         let mut stats = ScanStats::default();
         let entries: Vec<(CacheEntry, usize)> = cached
+            .entries
             .into_iter()
             .filter_map(|e| {
-                let ri = canon
+                let ri = infos
                     .iter()
-                    .position(|c| c.as_deref().is_some_and(|c| e.file.starts_with(c)))?;
+                    .position(|r| r.found && e.file.starts_with(&r.full))?;
                 Some((e, ri))
             })
             .collect();
         stats.cached = entries.len();
-        Some(assemble(entries, infos, stats, opts, true))
+        let mut lib = assemble(entries, infos, stats, opts, true);
+        lib.banners = Arc::new(cached.banners);
+        Some(lib)
     }
 
     /// Takes song `index` off the library (its folder was deleted after the
@@ -690,14 +834,25 @@ impl SongLibrary {
             return None;
         }
         let meta = self.songs.remove(index);
-        if let Some(r) = self.roots.iter_mut().filter(|r| r.songs > 0).find(|r| {
-            r.path
-                .canonicalize()
-                .is_ok_and(|p| meta.file.starts_with(p))
-        }) {
+        if let Some(r) = self
+            .roots
+            .iter_mut()
+            .find(|r| r.songs > 0 && meta.file.starts_with(&r.full))
+        {
             r.songs -= 1;
         }
         Some(meta)
+    }
+
+    /// The banner of a folder holding songs or packs
+    /// ([`songart::find_pack_banner`]), as the last scan found it: the wheel
+    /// asks for every pack at once, and must not wait for a network.
+    pub fn pack_banner(&self, dir: &Path) -> Option<PathBuf> {
+        match self.banners.get(dir) {
+            Some(b) => b.clone(),
+            None if net::is_network(dir) => None,
+            None => songart::find_pack_banner(dir),
+        }
     }
 
     /// [`SongLibrary::scan_with`], controllable from another thread:
@@ -712,10 +867,18 @@ impl SongLibrary {
         ctl: &ScanControl,
         partial: &mut dyn FnMut(SongLibrary),
     ) -> Option<Self> {
-        let mut old: HashMap<PathBuf, CacheEntry> = read_cache(cache_path)
+        let started = std::time::Instant::now();
+        let config = cache_path.and_then(Path::parent).unwrap_or(Path::new(""));
+        let mut opening = open_roots(roots, config);
+        let cached = read_cache(cache_path, roots);
+        let mut old: HashMap<PathBuf, CacheEntry> = cached
+            .entries
             .into_iter()
             .map(|e| (e.file.clone(), e))
             .collect();
+        // Songs of folders that can't be read now: kept for when they are back.
+        let mut kept: Vec<CacheEntry> = Vec::new();
+        let mut banners = Banners::new();
         let mut stats = ScanStats::default();
         let mut seen_dirs = std::collections::HashSet::new();
         // Slots in library order: cached entries now, the rest parsed below.
@@ -732,33 +895,93 @@ impl SongLibrary {
                 path: given.clone(),
                 ..RootInfo::default()
             });
-            if !ctl.proceed() {
-                return None;
-            }
-            let Ok(root) = given.canonicalize() else {
-                log::info!("song folder {} not found, skipping", given.display());
-                continue;
-            };
-            infos[ri].found = true;
-            for SongDir {
-                parent,
-                pack,
-                dir: song_dir,
-            } in song_dirs(&root)
-            {
-                if !seen_dirs.insert(song_dir.clone()) {
-                    continue; // same folder given twice
-                }
+            let known = cached.roots.iter().find(|r| r.path == *given);
+            let opened = loop {
                 if !ctl.proceed() {
                     return None;
                 }
-                let Ok(Some(file)) = find_simfile(&song_dir) else {
+                match opening[ri].poll() {
+                    Ok(Some(o)) => break o,
+                    Err(net::Gone) => break (Err(Fail::Slow), false),
+                    Ok(None) if started.elapsed() > ROOT_WAIT => break (Err(Fail::Slow), false),
+                    Ok(None) => std::thread::sleep(std::time::Duration::from_millis(5)),
+                }
+            };
+            let had = |old: &HashMap<PathBuf, CacheEntry>| {
+                known.is_some_and(|k| old.keys().any(|f| f.starts_with(&k.full)))
+            };
+            let mut fail = match opened {
+                // Linux leaves an empty folder where a disk or share would be.
+                (Ok(_), true) if had(&old) => Some(Fail::NoFolder),
+                (Ok(full), _) => {
+                    infos[ri].full = full;
+                    None
+                }
+                (Err(f), _) => Some(f),
+            };
+            let mut dirs = Vec::new();
+            let mut looks = Vec::new();
+            if fail.is_none() {
+                let root = &infos[ri].full;
+                dirs = song_dirs(root);
+                // The same folder given twice.
+                dirs.retain(|d| seen_dirs.insert(d.dir.clone()));
+                let threads = if net::is_network(root) {
+                    NETWORK_LOOKS
+                } else {
+                    1
+                };
+                looks = look_all(&dirs, &old, threads, ctl)?;
+                for d in &dirs {
+                    // The pack, the folder of packs or root, and the one above.
+                    for up in d.dir.ancestors().skip(1).take(3) {
+                        if up.starts_with(root) && !banners.contains_key(up) {
+                            banners.insert(up.to_path_buf(), songart::find_pack_banner(up));
+                        }
+                    }
+                }
+                // A network folder that went away meanwhile looks empty.
+                if fs::read_dir(root).is_err() {
+                    fail = Some(Fail::Slow);
+                }
+            }
+            if let Some(fail) = fail {
+                log::info!("song folder {} skipped: {fail:?}", given.display());
+                if let Some(k) = known {
+                    infos[ri].full = k.full.clone();
+                    let mut back: Vec<CacheEntry> = old
+                        .extract_if(|f, _| f.starts_with(&k.full))
+                        .map(|(_, e)| e)
+                        .collect();
+                    back.sort_by(|a, b| a.file.cmp(&b.file));
+                    infos[ri].waiting = back.len();
+                    kept.extend(back);
+                    let theirs = cached.banners.iter();
+                    banners.extend(
+                        theirs
+                            .filter(|(d, _)| d.starts_with(&k.full))
+                            .map(|(d, b)| (d.clone(), b.clone())),
+                    );
+                }
+                infos[ri].fail = Some(fail);
+                continue;
+            }
+            infos[ri].found = true;
+            for (d, l) in dirs.into_iter().zip(looks) {
+                let SongDir {
+                    parent,
+                    pack,
+                    dir: song_dir,
+                } = d;
+                let Some(Look {
+                    file,
+                    size,
+                    mtime_ns,
+                    music,
+                }) = l
+                else {
                     continue;
                 };
-                let Some((size, mtime_ns)) = stamp(&file) else {
-                    continue;
-                };
-                ctl.found.fetch_add(1, Ordering::Relaxed);
                 slot_root.push(ri);
                 if let Some(mut e) = old.remove(&file) {
                     if e.size == size
@@ -769,11 +992,8 @@ impl SongLibrary {
                     {
                         stats.cached += 1;
                         e.meta.summary.parent = parent.clone();
-                        // Audio may have been added or removed since the
-                        // cache was written (the simfile didn't change):
-                        // look again.
-                        if !e.meta.music.as_deref().is_some_and(Path::is_file) {
-                            e.meta.music = resolve_music(&e.meta.dir, e.meta.music_name.as_deref());
+                        if let Some(m) = music {
+                            e.meta.music = m;
                         }
                         slots.push(Some(e));
                         continue;
@@ -792,6 +1012,8 @@ impl SongLibrary {
                 slots.push(None);
             }
         }
+        opening.clear();
+        let banners = Arc::new(banners);
         ctl.to_parse.store(todo.len(), Ordering::Relaxed);
         let snapshot = |slots: &[Option<CacheEntry>], stats: ScanStats, quiet: bool| {
             let entries = slots
@@ -799,7 +1021,9 @@ impl SongLibrary {
                 .zip(&slot_root)
                 .filter_map(|(e, &ri)| e.clone().map(|e| (e, ri)))
                 .collect();
-            assemble(entries, infos.clone(), stats, opts, quiet)
+            let mut lib = assemble(entries, infos.clone(), stats, opts, quiet);
+            lib.banners = banners.clone();
+            lib
         };
         // Parse new and changed simfiles (and read their banners) in
         // parallel, a song at a time per worker so a pause takes effect at
@@ -874,11 +1098,20 @@ impl SongLibrary {
                 return None;
             }
         }
-        let entries: Vec<CacheEntry> = slots.iter().flatten().cloned().collect();
         if let Some(p) = cache_path {
             let cache = CacheFile {
                 version: CACHE_VERSION,
-                entries,
+                entries: slots.iter().flatten().cloned().chain(kept).collect(),
+                roots: infos
+                    .iter()
+                    .filter(|i| !i.full.as_os_str().is_empty())
+                    .map(|i| CacheRoot {
+                        path: i.path.clone(),
+                        full: i.full.clone(),
+                        found: i.found,
+                    })
+                    .collect(),
+                banners: (*banners).clone(),
             };
             match serde_json::to_vec(&cache) {
                 Ok(bytes) => {
@@ -988,6 +1221,83 @@ mod tests {
         assert_eq!(lib.roots[0].songs, full.songs.len() - 1);
         let again = SongLibrary::scan(&roots, Some(&cache));
         assert_eq!(ids(&again), ids(&lib));
+    }
+
+    #[test]
+    fn songs_of_a_folder_that_is_away_wait_in_the_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let (here, stick) = (dir.path().join("here"), dir.path().join("stick"));
+        let away = dir.path().join("away");
+        crate::testsong::write_test_song(&here).unwrap();
+        crate::testsong::write_test_songs(&stick).unwrap();
+        let cache = dir.path().join(CACHE_FILE);
+        let roots = vec![here, stick.clone()];
+        let opts = ScanOptions::default();
+        let scan = || SongLibrary::scan(&roots, Some(&cache));
+        let start = || SongLibrary::from_cache(&roots, Some(&cache), opts).unwrap();
+        let full = scan();
+        assert!(full.songs.len() > 2);
+        let theirs = full.roots[1].songs + full.roots[1].duplicates;
+        assert_eq!(start().songs.len(), full.songs.len());
+
+        // Unplugged: its songs go, now and at the next start, but only from
+        // the wheel. The same when Linux leaves an empty folder behind.
+        for empty in [false, true] {
+            fs::rename(&stick, &away).unwrap();
+            if empty {
+                fs::create_dir(&stick).unwrap();
+            }
+            let lib = scan();
+            assert_eq!(lib.songs.len(), 1);
+            assert_eq!(lib.roots[1].fail, Some(Fail::NoFolder));
+            assert!(!lib.roots[1].found);
+            assert_eq!(lib.roots[1].waiting, theirs);
+            assert_eq!(start().songs.len(), 1);
+            // Again, from a cache that has them waiting.
+            assert_eq!(scan().roots[1].waiting, theirs);
+            // Back: nothing has to be read again.
+            if empty {
+                fs::remove_dir(&stick).unwrap();
+            }
+            fs::rename(&away, &stick).unwrap();
+            let lib = scan();
+            assert_eq!(lib.songs, full.songs);
+            assert_eq!((lib.stats.parsed, lib.roots[1].waiting), (0, 0));
+            assert_eq!(start().songs.len(), full.songs.len());
+        }
+    }
+
+    #[test]
+    fn pack_banners_come_from_the_scan() {
+        let dir = tempfile::tempdir().unwrap();
+        let songs = dir.path().join("songs");
+        let song = crate::testsong::write_test_song(&songs).unwrap();
+        let pack = song.parent().unwrap();
+        fs::copy(song.join("bg.png"), pack.join("banner.png")).unwrap();
+        let cache = dir.path().join(CACHE_FILE);
+        let roots = vec![songs.clone()];
+        let lib = SongLibrary::scan(&roots, Some(&cache));
+        let full = lib.songs[0].dir.parent().unwrap().to_path_buf();
+        let want = Some(full.join("banner.png"));
+        assert_eq!(lib.pack_banner(&full), want);
+        let quick = SongLibrary::from_cache(&roots, Some(&cache), ScanOptions::default());
+        assert_eq!(quick.unwrap().pack_banner(&full), want);
+    }
+
+    #[test]
+    fn a_cache_from_before_folders_were_named_still_works() {
+        let dir = tempfile::tempdir().unwrap();
+        let songs = dir.path().join("songs");
+        crate::testsong::write_test_song(&songs).unwrap();
+        let cache = dir.path().join(CACHE_FILE);
+        let roots = vec![songs];
+        SongLibrary::scan(&roots, Some(&cache));
+        let mut v: serde_json::Value = serde_json::from_slice(&fs::read(&cache).unwrap()).unwrap();
+        v.as_object_mut().unwrap().remove("roots");
+        v.as_object_mut().unwrap().remove("banners");
+        fs::write(&cache, v.to_string()).unwrap();
+        let lib = SongLibrary::from_cache(&roots, Some(&cache), ScanOptions::default());
+        assert_eq!(lib.unwrap().songs.len(), 1);
     }
 
     #[test]
