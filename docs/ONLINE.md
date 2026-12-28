@@ -128,6 +128,17 @@ for a chart's text once, the first time anybody plays it, and checks it against 
 - Without a connection a play waits in `<config>/online/queue/` and is sent later. The same
   presses never count twice. A song never waits for the network.
 
+## Packs and their downloads
+A song on the leaderboards can say which pack it is from and link to that pack's own page. The
+server keeps two lists for it: the packs (name, who made it, page) and their charts. A play
+sends no pack or folder name; the chart's steps hash finds the pack, so a renamed folder
+changes nothing.
+- The link goes to the page of the people who made or host the pack, never straight to a file. A
+  pack from a commercial game has its name there and no download.
+- To add a pack: add it to the list of packs, then make its chart lines from its folder with
+  `cargo run --release -p stepcraft-chart --example pack_catalog -- LIST.tsv OUT.jsonl`. Use the
+  whole pack as it is downloaded, not somebody's selection from it. The lines hold no paths.
+
 ## Results on every PC
 Once connected, a profile's plays, bests, sessions, skill and training go up after each song
 as small additions, and come down to the player's other PCs at start, every 10 minutes and

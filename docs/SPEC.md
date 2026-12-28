@@ -1390,8 +1390,9 @@ Lee, Dec 26: "let's include our songs we did in the main download".
 - The game reads `Songs` beside the program after every other song folder (`assets::included_songs`), so a
   player's own copy of a song wins and the other is hidden as a duplicate. Settings > Songs lists it as "Songs that came with
   StepStream", without buttons. The optimizer only offers the player's own folders.
-- The songs come with the release download, not as a separate release (Lee, Dec 26: "include the songs with the
-  release download, not separate"). They live in their own public repository, `leecyrille/stepstream-songs`, which
+- The songs come with the release download (Lee, Dec 26). The website also offers only the song pack, for StepMania 5,
+  ITGmania and OutFox (Lee, Dec 28): a zip on the `song-pack` release of the songs' repository, which a workflow
+  there makes again whenever a song changes. They live in their own public repository, `leecyrille/stepstream-songs`, which
   `release.yml` checks out; it stops if a song is incomplete. The `Songs` workflow checks the same without a release. A
   release takes the newest songs there, so changed steps or a new song only need a push to that repository. Keep the
   song folders' names: scores go by them.
