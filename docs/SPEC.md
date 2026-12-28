@@ -2077,7 +2077,8 @@ it". A song's page on the website has the button; the game's side is `src/song_l
   page if we know it.
 - **Taking the links:** every start of a game somebody plays with the usual config folder makes
   it the program for `stepstream://` links, so a moved or updated game keeps working. Windows:
-  `HKEY_CURRENT_USER\Software\Classes\stepstream`. Linux with a desktop:
+  `HKEY_CURRENT_USER\Software\Classes\stepstream` (its `FriendlyAppName` makes browsers ask "Open
+  StepStream?"). Linux with a desktop:
   `~/.local/share/applications/stepstream-link.desktop` and `xdg-mime`; a .deb registers the installed
   program, never the updated copy it hands over to. The .deb and the Flatpak also come with
   `com.stepstreamgame.StepStream.Link.desktop`, so links work before the first start; it is the only way in a
