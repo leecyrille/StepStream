@@ -81,7 +81,7 @@ same projectM visualizer on its own, full screen, reacting to whatever your PC i
 
 ## Download and play (Windows)
 
-1. Download **`StepStream-windows-x64.zip`** from the [latest release](https://github.com/leecyrille/StepStream/releases/latest) and unzip it anywhere. It comes with [eight songs](#songs), so you can play right away. (`STEPcraft-windows-x64.zip` is the same game without the songs. Installed games use it to update themselves.)
+1. Download **`StepStream-windows-x64.zip`** from the [latest release](https://github.com/leecyrille/StepStream/releases/latest) and unzip it anywhere. It comes with [songs of its own](#songs), so you can play right away. (`STEPcraft-windows-x64.zip` is the same game without the songs. Installed games use it to update themselves.)
 2. Optional: add more songs. Unzip song packs into `%APPDATA%\STEPcraft\config\Songs`, or point StepStream at your existing StepMania, ITGmania or OutFox `Songs` folder in Settings > Songs. [Where to find song packs](docs/SONGS.md).
 3. Double-click **StepStream Unlocked** in the folder the first time to reach Settings (controls, song folders, audio offset). **StepStream Locked** is for everyday play: presets only, nothing to break. **StepStream 1 Pad + Profiles** and **2 Pads + Profiles** are like Unlocked, without what needs more pads. The **StepStream Kiosk** ones are for a public cabinet (see [Kiosk for a cabinet](#kiosk-for-a-cabinet)). Optionally run `stepcraft.exe shortcuts` to put them all in the Start menu and on the desktop. (Releases before 0.2.0 have no launchers: run `stepcraft.exe --unlocked`.)
 4. Plug in a dance pad and play. Keyboard: arrows or WASD to step, Enter is Start, Esc is Back.
@@ -99,19 +99,24 @@ so it can update.
 
 ### Songs
 
-The download comes with the **StepStream Song Pack**: eight original songs by PactoTech, made with
+The download comes with the **StepStream Song Pack**: original songs by PactoTech, made with
 Suno. Each has five levels from Beginner to Challenge, and a sixth, Edit, for expert players.
 
 | Song | Style | Length |
 |---|---|---|
 | A Slow Descent Into Footwork | Cinematic breakbeat | 2:31 |
+| Backyard Zoomies | Electronic rock, with vocals | 3:18 |
 | Boots of the Damned | Hard techno | 2:11 |
 | Fast Dark Socks | Dark synth | 2:32 |
 | Objects Underfoot Are Closer | Electronic rock | 2:30 |
 | Sinister Steps | Dark synth | 1:45 |
+| Sir, Are You OK? | Electronic rock opera, with vocals | 2:57 |
 | Soft Shoes, Hard Feelings | Stutter house | 2:10 |
+| The Music of Erich Zann | Dark electro, with vocals | 2:59 |
 | Trial by Arrow | Drum and bass | 2:05 |
 | Useful Engine | Electronic rock, with vocals | 3:46 |
+
+The newest songs join the download with the next release.
 
 **[Get just the songs](https://github.com/leecyrille/stepstream-songs)**. You're welcome to use them: play them,
 share them, edit them, sell them, and use them in your videos and your own games. You don't need to ask, just give
