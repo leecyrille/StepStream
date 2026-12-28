@@ -50,6 +50,9 @@ pub(super) enum Key {
     Me(String),
     Report(String),
     Board(Query),
+    List(super::lists::ListQuery),
+    /// A friend's name, and whether they were added.
+    Friend(String, bool),
     Results(String),
     Settings(String),
     /// An older version of the settings.
@@ -77,6 +80,7 @@ impl Key {
             | Key::Places(p, ..)
             | Key::Put(p, _) => Some(p),
             Key::Board(q) => Some(&q.profile),
+            Key::List(q) => Some(&q.profile),
             _ => None,
         }
     }

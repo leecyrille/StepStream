@@ -403,7 +403,9 @@ fn two_pcs_and_a_server() {
         keyboard: false,
         speed: "any",
         slow: false,
+        friends: false,
         profile: "1X".into(),
+        title: String::new(),
     };
     a.online.board(&q, a.now);
     until(&mut [&mut a], "the ranking", &|p| {
