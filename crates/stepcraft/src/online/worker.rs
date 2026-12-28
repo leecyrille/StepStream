@@ -58,6 +58,8 @@ pub(super) enum Key {
     Online(String, Value),
     /// These settings were sent.
     Put(String, Value),
+    /// The list of songs was sent: its digest, empty when it was taken back.
+    Songs(String, String),
 }
 
 impl Key {
@@ -69,6 +71,7 @@ impl Key {
             | Key::Results(p)
             | Key::Settings(p)
             | Key::Version(p)
+            | Key::Songs(p, _)
             | Key::Put(p, _) => Some(p),
             Key::Board(q) => Some(&q.profile),
             _ => None,

@@ -2092,6 +2092,11 @@ pub fn run(args: PlayArgs) -> Result<()> {
         // Not while a result may still move to the profile's other side.
         let wait = playing || matches!(&screen, Screen::Results(r) if r.asking().is_some());
         ctx.online.update(&mut ctx.store, ctx.now, wait);
+        if !wait {
+            let steps = ctx.library.songs.iter().flat_map(|s| &s.steps);
+            let steps = steps.map(String::as_str);
+            ctx.online.follow_songs(ctx.library_gen, steps, ctx.now);
+        }
         if std::mem::take(&mut ctx.online.joined) && ctx.unfocused {
             // The browser is in front, and its page says to go back.
             sdl3::hint::set("SDL_FORCE_RAISEWINDOW", "1");

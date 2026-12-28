@@ -51,6 +51,17 @@ pub struct Account {
     pub read_to: u64,
     /// Settings follow the player.
     pub settings: Settings,
+    pub songs: Songs,
+}
+
+/// The website may know which songs this PC has, for the player's own filter
+/// there. Off until they turn it on.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Songs {
+    pub on: bool,
+    /// [`super::digest`] of the list the server has; empty: it has none.
+    pub sent: String,
 }
 
 /// What the server has of a profile's results, from here or from other PCs.

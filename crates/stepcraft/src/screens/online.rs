@@ -68,6 +68,8 @@ enum Row {
     UseSaved,
     KeepMine,
     Follow,
+    /// The website knows which songs this PC has.
+    Songs,
     GoBack,
     SignOut,
     Rankings,
@@ -224,6 +226,7 @@ impl OnlineScreen {
                     }
                     if ctx.online.kept_by(me).is_none() {
                         v.push(Row::Follow);
+                        v.push(Row::Songs);
                         if ctx.online.versions(me).len() > 1 {
                             v.push(Row::GoBack);
                         }
@@ -303,7 +306,9 @@ impl OnlineScreen {
                     ctx.online.versions(self.profile()).len().saturating_sub(1),
                 );
             }
-            Row::Online | Row::Ranked | Row::Sharing | Row::Follow => self.pick(ctx, row),
+            Row::Online | Row::Ranked | Row::Sharing | Row::Follow | Row::Songs => {
+                self.pick(ctx, row);
+            }
             _ => return,
         }
         if !matches!(row, Row::Places | Row::Report) {
@@ -362,6 +367,10 @@ impl OnlineScreen {
             Row::Follow => {
                 let on = ctx.online.account(&me).is_some_and(|a| a.settings.on);
                 ctx.online.set_follow(&me, !on);
+            }
+            Row::Songs => {
+                let on = ctx.online.account(&me).is_some_and(|a| a.songs.on);
+                ctx.online.set_songs(&me, !on);
             }
             Row::UseSaved | Row::KeepMine => {
                 ctx.online.answer(&mut ctx.store, &me, row == Row::UseSaved);
@@ -582,7 +591,7 @@ impl OnlineScreen {
             }
             Row::Input => {
                 let v = if self.keyboard {
-                    "Keyboard"
+                    "Keyboard/controller"
                 } else {
                     "Dance pad"
                 };
@@ -646,6 +655,11 @@ impl OnlineScreen {
             Row::Follow => (
                 "Sync settings",
                 on(account.is_some_and(|a| a.settings.on)),
+                true,
+            ),
+            Row::Songs => (
+                "Send song list",
+                on(account.is_some_and(|a| a.songs.on)),
                 true,
             ),
             Row::GoBack => {
@@ -843,6 +857,7 @@ impl OnlineScreen {
             Row::Ranked => ("Show on leaderboards", "On: other players see your name and best scores. Turn it off to keep new scores to yourself, on all your PCs."),
             Row::Sharing => ("Others see", "Choose if other players also see your skill level, how fast you can play, and how many songs and steps you have played."),
             Row::Follow => ("Sync settings", "On: this PC uses the same settings as your other PCs. Turn it off if this PC needs its own."),
+            Row::Songs => ("Send song list", "On: the website can show you only the songs you have. It learns which songs are on this PC, but no file or folder names. Nobody else sees the list."),
             Row::GoBack => ("Earlier settings", "Brings back your settings from the time shown. Use it when a change from another PC isn't what you want."),
             Row::SignOut => ("Sign out", "This PC stops sending your scores and settings. What is already online stays there."),
             _ => return None,

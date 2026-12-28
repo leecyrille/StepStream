@@ -162,6 +162,10 @@ pub struct Online {
     senders: HashMap<String, u64>,
     watch: BTreeMap<String, Watch>,
     looked_at: f64,
+    /// The library the list of songs was last made from, and when it may be
+    /// sent again.
+    songs_of: Option<u64>,
+    songs_at: f64,
     /// Said on the Online screen.
     pub note: Option<String>,
     /// Settings or results came in from another PC: screens look again.
@@ -169,6 +173,27 @@ pub struct Online {
     /// Somebody signed in, maybe in this PC's browser: back to the game.
     pub joined: bool,
     count: u32,
+}
+
+/// The most charts the server takes in a list.
+const MOST_SONGS: usize = 60_000;
+
+/// The first 16 digits of each steps hash: enough to find a chart, and
+/// nothing else about the files.
+fn songs<'a>(steps: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
+    let mut v: Vec<&str> = steps
+        .filter_map(|s| s.strip_prefix("s1:")?.get(..16))
+        .collect();
+    v.sort_unstable();
+    v.dedup();
+    v.truncate(MOST_SONGS);
+    v
+}
+
+fn digest(list: &[&str]) -> String {
+    use sha2::{Digest, Sha256};
+    let hash = Sha256::digest(list.join(","));
+    hash.iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
 impl Online {
@@ -186,6 +211,8 @@ impl Online {
             senders: HashMap::new(),
             watch: BTreeMap::new(),
             looked_at: f64::MIN,
+            songs_of: None,
+            songs_at: f64::MIN,
             note: None,
             changed: false,
             joined: false,
@@ -354,6 +381,7 @@ impl Online {
                 on: a.settings.on,
                 ..Default::default()
             };
+            a.songs = Default::default();
         }
         let user = a.user;
         self.job(Job::Drop { user, all });
@@ -361,7 +389,58 @@ impl Online {
         self.ask_for(profile, "remove", json!(if all { "all" } else { "scores" }));
     }
 
+    /// The website's "Songs I have": whether it gets the list.
+    pub fn set_songs(&mut self, profile: &str, on: bool) {
+        if let Some(a) = self.accounts.profiles.get_mut(profile) {
+            a.songs.on = on;
+            self.songs_of = None;
+            self.songs_at = f64::MIN;
+            self.save();
+        }
+    }
+
+    /// Keeps the lists of songs on the server right. `steps`: the steps
+    /// hashes of the library, which is number `library`; only read when
+    /// something may have changed.
+    pub fn follow_songs<'a>(
+        &mut self,
+        library: u64,
+        steps: impl Iterator<Item = &'a str>,
+        now: f64,
+    ) {
+        if self.songs_of == Some(library) || now < self.songs_at || !self.on() {
+            return;
+        }
+        let wanted = |a: &Account| a.on && (a.songs.on || !a.songs.sent.is_empty());
+        let all = &self.accounts.profiles;
+        let names: Vec<String> = all
+            .iter()
+            .filter(|(n, a)| wanted(a) && self.accounts.syncs(n))
+            .map(|(n, _)| n.clone())
+            .collect();
+        self.songs_of = Some(library);
+        if names.is_empty() {
+            return;
+        }
+        let list = songs(steps);
+        let now_have = digest(&list);
+        for name in names {
+            let s = &self.accounts.profiles[&name].songs;
+            // A library that isn't there (a drive that is off) says nothing.
+            if s.on && list.is_empty() {
+                continue;
+            }
+            let want = if s.on { now_have.as_str() } else { "" };
+            if s.sent != want {
+                let body = json!({ "charts": s.on.then_some(&list) });
+                let key = Key::Songs(name.clone(), want.into());
+                self.call(key, "/api/collection", Some(&name), body);
+            }
+        }
+    }
+
     fn changed_mind(&mut self, profile: &str) {
+        self.songs_of = None;
         self.watch.remove(profile);
         self.tell_tokens();
         self.save();
@@ -1041,6 +1120,19 @@ impl Online {
                 }
                 Ok(_) => self.note = Some("Those settings are no longer saved online.".into()),
                 Err(f) => self.note = Some(f.message),
+            },
+            Key::Songs(profile, sent) => match result {
+                Ok(_) => {
+                    if let Some(a) = self.accounts.profiles.get_mut(&profile) {
+                        a.songs.sent = sent;
+                    }
+                    self.save();
+                }
+                // Try again in a while.
+                Err(_) => {
+                    self.songs_of = None;
+                    self.songs_at = now + ASK_EVERY;
+                }
             },
             Key::Put(profile, data) => {
                 let Some(w) = self.watch.get_mut(&profile) else {

@@ -455,3 +455,54 @@ fn two_pcs_and_a_server() {
     assert!(a.online.account("1X").is_none());
     a.online.finish(&a.store);
 }
+
+#[test]
+fn the_song_list_is_sent_only_when_asked_for() {
+    let mut a = Pc::new(|_| Online::disabled());
+    let (jobs, take) = std::sync::mpsc::channel();
+    a.online.jobs = Some(jobs);
+    a.online.server = Some("http://127.0.0.1:1".into());
+    a.connect("1X", 7, "t");
+    let one = format!("s1:{}", "ab".repeat(32));
+    let two = format!("s1:{}", "cd".repeat(32));
+    let have = [one.as_str(), &two, &one, ""];
+    let sent = || -> Vec<(Key, Value)> {
+        let calls = take.try_iter().filter_map(|j| match j {
+            Job::Call {
+                key: key @ Key::Songs(..),
+                body,
+                ..
+            } => Some((key, body)),
+            _ => None,
+        });
+        calls.collect()
+    };
+    a.online.follow_songs(1, have.into_iter(), 0.0);
+    assert!(sent().is_empty(), "off until the player turns it on");
+    a.online.set_songs("1X", true);
+    a.online.follow_songs(1, [].into_iter(), 1.0);
+    assert!(sent().is_empty(), "no songs is a drive that is off");
+    a.online.follow_songs(2, have.into_iter(), 2.0);
+    let (key, body) = sent().remove(0);
+    assert_eq!(
+        body,
+        json!({ "charts": ["abababababababab", "cdcdcdcdcdcdcdcd"] })
+    );
+    let ok = Ok(json!({ "ok": true }));
+    let failed = Err(Failure::offline("No connection"));
+    a.online.answered(&mut a.store, key.clone(), failed, 3.0);
+    a.online.follow_songs(2, have.into_iter(), 4.0);
+    assert!(sent().is_empty(), "not again at once");
+    a.online.follow_songs(2, have.into_iter(), 1000.0);
+    assert_eq!(sent().len(), 1);
+    a.online.answered(&mut a.store, key, ok.clone(), 1001.0);
+    a.online.follow_songs(3, have.into_iter(), 1002.0);
+    assert!(sent().is_empty(), "the same songs");
+    a.online.set_songs("1X", false);
+    a.online.follow_songs(3, have.into_iter(), 1003.0);
+    let (key, body) = sent().remove(0);
+    assert_eq!(body, json!({ "charts": null }), "taken back");
+    a.online.answered(&mut a.store, key, ok, 1004.0);
+    a.online.follow_songs(4, have.into_iter(), 1005.0);
+    assert!(sent().is_empty());
+}
