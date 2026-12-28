@@ -1,30 +1,31 @@
 """Draws the README's Raspberry Pi 4 comparison: docs/charts/pi4-compare-{light,dark}.svg
 
 Run from the repository root: python tools/readme-charts/pi_compare.py
-Both panels share one scale, so bar lengths compare between them.
+The same numbers and style as stepstreamgame.com/benchmarks (src/benchmarks.js of the website): change both.
+The whole bar is the average and the strong part is the 1% low. All panels share one scale.
 """
 from pathlib import Path
 
-GAMES = ["StepStream", "OutFox", "ITGmania", "StepMania"]
-# (title, [(still picture, visualizer or video), ...] in the order of GAMES), average fps with no frame limit
+# (title, note under it, [(game, average fps, 1% low), ...]), no frame limit, each game at its best
 PANELS = [
-    ("720p", [(219.4, 191.4), (56.4, 38.7), (44.2, 28.6), (37.0, 22.7)]),
-    ("1080p", [(106.9, 98.5), (22.9, 18.2), (26.5, 19.4), (21.0, 15.6)]),
+    ("With a still picture", "", [("StepStream", 118.7, 61.5), ("ITGmania", 50.2, 36.8), ("OutFox", 49.7, 33.3), ("StepMania", 48.8, 37.1)]),
+    ("With a video", "StepMania ran out of memory with the video each time, so it has no result.",
+     [("StepStream", 87.4, 44.7), ("OutFox", 39.8, 23.1), ("ITGmania", 27.4, 23.6)]),
+    ("With a visualizer", "The other games don't come with a music visualizer during play.", [("StepStream", 115.3, 64.5)]),
 ]
-# per game: (still picture, visualizer or video)
+# per game: (1% low, the rest up to the average)
 THEMES = {
-    "light": dict(bg="#ffffff", edge="#e7e7e7", ink="#191919", soft="#666666", axis="#c2c2c2", games=[
-        ("#d6006e", "#f28abc"), ("#257de0", "#92bff1"), ("#e4570a", "#f4a981"), ("#dcae00", "#f0d880")]),
-    "dark": dict(bg="#191919", edge="#303030", ink="#efefef", soft="#9c9c9c", axis="#474747", games=[
-        ("#ff3d9a", "#99285f"), ("#3f97f5", "#28598f"), ("#ef6322", "#8c4120"), ("#e6b800", "#83690f")]),
+    "light": dict(bg="#ffffff", edge="#e7e7e7", ink="#191919", soft="#666666", line="#666666", games=dict(
+        StepStream=("#d6006e", "#f4b3d2"), OutFox=("#257de0", "#b3d2f6"), ITGmania=("#e4570a", "#f8c8ae"), StepMania=("#dcae00", "#f5e3a0"))),
+    "dark": dict(bg="#191919", edge="#303030", ink="#efefef", soft="#9c9c9c", line="#c8c8c8", games=dict(
+        StepStream=("#ff3d9a", "#7a2450"), OutFox=("#3f97f5", "#23476d"), ITGmania=("#ef6322", "#6f3620"), StepMania=("#e6b800", "#67530f"))),
 }
-KEYS = ["Still picture behind the notes", "Visualizer on (StepStream) or a background video (the others have no visualizer)"]
-W, H, BAR, GAP, ROW, NAME, LEFT, TOPS = 960, 604, 13, 2, 44, 104, 32, (178, 392)
-PX = (W - 2 * LEFT - NAME - 40) / max(v for _, rows in PANELS for r in rows for v in r)  # pixels per fps
+W, BAR, ROW, NAME, LEFT, TOP = 960, 24, 36, 104, 32, 140
+PX = (W - 2 * LEFT - NAME - 150) / max(a for _, _, rows in PANELS for _, a, _ in rows)  # pixels per fps
 
 
 def bar(x, y, w, fill):
-    r = min(4, w / 2)
+    r = 4
     return (f'<path d="M{x} {y}h{w - r:.1f}a{r} {r} 0 0 1 {r} {r}v{BAR - 2 * r}a{r} {r} 0 0 1 -{r} {r}'
             f'h-{w - r:.1f}z" fill="{fill}"/>')
 
@@ -33,36 +34,48 @@ def text(x, y, s, fill, size=15, weight=400, anchor="start"):
     return f'<text x="{x:.1f}" y="{y:.1f}" fill="{fill}" font-size="{size}" font-weight="{weight}" text-anchor="{anchor}">{s}</text>'
 
 
-def panel(y, title, rows, t):
-    x0, top = LEFT + NAME, y + 16
-    bottom = top + len(rows) * ROW - (ROW - 2 * BAR - GAP)
+def whole(v):
+    return int(v + .5)
+
+
+def panel(y, title, note, rows, t):
+    """The panel's drawing and the height it takes."""
+    x0, top, sixty = LEFT + NAME, y + 16, LEFT + NAME + 60 * PX
     out = [text(LEFT, y, title, t["ink"], 17, 600)]
-    for i, (game, values) in enumerate(zip(GAMES, rows)):
-        ry, weight = top + i * ROW, 700 if i == 0 else 400
-        out.append(text(x0 - 12, ry + BAR + 6, game, t["ink"], 15, weight, "end"))
-        for k, v in enumerate(values):
-            by = ry + k * (BAR + GAP)
-            out.append(bar(x0, by, v * PX, t["games"][i][k]))
-            out.append(text(x0 + v * PX + 7, by + BAR - 2, f"{int(v + .5)}", t["ink"], 13, weight))
-    out.append(f'<path d="M{x0} {top - 6}V{bottom + 6}" stroke="{t["axis"]}" stroke-width="1"/>')
-    return "".join(out)
+    for i, (game, average, low) in enumerate(rows):
+        ry, weight = top + i * ROW, 700 if game == "StepStream" else 400
+        strong, rest = t["games"][game]
+        out += [text(x0 - 12, ry + 17, game, t["ink"], 15, weight, "end"), bar(x0, ry, average * PX, rest), bar(x0, ry, low * PX, strong)]
+        end = x0 + average * PX + 9
+        # A number that would sit on the line at 60 moves past it.
+        end = sixty + 9 if end - 4 < sixty < end + 100 else end
+        out.append(text(end, ry + 18, f'<tspan font-size="18" font-weight="700">{whole(average)}</tspan>'
+                                      f'<tspan dx="8" fill="{t["soft"]}">1% low {whole(low)}</tspan>', t["ink"], 13))
+    bottom = top + len(rows) * ROW - (ROW - BAR)
+    out.append(f'<path d="M{sixty:.1f} {top - 5}V{bottom + 5}" stroke="{t["line"]}" stroke-width="1.5" stroke-dasharray="4 4"/>')
+    out.append(text(sixty, bottom + 21, "60: the most that many TVs show", t["soft"], 13, 400, "middle"))
+    if note:
+        out.append(text(LEFT, bottom + 44, note, t["soft"], 14))
+    return "".join(out), bottom - y + (84 if note else 62)
 
 
 def draw(name, t):
     title = "Frame rate in a song on a Raspberry Pi 4"
-    said = "; ".join(f"{p}: " + ", ".join(f"{g} {int(a + .5)} and {int(b + .5)}" for g, (a, b) in zip(GAMES, rows)) for p, rows in PANELS)
-    s = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" '
-         f'aria-label="{title}, no frame limit, with a still picture and with the visualizer or a video. {said}" '
+    said = ". ".join(f"{p}: " + ", ".join(f"{g} {whole(a)}, 1% low {whole(low)}" for g, a, low in rows) for p, _, rows in PANELS)
+    s, y = [], TOP
+    for p in PANELS:
+        drawn, height = panel(y, *p, t)
+        s.append(drawn)
+        y += height
+    h = y - 14
+    s = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {h}" width="{W}" height="{h}" role="img" '
+         f'aria-label="{title} at 1920x1080, no frame limit, each game at its best. {said}." '
          'font-family="-apple-system,BlinkMacSystemFont,\'Segoe UI\',\'Noto Sans\',Helvetica,Arial,sans-serif">',
-         f'<rect x=".5" y=".5" width="{W - 1}" height="{H - 1}" rx="12" fill="{t["bg"]}" stroke="{t["edge"]}"/>',
+         f'<rect x=".5" y=".5" width="{W - 1}" height="{h - 1}" rx="12" fill="{t["bg"]}" stroke="{t["edge"]}"/>',
          text(LEFT, 48, title, t["ink"], 24, 700),
-         text(LEFT, 74, "Average frames per second with no frame limit, on a track full of mines as a worst case", t["soft"], 15)]
-    for k, what in enumerate(KEYS):
-        y = 93 + 22 * k
-        for i in range(len(GAMES)):
-            s.append(f'<rect x="{LEFT + 16 * i}" y="{y}" width="14" height="13" rx="3" fill="{t["games"][i][k]}"/>')
-        s.append(text(LEFT + 72, y + 11.5, what, t["ink"], 14))
-    s += [panel(y, p, rows, t) for y, (p, rows) in zip(TOPS, PANELS)] + ["</svg>"]
+         text(LEFT, 74, "A normal song at 1920x1080, each game at its best. Frames per second with no frame limit.", t["soft"], 15),
+         text(LEFT, 96, "The whole bar is the average. The strong part is the 1% low: the average over the slowest 1% of the frames.", t["soft"], 15),
+         *s, "</svg>"]
     out = Path(__file__).resolve().parents[2] / "docs" / "charts" / f"pi4-compare-{name}.svg"
     out.write_text("".join(s) + "\n", encoding="utf-8", newline="\n")
 
