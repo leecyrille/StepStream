@@ -309,7 +309,9 @@ pub fn is_audio_file(p: &Path) -> bool {
 
 /// A song's music file in `dir`: `name` (the simfile's `#MUSIC`, any letter
 /// case), else the first audio file in the folder by name, as StepMania
-/// does when `#MUSIC` is missing or wrong. `None`: no playable audio.
+/// does when `#MUSIC` is missing or wrong. A song that uses another song's
+/// music (`../Other song/music.ogg`) looks in that folder the same way, so it
+/// still plays when the file there was converted. `None`: no playable audio.
 pub fn resolve_music(dir: &Path, name: Option<&str>) -> Option<PathBuf> {
     if let Some(n) = name.map(str::trim).filter(|n| !n.is_empty()) {
         let p = dir.join(n);
@@ -319,7 +321,17 @@ pub fn resolve_music(dir: &Path, name: Option<&str>) -> Option<PathBuf> {
         if let Some(p) = find_ci(dir, n).filter(|p| is_audio_file(p)) {
             return Some(p);
         }
+        if let Some((other, _)) = split_name(dir, n).filter(|(d, _)| d != dir) {
+            if let Some(p) = first_audio(&other) {
+                return Some(p);
+            }
+        }
     }
+    first_audio(dir)
+}
+
+/// The first audio file in `dir` by name.
+fn first_audio(dir: &Path) -> Option<PathBuf> {
     let mut audio: Vec<PathBuf> = fs::read_dir(dir)
         .ok()?
         .flatten()
@@ -330,20 +342,47 @@ pub fn resolve_music(dir: &Path, name: Option<&str>) -> Option<PathBuf> {
     audio.into_iter().next()
 }
 
-/// Case-insensitive file lookup in `dir` (simfiles from Windows often get
-/// the case of their asset names wrong).
-/// `name` in `dir`, matched case-insensitively (exact name first).
+/// `name` in `dir`, in any letter case (simfiles from Windows often get the
+/// case of their asset names wrong). It may lead through other folders: the
+/// workout versions of our songs use `../../StepStream Song Pack/...`.
 pub(crate) fn find_ci(dir: &Path, name: &str) -> Option<PathBuf> {
+    let (folder, file) = split_name(dir, name)?;
+    entry_ci(&folder, file, Path::is_file)
+}
+
+/// The folder a simfile's asset `name` is in, and the file's own name.
+fn split_name<'a>(dir: &Path, name: &'a str) -> Option<(PathBuf, &'a str)> {
+    let (folders, file) = name.rsplit_once(['/', '\\']).unwrap_or(("", name));
+    let mut at = dir.to_path_buf();
+    for part in folders.split(['/', '\\']) {
+        match part {
+            "" | "." => {}
+            ".." => at = at.parent()?.to_path_buf(),
+            _ => {
+                let exact = at.join(part);
+                at = if exact.is_dir() {
+                    exact
+                } else {
+                    entry_ci(&at, part, Path::is_dir)?
+                };
+            }
+        }
+    }
+    Some((at, file))
+}
+
+/// The entry of `dir` called `name` in any letter case that is a `kind`.
+fn entry_ci(dir: &Path, name: &str, kind: fn(&Path) -> bool) -> Option<PathBuf> {
     let want = name.to_lowercase();
     fs::read_dir(dir)
         .ok()?
         .flatten()
         .map(|e| e.path())
         .find(|p| {
-            p.is_file()
-                && p.file_name()
-                    .and_then(|n| n.to_str())
-                    .is_some_and(|n| n.to_lowercase() == want)
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.to_lowercase() == want)
+                && kind(p)
         })
 }
 
@@ -1659,6 +1698,32 @@ mod tests {
         assert_eq!(back.songs.len(), 4);
         assert_eq!(back.stats.missing_audio, 0);
         assert_eq!(music(&back, "Silent").as_deref(), Some("GONE.opus"));
+    }
+
+    /// A workout version has no audio of its own: it names the file in the
+    /// normal version's folder (docs/SPEC.md "The workout versions").
+    #[test]
+    fn music_from_another_song() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Songs");
+        let normal = root.join("Pack/Song");
+        let workout = root.join("Workout/Song");
+        fs::create_dir_all(&normal).unwrap();
+        fs::create_dir_all(&workout).unwrap();
+        fs::write(normal.join("song.ogg"), b"x").unwrap();
+        fs::write(workout.join("banner.jpg"), b"x").unwrap();
+        let find =
+            |name: &str| resolve_music(&workout, Some(name)).map(|p| p.canonicalize().unwrap());
+        let ogg = Some(normal.join("song.ogg").canonicalize().unwrap());
+        assert_eq!(find("../../Pack/Song/song.ogg"), ogg);
+        assert_eq!(find("../../pack/SONG/Song.OGG"), ogg);
+        assert_eq!(find("..\\..\\Pack\\Song\\song.ogg"), ogg);
+        // Without the other pack there is nothing to play.
+        assert_eq!(find("../../Gone/Song/song.ogg"), None);
+        // The pack optimizer made an Opus file of it.
+        fs::rename(normal.join("song.ogg"), normal.join("song.opus")).unwrap();
+        let opus = Some(normal.join("song.opus").canonicalize().unwrap());
+        assert_eq!(find("../../Pack/Song/song.ogg"), opus);
     }
 
     #[test]

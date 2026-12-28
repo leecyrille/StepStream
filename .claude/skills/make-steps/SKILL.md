@@ -35,6 +35,8 @@ What good steps do:
 7. **The other levels.** Write each one anew from the same ideas. An easier level is not the hard one with holes: it plays the main beats of the same phrase.
 8. **Finish.** Run the game's song timing check on the result, play it or have it played, and put what you learned in the songbook.
 
+A **workout version** (simple streams, the "StepStream Workout" pack) has rules of its own: [reference/workout.md](reference/workout.md).
+
 ## Feet: the one rule that saves most rewrites
 
 Feet take turns, L belongs to the left foot, R to the right one, U and D to either. So **count**: inside a run, every R is an odd number of steps after every L,
