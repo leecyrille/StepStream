@@ -473,10 +473,14 @@ impl VideoPlayer {
             if let Some(colors) = self.colors.take() {
                 self.screen = Some(renderer.create_video(FRAME_SIZE, &colors));
             }
-            if let Some(screen) = &self.screen {
+            if let Some(screen) = &mut self.screen {
                 renderer.show_video(&frame, screen);
                 self.shown = Some(i);
             }
+        }
+        // A little for the next one in each frame of the game.
+        if let (Some((_, frame)), Some(screen)) = (&self.pending, &mut self.screen) {
+            renderer.prepare_video(frame, screen);
         }
         self.visible = self.shown.is_some();
     }
@@ -545,13 +549,13 @@ impl VideoPlayer {
     /// The frame to draw now, if the video is on screen.
     pub fn texture(&self) -> Option<TextureId> {
         let s = self.screen.as_ref().filter(|_| self.visible)?;
-        Some(s.texture)
+        Some(s.texture())
     }
 
     /// Stops FFmpeg, reaps it and frees the texture.
     pub fn stop(mut self, renderer: &mut Renderer) {
         if let Some(s) = self.screen.take() {
-            renderer.free_texture(s.texture);
+            renderer.free_video(s);
         }
         self.shutdown();
     }

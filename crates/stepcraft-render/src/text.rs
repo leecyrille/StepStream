@@ -1,5 +1,6 @@
 //! Text: TTF loading (fontdue), a glyph cache living in the shared atlas, and layout.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -9,6 +10,7 @@ use fontdue::{Font, FontSettings};
 use crate::atlas::{PackerMark, ShelfPacker};
 use crate::color::Color;
 use crate::math::UvRect;
+use crate::runs::{Key, Letter, Runs};
 
 /// Handle of a loaded font.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -176,6 +178,8 @@ pub(crate) struct GlyphCache {
     map: HashMap<(u16, u16, u16, Option<Soft>), Option<Glyph>>,
     pub pending: Vec<PendingUpload>,
     mark: Option<PackerMark>,
+    /// How many times every glyph lost its place in the atlas.
+    flushes: u32,
 }
 
 /// Fonts plus the glyph cache (separate fields so both can be borrowed at once).
@@ -190,6 +194,11 @@ pub(crate) struct TextSystem {
     lazy: Vec<(FallbackSource, LazyState)>,
     loaded_tx: Sender<(usize, Option<Font>)>,
     loaded_rx: Receiver<(usize, Option<Font>)>,
+    /// Texts laid out before, with their glyphs as they were after
+    /// `laid_out_after` flushes of the atlas.
+    runs: Runs<Vec<Letter>>,
+    laid_out_after: u32,
+    sizes: RefCell<Runs<[f32; 2]>>,
 }
 
 /// A fallback font for some Unicode ranges, loaded only when needed.
@@ -342,22 +351,101 @@ impl TextSystem {
                 map: HashMap::new(),
                 pending: Vec::new(),
                 mark: None,
+                flushes: 0,
             },
             fallbacks: Vec::new(),
             lazy: Vec::new(),
             loaded_tx: tx,
             loaded_rx: rx,
+            runs: Runs::new(),
+            laid_out_after: 0,
+            sizes: RefCell::new(Runs::new()),
         }
     }
 
     /// Set the lazily loaded fallback fonts (replaces any not loaded yet).
     pub fn set_lazy_fallbacks(&mut self, sources: Vec<FallbackSource>) {
         self.lazy = sources.into_iter().map(|s| (s, LazyState::Idle)).collect();
+        self.forget_layouts();
+    }
+
+    /// Text may lay out differently from now on.
+    fn forget_layouts(&mut self) {
+        self.runs.clear();
+        self.sizes.get_mut().clear();
+    }
+
+    /// Another frame starts.
+    pub fn next_frame(&mut self) {
+        self.poll_loaded();
+        self.runs.next_frame();
+        self.sizes.get_mut().next_frame();
+    }
+
+    /// `text`'s letters with their places around its anchor, laid out at
+    /// `px` canvas pixels, the glyphs rasterized (blurred by `soft`) at
+    /// `screen_px`. Blank ones are left out.
+    pub fn letters(
+        &mut self,
+        packer: &mut ShelfPacker,
+        id: FontId,
+        text: &str,
+        [px, screen_px]: [f32; 2],
+        align: Align,
+        soft: Option<Soft>,
+    ) -> &[Letter] {
+        if self.fonts.get(id.0 as usize).is_none() {
+            return &[];
+        }
+        if self.laid_out_after != self.glyphs.flushes {
+            self.laid_out_after = self.glyphs.flushes;
+            self.runs.clear();
+        }
+        let key = Key {
+            font: id.0,
+            px: [px, screen_px],
+            align,
+            soft,
+        };
+        self.request_for(id, text);
+        let Self {
+            fonts,
+            glyphs,
+            fallbacks,
+            runs,
+            ..
+        } = self;
+        let chain = FontChain {
+            fonts,
+            id: id.0,
+            fallbacks,
+        };
+        runs.get(key, text, || {
+            let mut out = Vec::with_capacity(text.len());
+            layout(chain, text, px, align, |font, index, pen| {
+                let f = &chain.fonts[font as usize];
+                let g = glyphs.get(packer, FontId(font), f, index, screen_px, soft);
+                out.extend(g.map(|glyph| Letter { glyph, pen }));
+            });
+            out
+        })
+    }
+
+    /// [`measure_chain`] for one of this system's fonts.
+    pub fn measure(&self, id: FontId, text: &str, px: f32) -> [f32; 2] {
+        let key = Key {
+            font: id.0,
+            px: [px, 0.0],
+            align: Align::Left,
+            soft: None,
+        };
+        let make = || measure_chain(self.chain(id), text, px);
+        *self.sizes.borrow_mut().get(key, text, make)
     }
 
     /// Start loading the fallbacks for any character in `text` that no
     /// loaded font has. Cheap for ASCII.
-    pub fn request_for(&mut self, id: FontId, text: &str) {
+    fn request_for(&mut self, id: FontId, text: &str) {
         if text.is_ascii() || self.lazy.is_empty() {
             return;
         }
@@ -420,20 +508,18 @@ impl TextSystem {
         }
     }
 
-    /// Take in fallback fonts that finished loading. True if any arrived
-    /// (text may now lay out differently).
-    pub fn poll_loaded(&mut self) -> bool {
-        let mut any = false;
+    /// Take in fallback fonts that finished loading.
+    fn poll_loaded(&mut self) {
         while let Ok((i, font)) = self.loaded_rx.try_recv() {
             if let Some(slot) = self.lazy.get_mut(i) {
                 slot.1 = LazyState::Done;
             }
             if let Some(f) = font {
                 self.add_fallback(f);
-                any = true;
             }
+            // Without a font too: then the next one is asked for.
+            self.forget_layouts();
         }
-        any
     }
 
     /// Remember where the permanent atlas content ends so the cache can be flushed.
@@ -458,6 +544,7 @@ impl TextSystem {
         self.fonts.push(font);
         let id = (self.fonts.len() - 1) as u16;
         self.fallbacks.push(id);
+        self.forget_layouts();
         FontId(id)
     }
 
@@ -479,6 +566,7 @@ impl GlyphCache {
     /// Forget every glyph (the atlas was rebuilt, or the caller rolls the
     /// packer back too).
     pub fn clear(&mut self) {
+        self.flushes = self.flushes.wrapping_add(1);
         self.map.clear();
         self.pending.clear();
     }
@@ -528,8 +616,7 @@ impl GlyphCache {
                 log::warn!("glyph atlas full; flushing the glyph cache");
                 let mark = self.mark.as_ref()?;
                 packer.reset_to(mark);
-                self.map.clear();
-                self.pending.clear();
+                self.clear();
                 packer.pack(w, h)?
             }
         };
@@ -728,27 +815,31 @@ pub fn layout_line(
     *width = pen;
 }
 
-/// Lay out text with its top-left/centre/right anchor at `pos`; calls
-/// `emit(font_index, glyph_index, pen_x, baseline_y)` for every character,
-/// in canvas pixels. Still text (whole sizes, see [`screen_raster`]) snaps to
-/// the pixels of a screen with `scale` of them per canvas pixel.
-pub fn layout(
-    chain: FontChain<'_>,
-    text: &str,
-    pos: [f32; 2],
-    px: f32,
-    align: Align,
-    scale: f32,
-    mut emit: impl FnMut(u16, u16, f32, f32),
-) {
-    let (px, k) = raster(px);
-    let snap = |v: f32| {
-        if k == 1.0 {
+/// Where the letters of text at `px` canvas pixels go on a screen with `scale`
+/// pixels per canvas pixel. Still text (a whole size, see [`screen_raster`])
+/// snaps to the pixels of the screen.
+pub fn snap(px: f32, scale: f32) -> impl Fn(f32) -> f32 {
+    let still = raster(px).1 == 1.0;
+    move |v| {
+        if still {
             (v * scale).round() / scale
         } else {
             v
         }
-    };
+    }
+}
+
+/// Lay out text around its top-left/centre/right anchor; calls
+/// `emit(font_index, glyph_index, [pen_x, baseline_y])` for every character,
+/// in canvas pixels from the anchor.
+pub fn layout(
+    chain: FontChain<'_>,
+    text: &str,
+    px: f32,
+    align: Align,
+    mut emit: impl FnMut(u16, u16, [f32; 2]),
+) {
+    let (px, k) = raster(px);
     let font = chain.primary();
     let lh = line_height(font, px);
     let mut baseline = ascent(font, px);
@@ -758,13 +849,13 @@ pub fn layout(
             Align::Center => -chain_line_width(chain, line, px) * 0.5,
             Align::Right => -chain_line_width(chain, line, px),
         };
-        let y = snap(pos[1] + baseline * k);
+        let y = baseline * k;
         let mut w = 0.0;
         layout_line(
             chain,
             line,
             px,
-            |f, g, x| emit(f, g, snap(pos[0] + (x0 + x) * k), y),
+            |f, g, x| emit(f, g, [(x0 + x) * k, y]),
             &mut w,
         );
         baseline += lh;
@@ -848,13 +939,12 @@ mod tests {
         layout(
             FontChain::single(&f),
             "PAUSED",
-            [100.3, 50.2],
             64.0,
             Align::Left,
-            2.0,
-            |_, _, x, y| {
-                assert_eq!((x * 2.0).fract(), 0.0);
-                assert_eq!((y * 2.0).fract(), 0.0);
+            |_, _, [x, y]| {
+                let at = snap(64.0, 2.0);
+                assert_eq!((at(100.3 + x) * 2.0).fract(), 0.0);
+                assert_eq!((at(50.2 + y) * 2.0).fract(), 0.0);
             },
         );
         // Wide halos stay at canvas resolution, tight ones don't.
@@ -872,33 +962,27 @@ mod tests {
         layout(
             FontChain::single(&f),
             "MARVELOUS",
-            [960.0, 0.0],
             64.0,
             Align::Center,
-            1.0,
-            |_, _, x, _| xs.push(x),
+            |_, _, [x, _]| xs.push(960.0 + x),
         );
         assert!((xs[0] - (960.0 - w * 0.5)).abs() <= 1.0);
         let mut xs = Vec::new();
         layout(
             FontChain::single(&f),
             "MARVELOUS",
-            [960.0, 0.0],
             64.0,
             Align::Right,
-            1.0,
-            |_, _, x, _| xs.push(x),
+            |_, _, [x, _]| xs.push(960.0 + x),
         );
         assert!(xs.iter().all(|&x| x < 960.0));
         let mut ys = Vec::new();
         layout(
             FontChain::single(&f),
             "a\nb",
-            [0.0, 100.0],
             40.0,
             Align::Left,
-            1.0,
-            |_, _, _, y| ys.push(y),
+            |_, _, [_, y]| ys.push(100.0 + y),
         );
         assert!(ys[0] > 100.0 && ys[1] > ys[0]);
     }

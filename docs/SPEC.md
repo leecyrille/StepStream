@@ -1516,10 +1516,14 @@ Video backgrounds (High tier, unless `video.song_background = visualizer_only`):
   copies no pixels; each frame the screen shows the newest frame due at
   the song clock: late frames are dropped (when far behind, every other frame isn't even copied
   so the decoder catches up), early ones held, so it never drifts.
-- The GPU turns a frame into colours once, when it is due (`stepcraft-render/src/yuv.rs`): through a table of
+- The GPU turns a frame into colours once (`stepcraft-render/src/yuv.rs`): through a table of
   64x64x64 finished colours, made when the video starts, which holds the tone map for the background brightness
   (the same curve as images) as well. FFmpeg making RGBA and the processor darkening it took about one of four
   cores on an i5-7500T, and memory the built-in graphics needed.
+- That work is spread over the game's frames before the video frame is due: half the brightness, the other half,
+  the colour, then the picture, one step in each of the game's frames, in a second picture that is swapped in when
+  its time comes. Done in one go, every ninth or so frame took 5.5 to 7 ms instead of 3.4 on an HD 630. Steps still
+  missing when the frame is due (slow screens, late frames) are done at once.
 - A video that starts within 1 s of the music shows its first frame through the
   lead-in; one starting later shows the fallback until it starts.
 - Leaving the screen kills and reaps FFmpeg. Missing FFmpeg (logged once per run)
@@ -1676,7 +1680,15 @@ frame used to fill the screen 2.7 times, all of it blended.
   went past white before a dark box came over it is a little lighter: the rings of a combo milestone under the
   lanes, by 5% of white for half a second. A test compares both ways of drawing
   (`leaving_out_hidden_pixels_changes_nothing`). `STEPCRAFT_SIMPLIFY=0` turns it off, for measuring.
+- The screen isn't cleared first when those pieces cover all of it (no black bars). Clearing took 0.7 of a frame's
+  3 ms on an Intel HD 630.
+- Text is laid out once (`stepcraft-render/src/runs.rs`): the letters, their places and their pictures are kept until the
+  text, its size or the letter atlas changes. What wasn't drawn for 120 frames is forgotten once there are over 1000.
 - Every pipeline is made at the start, so the first use of a shader never costs a frame.
+- Built-in graphics read the list of things to draw straight from the memory the game writes it to, each frame from
+  another buffer (`stepcraft-render/src/instances.rs`). Before, the chip copied the list first, and on a Raspberry Pi 4
+  (Dec 28) 42 of 241 frames came out without the background, whose pieces are the last in the list. A graphics card
+  with its own memory still gets a copy.
 
 ### Holding the frame rate
 Lee, Dec 2026: "we really need a lock on the 60FPS", at the display's own rate up to 120 and beyond.

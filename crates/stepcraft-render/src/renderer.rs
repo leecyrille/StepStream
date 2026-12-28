@@ -99,6 +99,8 @@ pub struct FrameStats {
     pub draw_calls: u32,
     /// Letters made for this frame.
     pub letters: u32,
+    /// Time spent finding out what needn't be drawn (`simplify.rs`).
+    pub simplify: Duration,
     /// Time spent handing it the new letters and quads.
     pub upload: Duration,
     /// Time spent waiting for the screen to take another frame.
@@ -243,8 +245,9 @@ pub struct Renderer {
     /// Trilinear sampler for textures with mip levels.
     sampler_mip: wgpu::Sampler,
     textures: Vec<Option<GpuTexture>>,
-    instance_buf: wgpu::Buffer,
-    instance_cap: usize,
+    instances: crate::instances::InstanceBuffers,
+    /// What the uniform buffers hold, written again only when it changes.
+    written: ([f32; 4], Option<[f32; ToneMap::UNIFORM_LEN]>),
     draw: DrawList,
     shapes: ShapeTable,
     /// Installed textured note skins by [`crate::SkinId`].
@@ -342,8 +345,13 @@ impl Renderer {
 
         // WebGL2-class limits so the same code runs on GLES 3.0 (Pi 4) and old iGPUs.
         let limits = wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits());
+        // A graphics card with memory of its own reads faster from a copy
+        // there; built-in graphics share the memory anyway.
+        let mappable = wgpu::Features::MAPPABLE_PRIMARY_BUFFERS & adapter.features();
+        let direct = !mappable.is_empty() && info.device_type != wgpu::DeviceType::DiscreteGpu;
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("stepcraft"),
+            required_features: if direct { mappable } else { Default::default() },
             required_limits: limits.clone(),
             memory_hints: memory_hints(info.device_type),
             ..Default::default()
@@ -458,8 +466,7 @@ impl Renderer {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
-        let instance_cap = 4096;
-        let instance_buf = create_instance_buffer(&device, instance_cap);
+        let instances = crate::instances::InstanceBuffers::new(&device, direct);
 
         let mut r = Self {
             _instance: instance,
@@ -489,8 +496,8 @@ impl Renderer {
             sampler,
             sampler_mip,
             textures: Vec::new(),
-            instance_buf,
-            instance_cap,
+            instances,
+            written: ([0.0; 4], None),
             draw: DrawList::default(),
             shapes: ShapeTable::placeholder(),
             skins: Vec::new(),
@@ -924,41 +931,72 @@ impl Renderer {
     /// A place to show a video's frames of `size` (even width and height)
     /// in `colors`: black until the first one.
     pub fn create_video(&mut self, size: [u32; 2], colors: &VideoColors) -> VideoScreen {
-        let picture = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("video picture"),
-            size: wgpu::Extent3d {
-                width: size[0],
-                height: size[1],
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
+        let pictures = [(); 2].map(|()| {
+            let picture = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("video picture"),
+                size: wgpu::Extent3d {
+                    width: size[0],
+                    height: size[1],
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            });
+            (self.add_texture(picture.clone(), size, 1, true), picture)
         });
-        let texture = self.add_texture(picture.clone(), size, 1, true);
         VideoScreen::new(
             (&self.device, &self.queue),
             &self.yuv,
             &self.sampler,
             colors,
-            (texture, &picture, size),
+            pictures,
+            size,
         )
+    }
+
+    /// Frees what [`create_video`](Self::create_video) made.
+    pub fn free_video(&mut self, screen: VideoScreen) {
+        for t in screen.pictures {
+            self.free_texture(t);
+        }
+    }
+
+    /// Does a part of the work of [`show_video`](Self::show_video) for the
+    /// frame to show next, so that it isn't all done in one frame of the
+    /// game. Call it once for each of those.
+    pub fn prepare_video(&mut self, frame: &crate::Upload, screen: &mut VideoScreen) {
+        self.video_steps(frame, screen, 1);
     }
 
     /// Makes `frame` (of [`crate::FrameStream::upload_video`]) the picture of
     /// `screen`.
-    pub fn show_video(&mut self, frame: &crate::Upload, screen: &VideoScreen) {
-        let Some(f) = frame.ready() else { return };
+    pub fn show_video(&mut self, frame: &crate::Upload, screen: &mut VideoScreen) {
+        self.video_steps(frame, screen, u32::MAX);
+        if let Some(f) = frame.ready() {
+            screen.flip(f);
+        }
+    }
+
+    fn video_steps(&mut self, frame: &crate::Upload, screen: &mut VideoScreen, most: u32) {
+        let Some(f) = frame.ready().filter(|f| !screen.is_ready(f)) else {
+            return;
+        };
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("video"),
             });
-        if screen.show(f, &self.yuv, &mut encoder) {
+        let mut steps = 0;
+        while steps < most && screen.step(f, &self.yuv, &mut encoder) {
+            steps += 1;
+        }
+        if steps > 0 {
             self.queue.submit(Some(encoder.finish()));
         }
     }
@@ -1031,7 +1069,7 @@ impl Renderer {
 
     /// Size `[w, h]` of text in canvas pixels.
     pub fn measure_text(&self, font: FontId, text: &str, px: f32) -> [f32; 2] {
-        text::measure_chain(self.text.chain(font), text, px)
+        self.text.measure(font, text, px)
     }
 
     /// Fallback fonts for characters the UI fonts lack (Korean, Japanese,
@@ -1045,7 +1083,7 @@ impl Renderer {
 
     /// Start recording a frame. Draw with the returned [`Frame`], then call [`Frame::end`].
     pub fn begin_frame(&mut self) -> Frame<'_> {
-        self.text.poll_loaded();
+        self.text.next_frame();
         self.draw.clear();
         self.toned_size = None;
         self.warm_time = Duration::ZERO;
@@ -1359,28 +1397,43 @@ impl Renderer {
                 }
             }
         }
-        // Instances.
-        let n = self.draw.instances.len();
-        if n > self.instance_cap {
-            self.instance_cap = n.next_power_of_two();
-            self.instance_buf = create_instance_buffer(&self.device, self.instance_cap);
-        }
-        if n > 0 {
-            self.queue.write_buffer(
-                &self.instance_buf,
-                0,
-                bytemuck::cast_slice(&self.draw.instances),
-            );
-        }
+        self.instances
+            .write(&self.device, &self.queue, &self.draw.instances);
         let [w, h] = self.canvas_size();
         let globals: [f32; 4] = [2.0 / w, -2.0 / h, -1.0, 1.0];
-        self.queue
-            .write_buffer(&self.globals_buf, 0, bytemuck::cast_slice(&globals));
-        self.queue.write_buffer(
-            &self.tone_buf,
-            0,
-            bytemuck::cast_slice(&self.tone.uniform()),
-        );
+        if self.written.0 != globals {
+            self.written.0 = globals;
+            self.queue
+                .write_buffer(&self.globals_buf, 0, bytemuck::cast_slice(&globals));
+        }
+        let tone = self.tone.uniform();
+        if self.written.1 != Some(tone) {
+            self.written.1 = Some(tone);
+            self.queue
+                .write_buffer(&self.tone_buf, 0, bytemuck::cast_slice(&tone));
+        }
+    }
+
+    /// Whether the pass draws over all of a target of this `size` first, so
+    /// that it needn't be cleared: the backdrop's pieces (`simplify.rs`)
+    /// leave no pixel out and aren't blended. Clearing took 0.7 of a frame's
+    /// 3 ms on an Intel HD 630 (Dec 2026).
+    fn covers(&self, pass_kind: BatchKind, size: [u32; 2], viewport: Rect) -> bool {
+        let layer = pass_kind == BatchKind::Layer;
+        let mut batches = self.draw.batches.iter();
+        let first = batches.find(|b| (b.kind == BatchKind::Layer) == layer);
+        let ready = |t: TextureId| match t {
+            TextureId::LAYER => self.layer.is_some(),
+            t => matches!(self.textures.get(t.0 as usize), Some(Some(_))),
+        };
+        viewport == Rect::new(0.0, 0.0, size[0] as f32, size[1] as f32)
+            && first.is_some_and(|b| {
+                matches!(b.shader, Shader::Backdrop | Shader::ToneBackdrop)
+                    && matches!(b.kind, BatchKind::Main | BatchKind::Layer)
+                    && b.clip.is_none()
+                    && b.pane.is_none()
+                    && ready(b.texture)
+            })
     }
 
     /// Draws the frame's batches of `pass_kind` (Main, which also
@@ -1393,8 +1446,14 @@ impl Renderer {
         pipeline: usize,
         viewport: Rect,
         pass_kind: BatchKind,
-        clear: wgpu::Color,
+        clear: Option<wgpu::Color>,
     ) -> u32 {
+        let load = match clear {
+            Some(color) => wgpu::LoadOp::Clear(color),
+            // SAFETY: only for a pass that draws over every pixel first
+            // (see `covers`).
+            None => wgpu::LoadOp::DontCare(unsafe { wgpu::LoadOpDontCare::enabled() }),
+        };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("sprites"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1402,7 +1461,7 @@ impl Renderer {
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(clear),
+                    load,
                     store: wgpu::StoreOp::Store,
                 },
             })],
@@ -1422,7 +1481,7 @@ impl Renderer {
         // The sprite shader bound; None: another pipeline.
         let mut bound = None;
         pass.set_bind_group(0, &self.globals_bg, &[]);
-        pass.set_vertex_buffer(0, self.instance_buf.slice(..));
+        pass.set_vertex_buffer(0, self.instances.current().slice(..));
         let mut calls = 0;
         // Batch clip rectangles are in canvas pixels: map them into the
         // viewport (letterboxed window or the canvas itself).
@@ -1542,6 +1601,7 @@ impl Renderer {
     }
 
     fn render(&mut self) -> Result<FrameStats> {
+        let start = Instant::now();
         if self.config.simplify {
             let textures = &self.textures;
             let toned = self.toned_size.is_some();
@@ -1559,12 +1619,14 @@ impl Renderer {
             };
             simplify::simplify(&mut self.draw, &look);
         }
+        let simplify = start.elapsed();
         let letters = self.text.glyphs.pending.len() as u32;
         let start = Instant::now();
         self.upload();
         let mut stats = FrameStats {
             instances: self.draw.instances.len() as u32,
             letters,
+            simplify,
             upload: start.elapsed(),
             ..Default::default()
         };
@@ -1610,13 +1672,15 @@ impl Renderer {
             self.ensure_layer(size);
             let p = self.pipeline(OFFSCREEN_FORMAT);
             let layer = self.layer.as_ref().expect("layer");
+            let clear = (!self.covers(BatchKind::Layer, size, whole(size)))
+                .then_some(wgpu::Color::TRANSPARENT);
             stats.draw_calls += self.encode_pass(
                 &mut encoder,
                 &layer.view,
                 p,
                 whole(size),
                 BatchKind::Layer,
-                wgpu::Color::TRANSPARENT,
+                clear,
             );
         }
 
@@ -1632,6 +1696,8 @@ impl Renderer {
                 .texture
                 .create_view(&wgpu::TextureViewDescriptor::default());
             let vp = self.letterbox().viewport;
+            let size = [t.texture.width(), t.texture.height()];
+            let clear = (!self.covers(BatchKind::Main, size, vp)).then_some(clear);
             stats.draw_calls +=
                 self.encode_pass(&mut encoder, &view, p, vp, BatchKind::Main, clear);
         }
@@ -1651,6 +1717,7 @@ impl Renderer {
             let p = self.pipeline(OFFSCREEN_FORMAT);
             self.ensure_scene(OFFSCREEN_FORMAT);
             let off = self.offscreen.as_ref().expect("offscreen");
+            let clear = (!self.covers(BatchKind::Main, size, whole(size))).then_some(clear);
             let calls = self.encode_pass(
                 &mut encoder,
                 &off.view,
@@ -1697,6 +1764,7 @@ impl Renderer {
         }
 
         self.queue.submit(Some(encoder.finish()));
+        self.instances.submitted();
         if let Some(t) = frame_tex {
             self.queue.present(t);
             stats.presented = true;
@@ -1768,15 +1836,6 @@ fn memory_hints(gpu: wgpu::DeviceType) -> wgpu::MemoryHints {
         wgpu::DeviceType::DiscreteGpu => wgpu::MemoryHints::Performance,
         _ => wgpu::MemoryHints::MemoryUsage,
     }
-}
-
-fn create_instance_buffer(device: &wgpu::Device, cap: usize) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("instances"),
-        size: (cap * std::mem::size_of::<Instance>()) as u64,
-        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    })
 }
 
 /// No transparent pixel in `rgba`.
@@ -2216,11 +2275,46 @@ impl Frame<'_> {
         style: &TextStyle,
         angle: f32,
     ) {
-        let (s, c) = angle.sin_cos();
+        let Raster { soft, px, k, snap } = Raster::new(style, self.r.text_scale);
+        let Renderer {
+            text: ts,
+            packer,
+            draw,
+            ..
+        } = &mut *self.r;
+        let letters = ts.letters(packer, font, text, [style.px, px], style.align, soft);
+        let snap = text::snap(style.px, snap);
+        let (s, c) = if angle == 0.0 {
+            (0.0, 1.0)
+        } else {
+            angle.sin_cos()
+        };
         let rot = |d: [f32; 2]| [d[0] * c - d[1] * s, d[0] * s + d[1] * c];
+        let blend = if style.additive {
+            Blend::Additive
+        } else {
+            Blend::Alpha
+        };
+        let z = style.zoom;
+        let mut pass = |offset: [f32; 2], color: Color| {
+            for l in letters {
+                let gl = &l.glyph;
+                let x = snap(pos[0] + l.pen[0]);
+                let baseline = snap(pos[1] + l.pen[1]);
+                let at = rot([
+                    (x + (gl.xmin + gl.w * 0.5) * k - pos[0]) * z,
+                    (baseline + (gl.h * 0.5 - gl.top) * k - pos[1]) * z,
+                ]);
+                let center = [pos[0] + offset[0] + at[0], pos[1] + offset[1] + at[1]];
+                let size = [gl.w * k * z, gl.h * k * z];
+                draw.push(
+                    TextureId::ATLAS,
+                    Instance::new(center, size, angle, gl.uv, color, blend),
+                );
+            }
+        };
         if let Some((color, off)) = style.shadow {
-            let o = rot(off);
-            self.text_pass(font, text, pos, [o[0], o[1]], style, color, angle);
+            pass(rot(off), color);
         }
         if let Some((color, w)) = style.outline {
             const DIRS: [[f32; 2]; 8] = [
@@ -2234,10 +2328,10 @@ impl Frame<'_> {
                 [0.707, -0.707],
             ];
             for d in DIRS {
-                self.text_pass(font, text, pos, [d[0] * w, d[1] * w], style, color, angle);
+                pass([d[0] * w, d[1] * w], color);
             }
         }
-        self.text_pass(font, text, pos, [0.0, 0.0], style, style.color, angle);
+        pass([0.0, 0.0], style.color);
     }
 
     /// Rasterize `text`'s glyphs now, drawing nothing, so their first real
@@ -2278,74 +2372,6 @@ impl Frame<'_> {
     /// Whether [`Frame::warm_text`] left letters for the next frame.
     pub fn still_warming(&self) -> bool {
         self.r.warm_left
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn text_pass(
-        &mut self,
-        font: FontId,
-        text: &str,
-        pos: [f32; 2],
-        offset: [f32; 2],
-        style: &TextStyle,
-        color: Color,
-        angle: f32,
-    ) {
-        let Raster { soft, px, k, snap } = Raster::new(style, self.r.text_scale);
-        let Renderer {
-            text: ts,
-            packer,
-            draw,
-            ..
-        } = &mut *self.r;
-        ts.request_for(font, text);
-        let TextSystem {
-            fonts,
-            glyphs,
-            fallbacks,
-            ..
-        } = ts;
-        if fonts.get(font.0 as usize).is_none() {
-            return;
-        }
-        let chain = text::FontChain {
-            fonts,
-            id: font.0,
-            fallbacks,
-        };
-        let (s, c) = angle.sin_cos();
-        let blend = if style.additive {
-            Blend::Additive
-        } else {
-            Blend::Alpha
-        };
-        text::layout(
-            chain,
-            text,
-            pos,
-            style.px,
-            style.align,
-            snap,
-            |fi, g, x, baseline| {
-                let f = &fonts[fi as usize];
-                if let Some(gl) = glyphs.get(packer, FontId(fi), f, g, px, soft) {
-                    let z = style.zoom;
-                    let (gw, gh) = (gl.w * k * z, gl.h * k * z);
-                    let local = [
-                        (x + (gl.xmin + gl.w * 0.5) * k - pos[0]) * z,
-                        (baseline + (gl.h * 0.5 - gl.top) * k - pos[1]) * z,
-                    ];
-                    let center = [
-                        pos[0] + offset[0] + local[0] * c - local[1] * s,
-                        pos[1] + offset[1] + local[0] * s + local[1] * c,
-                    ];
-                    draw.push(
-                        TextureId::ATLAS,
-                        Instance::new(center, [gw, gh], angle, gl.uv, color, blend),
-                    );
-                }
-            },
-        );
     }
 
     /// Draw a notefield (receptors, holds, notes, flashes): one draw call for

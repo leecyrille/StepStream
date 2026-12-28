@@ -17,6 +17,8 @@ const BUFFERS: usize = 3;
 pub(crate) struct Ready {
     pub buffer: wgpu::Buffer,
     pub size: [u32; 2],
+    /// Which of the stream's frames it is.
+    pub number: u64,
 }
 
 #[derive(Default)]
@@ -27,6 +29,8 @@ struct State {
     /// Buffers of `bytes` in existence.
     made: usize,
     bytes: u64,
+    /// Frames so far, of any size.
+    frames: u64,
 }
 
 /// The producer's end of a stream of RGBA8 frames (cheap to clone).
@@ -115,16 +119,19 @@ impl FrameStream {
             return None;
         }
         let bytes = planes.iter().map(Plane::room).sum();
-        let buffer = {
+        let (buffer, number) = {
             let mut s = self.state.lock().ok()?;
             if s.bytes != bytes {
                 // A new size: the old buffers go as they come back.
                 *s = State {
                     bytes,
+                    frames: s.frames,
                     ..State::default()
                 };
             }
-            match s.free.pop() {
+            s.frames += 1;
+            let number = s.frames;
+            let buffer = match s.free.pop() {
                 Some(b) => b,
                 None if s.made < self.buffers => {
                     s.made += 1;
@@ -136,7 +143,8 @@ impl FrameStream {
                     })
                 }
                 None => return None,
-            }
+            };
+            (buffer, number)
         };
         match buffer.get_mapped_range_mut(..) {
             Ok(mut to) => {
@@ -163,7 +171,11 @@ impl FrameStream {
             }
         }
         buffer.unmap();
-        Some(Ready { buffer, size })
+        Some(Ready {
+            buffer,
+            size,
+            number,
+        })
     }
 
     /// The newest frame, if one came since the last call.
