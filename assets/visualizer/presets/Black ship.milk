@@ -95,7 +95,7 @@ warp_21=`  // Cloud, and lightning inside it.
 warp_22=`  float cloud = saturate(n1.x * 1.0 + n2.x * 0.55 - 0.50);
 warp_23=`  float3 night = lerp(float3(0.05, 0.22, 0.20), float3(0.20, 0.05, 0.16), saturate(q18 + 0.25 * sin(q1 * 0.5)));
 warp_24=`  float3 bolt = float3(0.55, 0.95, 0.85);
-warp_25=`  float3 c = night * cloud * (0.50 + 0.4 * q3) + bolt * cloud * cloud * q20 * 0.62;
+warp_25=`  float3 c = night * cloud * (0.34 + 0.3 * q3) + bolt * cloud * cloud * q20 * 0.42;
 warp_26=`  float2 jag = tex2D(sampler_noise_hq, float2(q21 * 7.3, p.y * 0.10 + q21)).xy + 0.35 * tex2D(sampler_noise_hq, float2(q21 * 3.1, p.y * 0.55)).xy;
 warp_27=`  float at = (q21 * 2 - 1) * asp * 0.9 + (jag.x - 0.67) * 1.6;
 warp_28=`  c += bolt * q20 * q20 * 0.010 / (abs(p.x - at) + 0.006) * smoothstep(-0.5, 0.3, p.y - q15);
@@ -116,83 +116,97 @@ warp_42=`  float cs = cos(q13), sn = sin(q13);
 warp_43=`  g -= float2(q10, q11);
 warp_44=`  g = float2(g.x * cs + g.y * sn, g.y * cs - g.x * sn) / q12;
 warp_45=`  float high = saturate(g.y + 0.6);
-warp_46=`  g.x += high * high * (0.012 * sin(g.y * 9 - q1 * 3.1 + g.x * 5) + 0.018 * (n2.z - 0.5)) + (n2.w - 0.5) * 0.05 * q18 * q3;
-warp_47=`  // In the fight three ghosts of it tear loose.
-warp_48=`  float3 lit = 0;
-warp_49=`  float3 sh = 0;
-warp_50=`  float2 t;
-warp_51=`  if (q14 > 0.5) {
-warp_52=`    t = g * float2(0.6667, -0.5) + 0.5;
-warp_53=`    if (max(abs(t.x - 0.5), abs(t.y - 0.5)) < 0.495) {
-warp_54=`      sh = tex2D(sampler_stepstream_ship_bow_shape, t).xyz;
-warp_55=`      lit = tex2D(sampler_stepstream_ship_bow_light, t).xyz;
-warp_56=`    }
-warp_57=`  } else {
-warp_58=`    t = g * float2(0.5, -0.6667) + 0.5;
-warp_59=`    if (max(abs(t.x - 0.5), abs(t.y - 0.5)) < 0.495) {
-warp_60=`      sh = tex2D(sampler_stepstream_ship_side_shape, t).xyz;
-warp_61=`      lit = tex2D(sampler_stepstream_ship_side_light, t).xyz;
-warp_62=`    }
-warp_63=`    if (q18 > 0.05) {
-warp_64=`      float2 far = (n1.xy - 0.5) * 0.10;
-warp_65=`      float3 e1 = tex2D(sampler_stepstream_ship_side_shape, saturate(t + float2(0.09, 0.02) * q3 + far)).xyz;
-warp_66=`      float3 e2 = tex2D(sampler_stepstream_ship_side_shape, saturate(t - float2(0.13, -0.03) * q3 - far)).xyz;
-warp_67=`      c += (float3(0.75, 0.05, 0.04) * e1.y * (1 - e1.x) + float3(0.05, 0.45, 0.42) * e2.y * (1 - e2.x)) * q18 * 0.55 * (0.3 + cloud);
-warp_68=`    }
-warp_69=`  }
-warp_70=`  lit *= lit;
-warp_71=`  float m = smoothstep(0.30, 0.70, sh.x) * q17;
-warp_72=`  // A cold edge of light round it, and red breath from its lamps.
-warp_73=`  c += float3(0.10, 0.55, 0.45) * sh.y * (1 - m) * (0.10 + 0.30 * q3 + 0.9 * q20) * (0.35 + cloud);
-warp_74=`  float3 k = float3(0.12, 0.70, 0.54) * lit.x * (1.5 + 0.8 * q3) + bolt * (lit.y * 1.1 + lit.x * 0.9) * q20;
-warp_75=`  k += float3(0.10, 0.26, 0.25) * lit.y * (0.95 + 0.6 * q3);
-warp_76=`  k += saturate(0.5 + 0.5 * cos(6.2832 * (g.y * 0.8 + n1.z * 1.2 + q1 * 0.12 + float3(0.0, 0.33, 0.6)))) * lit.x * 0.28;
-warp_77=`  k += (float3(1.0, 0.09, 0.015) * lit.z + float3(0.7, 0.36, 0.08) * lit.z * lit.z * lit.z) * q22 * 1.35;
-warp_78=`  c = lerp(c, k, m);
-warp_79=`  c += float3(1.0, 0.07, 0.02) * sh.z * q22 * (0.30 + 0.35 * q3) * (1 - 0.75 * m);
-warp_80=`  // Guns on the beat.
-warp_81=`  if (q18 > 0.05) {
-warp_82=`    float2 gun = float2(q10 + (q21 - 0.5) * 1.9 * q12, q11 - 0.42 * q12 + 0.10 * q21);
-warp_83=`    float2 v = (p - gun) * float2(0.8, 1.2);
-warp_84=`    c += float3(1.0, 0.36, 0.08) * q3 * q3 * 0.045 / (dot(v, v) + 0.03) * (0.5 + n2.y);
-warp_85=`  }
-warp_86=`
-warp_87=`  // Water over it all.
-warp_88=`  float solid = m * (1 - under);
-warp_89=`  if (under > 0.5) {
-warp_90=`    float3 mirror = c;
-warp_91=`    float3 body = lerp(float3(0.006, 0.030, 0.030), float3(0.0, 0.010, 0.014), deep);
-warp_92=`    float glint = tex2D(sampler_noise_hq, float2(p.x * 0.30, (p.y - q15) * 2.4 / (0.25 + deep)) + float2(q1 * 0.03, q1 * 0.11)).x;
-warp_93=`    float show = q16 > 0 ? 0.85 * exp(-deep * 1.1) : 0.42;
-warp_94=`    c = body + mirror * show + float3(0.10, 0.50, 0.42) * pow(saturate(glint * 1.25 - 0.22), 5) * (0.28 + 0.4 * q3 + 1.8 * q20) * (1 - deep * 0.5);
-warp_95=`    // Something under there opens its eyes as she goes down.
-warp_96=`    if (q16 > 0.35) {
-warp_97=`      float2 e = (p - float2(0, q15 - 0.78 + 0.12 * q16)) / 1.5 + (n2.xy - 0.5) * 0.018;
-warp_98=`      float eye = tex2D(sampler_stepstream_cthulhu_shape, saturate(e * float2(0.5, -0.5) + float2(0.5, 0.40))).z;
-warp_99=`      c += float3(1.0, 0.07, 0.015) * eye * eye * smoothstep(0.40, 0.85, q16) * (1.5 + 0.8 * q3);
-warp_100=`    }
-warp_101=`  }
-warp_102=`  c += float3(0.30, 0.75, 0.66) * exp(-abs(p.y - line0) * 55) * (0.06 + 0.30 * n2.x * n2.x + 0.5 * q20);
-warp_103=`  for (int i = 0; i < 3; i++) {
-warp_104=`    float z = 1 + i;
-warp_105=`    float2 wn = tex2D(sampler_noise_hq, float2(p.x * (0.20 / z) + q1 * (0.030 + 0.02 * i) + i * 0.37, 0.13 * i + q1 * 0.008)).xy;
-warp_106=`    float crest = q15 - 0.10 * z * z * 0.75 + (0.05 + 0.035 * i) * sin(p.x * (2.4 / z) + q1 * (1.0 + 0.25 * i) + i * 2.0) + (wn.x - 0.5) * (0.16 + 0.08 * i);
-warp_107=`    float d = p.y - crest;
-warp_108=`    if (d < 0) {
-warp_109=`      float foam = tex2D(sampler_noise_hq, float2(p.x * 0.55 / z + q1 * 0.05, d * 0.9 / z - q1 * 0.03 + i * 0.4)).y;
-warp_110=`      float top = exp(d * 16 / z);
-warp_111=`      float3 water = float3(0.002, 0.011, 0.012) + float3(0.10, 0.48, 0.40) * top * (0.10 + 0.75 * pow(foam, 3)) * (0.55 + 0.5 * q3 + 1.4 * q20);
-warp_112=`      water += float3(0.9, 0.06, 0.02) * top * foam * foam * q22 * 0.30 * exp(-abs(p.x - q10) * 1.6);
-warp_113=`      c = lerp(c, water, q16 > 0 ? 0.90 * saturate(1 - 1.35 * q16) : 0.93);
-warp_114=`      solid = 0.6;
-warp_115=`    }
-warp_116=`  }
-warp_117=`  // Going under: the picture sinks into green dark.
-warp_118=`  c = lerp(c, c * float3(0.45, 1.0, 0.85), under * q16);
-warp_119=`
-warp_120=`  float stay = solid * 0.12 + (1 - solid) * 0.90;
-warp_121=`  ret = saturate(lerp(c, max(c, light), stay));
-warp_122=`}
+warp_46=`  // Black smoke crawls over her, and she wavers in it like something half dreamt.
+warp_47=`  float4 n3 = tex2D(sampler_noise_hq, p * float2(0.17, 0.12) + float2(q1 * 0.034, -q1 * 0.052) + (n1.xy - 0.5) * 0.40);
+warp_48=`  float ink = smoothstep(0.34, 0.60, n3.x * 0.62 + n2.y * 0.38 + 0.05 * sin(q1 * 0.9));
+warp_49=`  float hug = exp(-dot(g * float2(0.75, 0.9), g * float2(0.75, 0.9)) * 1.1);
+warp_50=`  g += (n3.zw - 0.5) * (0.018 + 0.030 * q3) * (0.3 + high) + float2(0.016 * sin(g.y * 5 + q1 * 1.7), 0.012 * sin(g.x * 6 - q1 * 1.3)) * (0.4 + q18);
+warp_51=`  g.x += high * high * (0.012 * sin(g.y * 9 - q1 * 3.1 + g.x * 5) + 0.018 * (n2.z - 0.5)) + (n2.w - 0.5) * 0.05 * q18 * q3;
+warp_52=`  // In the fight three ghosts of it tear loose.
+warp_53=`  float3 lit = 0;
+warp_54=`  float3 sh = 0;
+warp_55=`  float2 t;
+warp_56=`  if (q14 > 0.5) {
+warp_57=`    t = g * float2(0.6667, -0.5) + 0.5;
+warp_58=`    if (max(abs(t.x - 0.5), abs(t.y - 0.5)) < 0.495) {
+warp_59=`      sh = tex2D(sampler_stepstream_ship_bow_shape, t).xyz;
+warp_60=`      lit = tex2D(sampler_stepstream_ship_bow_light, t).xyz;
+warp_61=`    }
+warp_62=`  } else {
+warp_63=`    t = g * float2(0.5, -0.6667) + 0.5;
+warp_64=`    if (max(abs(t.x - 0.5), abs(t.y - 0.5)) < 0.495) {
+warp_65=`      sh = tex2D(sampler_stepstream_ship_side_shape, t).xyz;
+warp_66=`      lit = tex2D(sampler_stepstream_ship_side_light, t).xyz;
+warp_67=`    }
+warp_68=`    if (q18 > 0.05) {
+warp_69=`      float2 far = (n1.xy - 0.5) * 0.10;
+warp_70=`      float3 e1 = tex2D(sampler_stepstream_ship_side_shape, saturate(t + float2(0.09, 0.02) * q3 + far)).xyz;
+warp_71=`      float3 e2 = tex2D(sampler_stepstream_ship_side_shape, saturate(t - float2(0.13, -0.03) * q3 - far)).xyz;
+warp_72=`      c += (float3(0.75, 0.05, 0.04) * e1.y * (1 - e1.x) + float3(0.05, 0.45, 0.42) * e2.y * (1 - e2.x)) * q18 * 0.55 * (0.3 + cloud);
+warp_73=`    }
+warp_74=`  }
+warp_75=`  lit *= lit;
+warp_76=`  // Only a shape is left of her: what is on it drowns in the dark.
+warp_77=`  float clear = 1 - ink;
+warp_78=`  lit *= float3(0.30, 0.16, 0.40) * (0.15 + 0.85 * clear);
+warp_79=`  float m = smoothstep(0.30, 0.70, sh.x) * q17;
+warp_80=`  // A cold edge of light round it, and red breath from its lamps.
+warp_81=`  c += float3(0.10, 0.55, 0.45) * sh.y * (1 - m) * (0.26 + 0.30 * q3 + 0.5 * q20) * (0.35 + cloud);
+warp_82=`  float3 k = float3(0.12, 0.70, 0.54) * lit.x * (1.5 + 0.8 * q3) + bolt * (lit.y + lit.x) * q20 * 0.7;
+warp_83=`  k += float3(0.10, 0.26, 0.25) * lit.y * (0.95 + 0.6 * q3);
+warp_84=`  k += saturate(0.5 + 0.5 * cos(6.2832 * (g.y * 0.8 + n1.z * 1.2 + q1 * 0.12 + float3(0.0, 0.33, 0.6)))) * lit.x * 0.28;
+warp_85=`  k += (float3(1.0, 0.09, 0.015) * lit.z + float3(0.7, 0.36, 0.08) * lit.z * lit.z * lit.z) * q22 * 1.35;
+warp_86=`  c = lerp(c, k, m);
+warp_87=`  c += float3(1.0, 0.07, 0.02) * sh.z * q22 * (0.34 + 0.40 * q3) * (0.35 + 0.65 * clear) * (1 - 0.62 * m);
+warp_88=`  // Guns on the beat.
+warp_89=`  if (q18 > 0.05) {
+warp_90=`    float2 gun = float2(q10 + (q21 - 0.5) * 1.9 * q12, q11 - 0.42 * q12 + 0.10 * q21);
+warp_91=`    float2 v = (p - gun) * float2(0.8, 1.2);
+warp_92=`    c += float3(1.0, 0.36, 0.08) * q3 * q3 * 0.045 / (dot(v, v) + 0.03) * (0.5 + n2.y);
+warp_93=`  }
+warp_94=`
+warp_95=`  // The smoke in front, with a thin sick shimmer where it thins out.
+warp_96=`  float rim = ink * clear * 4;
+warp_97=`  float3 oil = saturate(0.5 + 0.5 * cos(6.2832 * (n3.y * 2.2 + q1 * 0.10 + float3(0.0, 0.38, 0.62))));
+warp_98=`  c = lerp(c, float3(0.002, 0.005, 0.007), ink * (0.25 + 0.62 * hug));
+warp_99=`  c += oil * float3(0.55, 0.30, 0.75) * rim * rim * hug * (0.035 + 0.11 * q3 + 0.16 * q20);
+warp_100=`
+warp_101=`  // Water over it all.
+warp_102=`  float solid = m * (1 - under);
+warp_103=`  if (under > 0.5) {
+warp_104=`    float3 mirror = c;
+warp_105=`    float3 body = lerp(float3(0.006, 0.030, 0.030), float3(0.0, 0.010, 0.014), deep);
+warp_106=`    float glint = tex2D(sampler_noise_hq, float2(p.x * 0.30, (p.y - q15) * 2.4 / (0.25 + deep)) + float2(q1 * 0.03, q1 * 0.11)).x;
+warp_107=`    float show = q16 > 0 ? 0.85 * exp(-deep * 1.1) : 0.42;
+warp_108=`    c = body + mirror * show + float3(0.10, 0.50, 0.42) * pow(saturate(glint * 1.25 - 0.22), 5) * (0.28 + 0.4 * q3 + 1.8 * q20) * (1 - deep * 0.5);
+warp_109=`    // Something under there opens its eyes as she goes down.
+warp_110=`    if (q16 > 0.35) {
+warp_111=`      float2 e = (p - float2(0, q15 - 0.78 + 0.12 * q16)) / 1.5 + (n2.xy - 0.5) * 0.018;
+warp_112=`      float eye = tex2D(sampler_stepstream_cthulhu_shape, saturate(e * float2(0.5, -0.5) + float2(0.5, 0.40))).z;
+warp_113=`      c += float3(1.0, 0.07, 0.015) * eye * eye * smoothstep(0.40, 0.85, q16) * (1.5 + 0.8 * q3);
+warp_114=`    }
+warp_115=`  }
+warp_116=`  c += float3(0.30, 0.75, 0.66) * exp(-abs(p.y - line0) * 55) * (0.06 + 0.30 * n2.x * n2.x + 0.5 * q20);
+warp_117=`  for (int i = 0; i < 3; i++) {
+warp_118=`    float z = 1 + i;
+warp_119=`    float2 wn = tex2D(sampler_noise_hq, float2(p.x * (0.20 / z) + q1 * (0.030 + 0.02 * i) + i * 0.37, 0.13 * i + q1 * 0.008)).xy;
+warp_120=`    float crest = q15 - 0.10 * z * z * 0.75 + (0.05 + 0.035 * i) * sin(p.x * (2.4 / z) + q1 * (1.0 + 0.25 * i) + i * 2.0) + (wn.x - 0.5) * (0.16 + 0.08 * i);
+warp_121=`    float d = p.y - crest;
+warp_122=`    if (d < 0) {
+warp_123=`      float foam = tex2D(sampler_noise_hq, float2(p.x * 0.55 / z + q1 * 0.05, d * 0.9 / z - q1 * 0.03 + i * 0.4)).y;
+warp_124=`      float top = exp(d * 16 / z);
+warp_125=`      float3 water = float3(0.002, 0.011, 0.012) + float3(0.10, 0.48, 0.40) * top * (0.10 + 0.75 * pow(foam, 3)) * (0.55 + 0.5 * q3 + 1.4 * q20);
+warp_126=`      water += float3(0.9, 0.06, 0.02) * top * foam * foam * q22 * 0.30 * exp(-abs(p.x - q10) * 1.6);
+warp_127=`      c = lerp(c, water, q16 > 0 ? 0.90 * saturate(1 - 1.35 * q16) : 0.93);
+warp_128=`      solid = 0.6;
+warp_129=`    }
+warp_130=`  }
+warp_131=`  // Going under: the picture sinks into green dark.
+warp_132=`  c = lerp(c, c * float3(0.45, 1.0, 0.85), under * q16);
+warp_133=`
+warp_134=`  float stay = solid * 0.12 + (1 - solid) * 0.90;
+warp_135=`  ret = saturate(lerp(c, max(c, light), stay));
+warp_136=`}
 comp_1=`shader_body
 comp_2=`{
 comp_3=`  float2 d = uv - 0.5;
