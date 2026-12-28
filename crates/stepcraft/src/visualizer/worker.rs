@@ -13,7 +13,7 @@
 use std::collections::VecDeque;
 use std::ffi::{c_char, c_void, CString};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -294,6 +294,9 @@ pub struct Shared {
     pub gpu: Mutex<String>,
     /// The preset showing (path below the preset folder).
     pub current: Mutex<String>,
+    /// How much brighter than others the preset showing wants to be in a
+    /// song (`f32` bits, see [`presets::light_of`]).
+    light: AtomicU32,
     /// The colours of the frames showing.
     pub tint: Mutex<Tint>,
     /// The game's own frames, to stay out of their way.
@@ -309,6 +312,7 @@ impl Shared {
             stop: AtomicBool::new(false),
             gpu: Mutex::new(String::new()),
             current: Mutex::new(String::new()),
+            light: AtomicU32::new(1.0_f32.to_bits()),
             tint: Mutex::new(Tint::default()),
             frames: GameFrames::default(),
         }
@@ -316,6 +320,14 @@ impl Shared {
 
     pub fn status(&self) -> Status {
         Status::from_u8(self.status.load(Ordering::Acquire))
+    }
+
+    pub fn light(&self) -> f32 {
+        f32::from_bits(self.light.load(Ordering::Relaxed))
+    }
+
+    fn set_light(&self, light: f32) {
+        self.light.store(light.to_bits(), Ordering::Relaxed);
     }
 
     fn set_status(&self, s: Status) {
@@ -764,6 +776,7 @@ fn run_inner(
             if let Ok(mut c) = shared.current.lock() {
                 c.clone_from(&list[i].rel);
             }
+            shared.set_light(presets::light_of(&list[i].path));
             shared.set_status(Status::Running);
         }
         let holds = config.lock.is_some() || cued.is_some();
@@ -796,6 +809,7 @@ fn run_inner(
                     pm.load_preset(&list[i].path, showing && was_active);
                     current = Some(i);
                     showing = true;
+                    shared.set_light(1.0);
                     if let Ok(mut c) = shared.current.lock() {
                         c.clone_from(&list[i].rel);
                     }

@@ -38,3 +38,5 @@ were rendered from sculptures made for StepStream by code in Blender (same MIT l
 light from the left, the right and above (for the ship: from behind, lightning, its lamps), as square roots; `_shape` is outline,
 depth and the glow of the eyes (for the ship: outline, nearness to it, haze of its lamps); `stepstream_tentacle` is the slope of
 the skin along ten half-widths of an arm. `mid`, `bass`, `treb` and `vol` are names projectM has taken in shaders.
+Look at a dark preset in a real song, not only by itself: the game shows it at about a third of its light, behind panels.
+`// Light in songs: 2.2` in the file asks for more (1 to 2.5).

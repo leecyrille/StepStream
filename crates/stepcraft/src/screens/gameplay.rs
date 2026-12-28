@@ -491,6 +491,9 @@ pub struct GameplayScreen {
     video_source: Option<crate::video::VideoSource>,
     /// P1's preset background brightness (drives the visualizer's tone map).
     bg_brightness: f32,
+    /// How much brighter a dark preset of the song's makes the visualizer
+    /// now (eased, 1 = not).
+    bg_light: f32,
     banner: Option<(TextureId, [u32; 2])>,
     /// A mine went off this frame (its explosion plays once).
     mine_sound: bool,
@@ -532,6 +535,9 @@ const DEMO_OFF: [f64; 4] = [0.010, 0.013, 0.015, 0.012];
 /// A preset the song asks for starts to blend in this long (s) before its
 /// beat, so that it is half there on it.
 const CUE_LEAD: f64 = 0.5;
+/// How fast the background takes on the light such a preset asks for (1/s):
+/// nearly there when the preset is.
+const LIGHT_EASE: f64 = 3.0;
 
 /// Life below which the visualizer starts turning red and brighter (Lee,
 /// Dec 20: "if you are getting near fail").
@@ -1171,6 +1177,7 @@ impl GameplayScreen {
             video,
             video_source,
             bg_brightness: preset.background_brightness,
+            bg_light: 1.0,
             banner: None,
             mine_sound: false,
             song_time: start,
@@ -2135,6 +2142,8 @@ impl GameplayScreen {
                 let (cue, next) = (self.simfile.preset_at(beat), self.simfile.next_preset(beat));
                 ctx.update_visualizer_cued(r, cue, next, self.presets.clone());
             }
+            let k = 1.0 - (-ctx.dt * LIGHT_EASE).exp();
+            self.bg_light += (ctx.visualizer.light() - self.bg_light) * k as f32;
         }
         let next = self.step(ctx, inputs, r);
         self.send_signals(ctx);
@@ -2830,7 +2839,8 @@ impl GameplayScreen {
                 // combo break drains it grey for a moment.
                 let look = self.bg_look(ctx.now);
                 theme::backdrop(frame);
-                let mut tone = visualizer::projectm_tone(self.bg_brightness * look.gain);
+                let mut tone =
+                    visualizer::projectm_tone(self.bg_brightness * self.bg_light * look.gain);
                 tone.saturation *= look.saturation * (1.0 - 0.9 * self.rewind_grey());
                 tone.red = look.red;
                 frame.begin_tone_layer(tone);
