@@ -5,12 +5,12 @@
 
 use std::time::Duration;
 
-use sdl3::joystick::{Joystick, JoystickId};
+use sdl3::joystick::{HatState, Joystick, JoystickId};
 use sdl3::sys::joystick as sys;
 use sdl3::EventPump;
 use stepcraft_config::bindings::{Action, BindingTable, Control, DeviceKey, PadButton, PlayMode};
 use stepcraft_input::backend::sdl::SdlBackend;
-use stepcraft_input::{ActionEvent, InputBackend, InputPipeline, RawEvent};
+use stepcraft_input::{hat_button, ActionEvent, HatWay, InputBackend, InputPipeline, RawEvent};
 
 fn attach(
     name: &'static std::ffi::CStr,
@@ -18,12 +18,14 @@ fn attach(
     vid: u16,
     pid: u16,
     buttons: u16,
+    hats: u16,
 ) -> JoystickId {
     let desc = sys::SDL_VirtualJoystickDesc {
         r#type: kind.0 as u16,
         vendor_id: vid,
         product_id: pid,
         nbuttons: buttons,
+        nhats: hats,
         name: name.as_ptr(),
         ..Default::default()
     };
@@ -66,6 +68,7 @@ fn ltek_and_gamepad_through_sdl() {
         0x03EB,
         0x8041,
         16,
+        1,
     );
     let gp_id = attach(
         // Named like SDL's XInput driver names real XInput pads, so it is
@@ -75,6 +78,15 @@ fn ltek_and_gamepad_through_sdl() {
         0x045E,
         0x028E,
         15,
+        0,
+    );
+    let old_id = attach(
+        c"Virtual Old Controller",
+        sys::SDL_JOYSTICK_TYPE_UNKNOWN,
+        0x1234,
+        0x5678,
+        4,
+        1,
     );
     assert!(pump(&mut events, &mut backend).is_empty());
 
@@ -135,6 +147,23 @@ fn ltek_and_gamepad_through_sdl() {
         pressed.contains(&(1, Action::Down, true)),
         "slot {slot}: {pressed:?}"
     );
+
+    // The hat of a joystick SDL has no gamepad mapping for is four buttons;
+    // a known pad has its own buttons for the arrows.
+    let old = joy.open(old_id).expect("open old controller");
+    let hat = |way| Control::Button(hat_button(0, way));
+    let mut turn = |state| -> Vec<(Control, bool)> {
+        old.set_virtual_hat(0, state).expect("set virtual hat");
+        pad.set_virtual_hat(0, state).expect("set virtual hat");
+        let raw = pump(&mut events, &mut backend);
+        assert!(raw.iter().all(|e| e.device != ltek.key), "{raw:?}");
+        raw.into_iter().map(|e| (e.control, e.pressed)).collect()
+    };
+    assert_eq!(turn(HatState::Left), [(hat(HatWay::Left), true)]);
+    assert_eq!(turn(HatState::LeftUp), [(hat(HatWay::Up), true)]);
+    assert_eq!(turn(HatState::Up), [(hat(HatWay::Left), false)]);
+    assert_eq!(turn(HatState::Centered), [(hat(HatWay::Up), false)]);
+    drop(old);
 
     // Unplugging the pad releases its held button.
     drop(pad);

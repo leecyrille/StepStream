@@ -389,6 +389,10 @@ single dance pad, three friends can play along on controllers while everyone tak
 pad. StepStream plays up to four players on one screen, singles or doubles, each with their own
 speed, difficulty and colour.
 
+Playing alone? Pick 1 player and step on, or pick up, anything that's plugged in: every pad,
+controller and keyboard plays as you. When a pad or joystick is one StepStream doesn't know, it asks
+for the arrows, Start and Back the first time you press something on it.
+
 ## See every modifier before you pick it
 
 <p align="center">

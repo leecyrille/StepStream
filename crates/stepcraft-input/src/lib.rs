@@ -39,7 +39,7 @@ pub use known::{known_device, KnownDevice, KNOWN_DEVICES};
 pub use mouse::{
     open_mouse_source, spin_rows, MouseInfo, MouseMotion, MouseSource, Spinner, WheelAccel,
 };
-pub use names::{control_name, key_display_name, pad_button_name};
+pub use names::{control_name, hat_button, key_display_name, pad_button_name, HatWay};
 pub use registry::{
     is_pacto_encoder, BackendId, DescriptorKind, DeviceDescriptor, DeviceInfo, DeviceRegistry,
     Role, MAX_PLAYERS,

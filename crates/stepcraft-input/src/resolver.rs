@@ -20,6 +20,12 @@
 //!   assigned it (P1, or the first player no dance pad holds), so a new pad
 //!   works out of the box; once any binding names its VID/PID, only those
 //!   apply.
+//! * With one player any controller and the keyboard work (Lee, Dec 28, 2026).
+//!   One that can't dance with the bindings it has (not all four arrows and
+//!   Start; the keyboard or a gamepad) also has the default ones it lacks, and
+//!   a pad whose twin is bound by USB port plays like the twin. In DOUBLES,
+//!   where the slot says left or right, that is so in the menus, and every
+//!   device's Start and Back work during a song.
 //! * A held control remembers what it pressed, so its release always undoes
 //!   exactly that, even if the layer, mode or table changed in between.
 
@@ -60,6 +66,34 @@ pub struct Target {
 
 type ControlKey = (DeviceKey, Control);
 
+/// Devices that share bindings: all keyboards, a gamepad slot, or everything
+/// with the same VID/PID.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Family {
+    Keyboard,
+    XInput(u8),
+    Hid(u16, u16),
+}
+
+impl Family {
+    fn of(device: &DeviceKey) -> Family {
+        match device {
+            DeviceKey::Keyboard => Family::Keyboard,
+            DeviceKey::XInput { slot } => Family::XInput(*slot),
+            DeviceKey::Hid { vid, pid, .. } => Family::Hid(*vid, *pid),
+        }
+    }
+}
+
+/// What a device needs to play a song.
+const NEEDED: [Action; 5] = [
+    Action::Left,
+    Action::Down,
+    Action::Up,
+    Action::Right,
+    Action::Start,
+];
+
 /// Resolves raw events to action events. See the module docs.
 #[derive(Debug, Clone)]
 pub struct Resolver {
@@ -75,6 +109,11 @@ pub struct Resolver {
     /// The XInput binding slot each unbound DirectInput gamepad plays as
     /// (from [`crate::DeviceRegistry::gamepad_slots`]; default slot 0, P1).
     gamepad_slots: HashMap<DeviceKey, u8>,
+    /// What each family is bound for, in any mapping slot.
+    reach: HashMap<Family, HashSet<Action>>,
+    /// The default keys and gamepad buttons, for devices that can't play with
+    /// what they are bound for.
+    stand_ins: HashMap<Control, Action>,
     /// Held control → the targets its press activated.
     held: HashMap<ControlKey, Vec<Target>>,
     /// How many held controls keep each target down.
@@ -91,6 +130,8 @@ impl Resolver {
             pinned: HashSet::new(),
             bound_hid: HashSet::new(),
             gamepad_slots: HashMap::new(),
+            reach: HashMap::new(),
+            stand_ins: default_controls(),
             held: HashMap::new(),
             counts: HashMap::new(),
         };
@@ -180,7 +221,65 @@ impl Resolver {
                 add(&DeviceKey::XInput { slot });
             }
         }
+        if out.is_empty() && self.takes_anything() {
+            self.stand_in(device, control, &mut out);
+        }
         out
+    }
+
+    /// One player, and no left or right pad to tell apart.
+    fn takes_anything(&self) -> bool {
+        match self.mode {
+            PlayMode::Solo => true,
+            PlayMode::Doubles => self.layer == BindingLayer::Menu,
+            _ => false,
+        }
+    }
+
+    /// What a control without a binding does for a single player: see the
+    /// module docs.
+    fn stand_in(&self, device: &DeviceKey, control: &Control, out: &mut Vec<Target>) {
+        let one = |action| Target {
+            player: 1,
+            side: 0,
+            action,
+        };
+        if let (DeviceKey::Hid { vid, pid, .. }, false) = (device, self.pinned.contains(device)) {
+            let twins = self.pinned.iter().filter(
+                |d| matches!(d, DeviceKey::Hid { vid: v, pid: p, .. } if (v, p) == (vid, pid)),
+            );
+            for twin in twins {
+                for t in self
+                    .index
+                    .get(&(twin.clone(), control.clone()))
+                    .into_iter()
+                    .flatten()
+                {
+                    if !out.contains(&one(t.action)) {
+                        out.push(one(t.action));
+                    }
+                }
+            }
+            if !out.is_empty() {
+                return;
+            }
+        }
+        // A gamepad nobody bound plays as its player's.
+        let family = match (device, control) {
+            (DeviceKey::Hid { vid, pid, .. }, Control::Pad(_))
+                if !self.bound_hid.contains(&(*vid, *pid)) =>
+            {
+                Family::XInput(self.gamepad_slots.get(device).copied().unwrap_or(0))
+            }
+            _ => Family::of(device),
+        };
+        let has = |a: &Action| self.reach.get(&family).is_some_and(|r| r.contains(a));
+        if NEEDED.iter().all(has) {
+            return;
+        }
+        if let Some(action) = self.stand_ins.get(control).filter(|a| !has(a)) {
+            out.push(one(*action));
+        }
     }
 
     /// Resolves one (debounced) raw event, appending action events to `out`.
@@ -291,12 +390,23 @@ impl Resolver {
         let mut slots: Vec<u8> = self.table.bindings.iter().map(|b| b.player).collect();
         slots.sort_unstable();
         slots.dedup();
+        self.reach.clear();
+        let one_player = self.mode.players() == 1;
         for slot in slots {
-            let Some((player, side)) = self.mode.route(slot) else {
-                continue;
-            };
+            // One player's DOUBLES has no arrows for the other slots.
+            let spare = self.mode.route(slot).is_none();
+            let route = self.mode.route(slot).or(one_player.then_some((1, 0)));
             for action in ALL_ACTIONS {
                 for b in self.table.for_action(slot, self.layer, action) {
+                    let family = Family::of(&b.device);
+                    self.reach.entry(family).or_default().insert(action);
+                    let Some((player, side)) = route else {
+                        continue;
+                    };
+                    let calm = matches!(action, Action::Start | Action::Back);
+                    if spare && self.layer == BindingLayer::Game && !calm {
+                        continue;
+                    }
                     let t = Target {
                         player,
                         side,
@@ -313,6 +423,16 @@ impl Resolver {
             }
         }
     }
+}
+
+/// The keys of the keyboard and the buttons of a gamepad in the default table.
+fn default_controls() -> HashMap<Control, Action> {
+    let defaults = BindingTable::defaults().bindings.into_iter();
+    defaults
+        .filter(|b| b.player == 1)
+        .filter(|b| !matches!(b.binding.device, DeviceKey::Hid { .. }))
+        .map(|b| (b.binding.control, b.action))
+        .collect()
 }
 
 fn action_event(t: Target, pressed: bool, timestamp: Timestamp) -> ActionEvent {
@@ -393,6 +513,124 @@ mod tests {
                 act(1, 0, Action::Start, true, 3),
             ]
         );
+    }
+
+    fn hits(r: &Resolver, d: &DeviceKey, c: Control) -> Vec<(u8, Action)> {
+        let all = r.targets(d, &c);
+        all.iter().map(|t| (t.player, t.action)).collect()
+    }
+
+    #[test]
+    fn one_player_takes_a_keyboard_and_gamepads_without_bindings() {
+        let mut t = BindingTable::defaults();
+        // Only the L-TEK is left, and a gamepad that is bound for Start alone.
+        t.bindings
+            .retain(|b| matches!(b.binding.device, DeviceKey::Hid { .. }));
+        let odd = DeviceKey::Hid {
+            vid: 0x054C,
+            pid: 0x0CE6,
+            instance: None,
+        };
+        t.add(
+            2,
+            BindingLayer::Game,
+            Action::Start,
+            Binding {
+                device: odd.clone(),
+                control: Control::Pad(PadButton::North),
+            },
+        );
+        let r = Resolver::new(t.clone(), PlayMode::Solo);
+        let kb = DeviceKey::Keyboard;
+        assert_eq!(
+            hits(&r, &kb, Control::Key("Left".into())),
+            [(1, Action::Left)]
+        );
+        assert_eq!(
+            hits(&r, &kb, Control::Key("Return".into())),
+            [(1, Action::Start)]
+        );
+        // Also one past the four slots.
+        for slot in [0, 3, 6] {
+            let x = DeviceKey::XInput { slot };
+            assert_eq!(
+                hits(&r, &x, Control::Pad(PadButton::South)),
+                [(1, Action::Down)]
+            );
+        }
+        let pad = |b| hits(&r, &odd, Control::Pad(b));
+        assert_eq!(pad(PadButton::North), [(1, Action::Start)]);
+        assert_eq!(pad(PadButton::DpadUp), [(1, Action::Up)]);
+        // It has a Start of its own.
+        assert_eq!(pad(PadButton::Start), []);
+        // With more players the bindings say who is who.
+        let r = Resolver::new(t, PlayMode::TwoPlayer);
+        assert_eq!(hits(&r, &kb, Control::Key("Left".into())), []);
+    }
+
+    #[test]
+    fn a_control_taken_away_stays_away_while_the_device_can_play() {
+        let mut t = BindingTable::defaults();
+        t.bindings.retain(|b| {
+            b.binding.control != Control::Key("Escape".into())
+                && b.binding.control != Control::Pad(PadButton::West)
+        });
+        let r = Resolver::new(t, PlayMode::Solo);
+        assert_eq!(
+            hits(&r, &DeviceKey::Keyboard, Control::Key("Escape".into())),
+            []
+        );
+        let x = DeviceKey::XInput { slot: 1 };
+        assert_eq!(hits(&r, &x, Control::Pad(PadButton::West)), []);
+        assert_eq!(
+            hits(&r, &x, Control::Pad(PadButton::DpadLeft)),
+            [(1, Action::Left)]
+        );
+    }
+
+    #[test]
+    fn one_player_can_use_a_pad_that_moved_to_another_usb_port() {
+        let mut t = BindingTable::defaults();
+        for b in &mut t.bindings {
+            if b.binding.device == LTEK {
+                b.binding.device = ltek("PORT1");
+            }
+        }
+        for (mode, want) in [
+            (PlayMode::Solo, vec![(1, Action::Left)]),
+            (PlayMode::TwoPlayer, vec![]),
+        ] {
+            let r = Resolver::new(t.clone(), mode);
+            assert_eq!(hits(&r, &ltek("PORT2"), Control::Button(1)), want);
+            assert_eq!(
+                hits(&r, &ltek("PORT1"), Control::Button(1)),
+                [(1, Action::Left)]
+            );
+        }
+    }
+
+    #[test]
+    fn doubles_takes_every_device_in_the_menus_and_its_start_and_back_in_songs() {
+        let mut r = Resolver::new(BindingTable::defaults(), PlayMode::Doubles);
+        let x = DeviceKey::XInput { slot: 3 };
+        assert_eq!(hits(&r, &x, Control::Pad(PadButton::South)), []);
+        assert_eq!(
+            hits(&r, &x, Control::Pad(PadButton::Start)),
+            [(1, Action::Start)]
+        );
+        r.set_layer(BindingLayer::Menu);
+        assert_eq!(
+            hits(&r, &x, Control::Pad(PadButton::South)),
+            [(1, Action::Down)]
+        );
+        // The right pad's arrows stay the right pad's.
+        r.set_layer(BindingLayer::Game);
+        let right = r.targets(
+            &DeviceKey::XInput { slot: 1 },
+            &Control::Pad(PadButton::South),
+        );
+        assert_eq!(right.len(), 1);
+        assert_eq!(right[0].side, 1);
     }
 
     #[test]

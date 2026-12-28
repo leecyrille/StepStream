@@ -411,6 +411,8 @@ pub struct Ctx {
     pub vis_offer: Option<VisOffer>,
     /// The suggestion on screen for a computer with little memory.
     pub memory_offer: Option<MemoryOffer>,
+    /// "New controller: press LEFT" ([`crate::newpad`]).
+    pub new_pad: crate::newpad::NewPad,
     memory_checked: bool,
     /// The question about automatic updates is on screen: 0 yes, 1 no.
     pub update_question: Option<usize>,
@@ -572,6 +574,7 @@ impl Ctx {
             vis_bench: None,
             vis_offer: None,
             memory_offer: None,
+            new_pad: crate::newpad::NewPad::default(),
             memory_checked: false,
             update_question: None,
             vis_offer_checked: None,
@@ -2438,7 +2441,9 @@ pub fn run(args: PlayArgs) -> Result<()> {
         ctx.update_vis_bench(offer_screen && !ctx.text_active, no_offer || ctx.kiosk);
         ctx.follow_updates();
         let none: Vec<Input> = Vec::new();
-        let shown = if links.card_input(&mut ctx, &inputs)
+        let teach = offer_screen && !ctx.text_active && !ctx.kiosk;
+        let shown = if ctx.new_pad_input(teach, &inputs)
+            || links.card_input(&mut ctx, &inputs)
             || offer_screen
                 && (ctx.update_question_input(&inputs)
                     || ctx.memory_offer_input(&inputs)
@@ -2646,6 +2651,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
                 crate::offer::draw(&ctx.fonts, ctx.pointer.pos, focus, &words, &mut frame);
             }
             links.draw(&screen, &ctx, &mut frame);
+            ctx.draw_new_pad(&mut frame);
             // Never in a showcase recording (capturing costs frames itself).
             if matches!(screen, Screen::Gameplay(_))
                 && ctx.store.settings().video.fps_warning

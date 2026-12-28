@@ -38,6 +38,32 @@ pub fn pad_button_name(button: PadButton) -> &'static str {
     }
 }
 
+/// A direction of a joystick's hat (an old controller's D-pad).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HatWay {
+    Left,
+    Down,
+    Up,
+    Right,
+}
+
+/// Hats count as buttons from here on; HID numbers are far below.
+const HATS: u16 = 1001;
+
+/// The button number of a direction of hat `hat` (0-based).
+pub fn hat_button(hat: u8, way: HatWay) -> u16 {
+    HATS + u16::from(hat) * 4 + way as u16
+}
+
+fn hat_name(button: u16) -> Option<String> {
+    let n = button.checked_sub(HATS)?;
+    let way = ["Left", "Down", "Up", "Right"][usize::from(n % 4)];
+    Some(match n / 4 {
+        0 => format!("D-pad {way}"),
+        k => format!("D-pad {} {way}", k + 1),
+    })
+}
+
 /// Name of a control as the player sees it: key names for the keyboard, Xbox
 /// names for gamepads, known-device labels for HID pads, else "Button N".
 pub fn control_name(device: &DeviceKey, control: &Control) -> String {
@@ -51,7 +77,7 @@ pub fn control_name(device: &DeviceKey, control: &Control) -> String {
             };
             match known.and_then(|d| d.button_name(*n)) {
                 Some(name) => name.to_string(),
-                None => format!("Button {n}"),
+                None => hat_name(*n).unwrap_or_else(|| format!("Button {n}")),
             }
         }
     }
@@ -96,5 +122,8 @@ mod tests {
             "Esc"
         );
         assert_eq!(control_id(&Control::Button(3)), "button 3");
+        let hat = |h, way| control_name(&other, &Control::Button(hat_button(h, way)));
+        assert_eq!(hat(0, HatWay::Left), "D-pad Left");
+        assert_eq!(hat(1, HatWay::Up), "D-pad 2 Up");
     }
 }
