@@ -10,12 +10,15 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+use stepcraft_chart::{PresetCue, Song};
 use stepcraft_config::VisualizerPresets;
 
 /// The preset folders' name.
 pub const DIR_NAME: &str = "Visualizer";
 /// List of curated preset names, at the root of a preset folder.
 pub const CURATED_FILE: &str = "curated.txt";
+/// Where a song's folder has the pictures that its own presets use.
+const SONG_TEXTURES: &str = "textures";
 /// Deepest folder level searched below a preset folder.
 const MAX_DEPTH: usize = 6;
 
@@ -164,12 +167,86 @@ fn shipped_dirs() -> Vec<PathBuf> {
 }
 
 /// The preset a song asks for by name (as a line in curated.txt), the
-/// player's own first.
-pub fn named<'a>(name: &str, own: &'a [Preset], shipped: &'a [Preset]) -> Option<&'a Preset> {
+/// player's own first. Or by the whole path of one in the song's folder
+/// ([`bring_own`]).
+pub fn named(name: &str, own: &[Preset], shipped: &[Preset]) -> Option<Preset> {
+    if let Some(dir) = song_folder(name) {
+        let path = PathBuf::from(name);
+        let last = |p: &Path| {
+            p.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned()
+        };
+        return Some(Preset {
+            rel: format!("{}/{}", last(&dir), last(&path)),
+            size: std::fs::metadata(&path).ok()?.len(),
+            path,
+        });
+    }
     let name = [name.trim().replace('\\', "/").to_lowercase()];
     own.iter()
         .chain(shipped)
         .find(|p| matches_curated(p, &name))
+        .cloned()
+}
+
+/// The song's folder, when `name` is one of its own presets.
+pub fn song_folder(name: &str) -> Option<PathBuf> {
+    let path = Path::new(name);
+    path.is_absolute()
+        .then(|| path.parent().map(Path::to_path_buf))?
+}
+
+/// Lets a song use the presets in its own folder: a name it asks for means the
+/// one there before any other. Without `#STEPSTREAMPRESETS` they show one
+/// after another, each for the same share of the song.
+pub fn bring_own(song: &mut Song, dir: &Path) {
+    let Ok(rd) = std::path::absolute(dir).and_then(std::fs::read_dir) else {
+        return;
+    };
+    let mut own: Vec<(String, String)> = rd
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("milk"))
+        })
+        .filter_map(|p| {
+            let stem = p.file_stem()?.to_str()?.to_lowercase();
+            Some((stem, p.to_str()?.to_string()))
+        })
+        .collect();
+    own.sort();
+    if own.is_empty() {
+        return;
+    }
+    if song.preset_cues.is_empty() {
+        let notes = song.charts.iter().flat_map(|c| &c.notes);
+        let end = notes.map(|n| n.beat()).fold(0.0, f64::max);
+        let share = end / own.len() as f64;
+        song.preset_cues = own
+            .into_iter()
+            .enumerate()
+            .map(|(i, (_, path))| PresetCue {
+                // The first one from before the first beat.
+                beat: if i == 0 { f64::MIN } else { share * i as f64 },
+                preset: Some(path),
+            })
+            .collect();
+        return;
+    }
+    for name in song
+        .preset_cues
+        .iter_mut()
+        .filter_map(|c| c.preset.as_mut())
+    {
+        let asked = name.to_lowercase();
+        let asked = asked.strip_suffix(".milk").unwrap_or(&asked);
+        if let Some((_, path)) = own.iter().find(|(stem, _)| stem == asked) {
+            name.clone_from(path);
+        }
+    }
 }
 
 /// How much is going on in a picked preset.
@@ -257,12 +334,17 @@ pub fn line_up(
 /// Image files projectM loads as textures.
 const IMAGE_EXTENSIONS: [&str; 7] = ["jpg", "jpeg", "dds", "png", "tga", "bmp", "dib"];
 
-/// Texture folders for presets that use images, the player's presets first and
-/// then the game's own: only the folders that hold images. projectM goes through every file below these folders again for each
+/// Texture folders for presets that use images: the song's folder while one of
+/// its own shows, then the player's presets, then the game's own: only the folders that hold images. projectM goes through every file below these folders again for each
 /// preset that uses an image, which took 0.6 s a time when they included the
 /// 9,795 presets of Cream of the Crop.
-pub fn texture_dirs(dirs: &[PathBuf]) -> Vec<PathBuf> {
-    let mut out = folders_with_images(dirs);
+pub fn texture_dirs(dirs: &[PathBuf], song: Option<&Path>) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if let Some(song) = song {
+        // Its own pictures, not its banner and background.
+        out.extend(Some(song.join(SONG_TEXTURES)).filter(|d| d.is_dir()));
+    }
+    out.extend(folders_with_images(dirs));
     out.extend(folders_with_images(&shipped_dirs()));
     out
 }
@@ -500,7 +582,7 @@ mod tests {
     /// projectM shows a plain picture and says nothing.
     #[test]
     fn shipped_presets_bring_their_pictures() {
-        let folders = texture_dirs(&[]);
+        let folders = texture_dirs(&[], None);
         let mut sampled = 0;
         for p in shipped() {
             let text = std::fs::read_to_string(&p.path).unwrap();
@@ -582,7 +664,7 @@ mod tests {
         };
         let own = [preset("Mine/Rain.milk"), preset("Mine/Train.milk")];
         let ours = [preset("Train tunnel.milk"), preset("Train.milk")];
-        let find = |name: &str, own: &[Preset]| named(name, own, &ours).map(|p| p.rel.clone());
+        let find = |name: &str, own: &[Preset]| named(name, own, &ours).map(|p| p.rel);
         assert_eq!(find("train", &own).as_deref(), Some("Mine/Train.milk"));
         assert_eq!(find("Train", &[]).as_deref(), Some("Train.milk"));
         assert_eq!(
@@ -631,5 +713,45 @@ mod tests {
         r.mark_bad(2);
         assert_eq!(r.next_preset(), None);
         assert_eq!(Rotation::new(0, true, 1).next_preset(), None);
+    }
+
+    #[test]
+    fn a_song_brings_its_own_presets() {
+        let dir = tempfile::tempdir().unwrap();
+        let song = dir.path().join("My Song");
+        write(&song.join("Rain.milk"), 10);
+        write(&song.join("fire.MILK"), 20);
+        write(&song.join("textures/drop.png"), 5);
+        write(&song.join("banner.png"), 5);
+        let read = |cues: &str| {
+            let steps = "#NOTEDATA:;\n#STEPSTYPE:dance-single;\n#METER:3;\n#NOTES:\n0000\n,\n1000\n,\n1000\n;";
+            let text = format!("#TITLE:T;\n#BPMS:0=120;\n{cues}{steps}");
+            let mut s = stepcraft_chart::parse_ssc(&text).unwrap();
+            bring_own(&mut s, &song);
+            s
+        };
+        let path = |name: &str| song.join(name).to_str().unwrap().to_string();
+
+        // A name in the folder means the one there, others stay as they are.
+        let s = read("#STEPSTREAMPRESETS:4=RAIN.milk,8=Train,12=;\n");
+        assert_eq!(s.preset_at(4.0), Some(path("Rain.milk").as_str()));
+        assert_eq!(s.preset_at(8.0), Some("Train"));
+        assert_eq!(s.preset_at(12.0), None);
+
+        // Without the tag: one after another, from before the first beat.
+        let s = read("");
+        assert_eq!(s.preset_at(-50.0), Some(path("fire.MILK").as_str()));
+        assert_eq!(s.preset_at(4.1), Some(path("Rain.milk").as_str()));
+
+        let p = named(&path("Rain.milk"), &[], &[]).unwrap();
+        assert_eq!((p.rel.as_str(), p.size), ("My Song/Rain.milk", 10));
+        assert!(named(&path("gone.milk"), &[], &[]).is_none());
+        // Its pictures come first, and its banner isn't one of them.
+        let own = song_folder(&path("Rain.milk"));
+        assert_eq!(own.as_deref(), Some(song.as_path()));
+        let dirs = texture_dirs(&[], own.as_deref());
+        assert_eq!(dirs[0], song.join("textures"));
+        assert!(!dirs.contains(&song));
+        assert!(song_folder("Train").is_none());
     }
 }

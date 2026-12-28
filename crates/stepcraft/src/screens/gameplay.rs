@@ -930,6 +930,9 @@ impl GameplayScreen {
         };
         let mut song: Song = load_song_file(&meta.file)
             .with_context(|| format!("loading {}", meta.file.display()))?;
+        if let Some(dir) = meta.file.parent() {
+            crate::visualizer::presets::bring_own(&mut song, dir);
+        }
         let correction = crate::timing::correct(&ctx.timing, &meta, &mut song);
         let originals = replay::Originals::new(&meta, correction.map(|c| c.0));
         let song_fix_ms = correction.map_or(0.0, |c| c.1);

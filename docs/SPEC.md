@@ -1652,8 +1652,12 @@ between:
 - From that beat on the visualizer holds that preset, until the next entry. An empty name goes back to the usual
   rotation. Entries can be in any order. A preset name with a comma in it can't be used.
 - Names work like a line in `curated.txt` (a file name or a path below the preset folder, with or
-  without `.milk`). The player's own presets come first, then the ones that come with the game. A name nobody has changes
+  without `.milk`). The song's own folder comes first, then the player's own presets, then the ones that come with the game. A name nobody has changes
   nothing.
+- **A song can bring its own** (Dec 28, for songs that players send in): `.milk` files in the song's folder, with the
+  pictures they use in a `textures` folder beside them. A name in the tag means the one in the song's folder before any
+  other. A song with `.milk` files and no tag shows them one after another, each for the same share of the song
+  (up to the last note), starting before the first beat. Only that folder is looked at, not folders inside it.
 - It follows the song's position, so practice loops, rewinds and song speed all land right. Blends take 1 s and
   start 0.5 s early, so the picture is half there on the beat.
 - A combo milestone doesn't switch away from it. One too heavy for the computer is never skipped: it is drawn a
