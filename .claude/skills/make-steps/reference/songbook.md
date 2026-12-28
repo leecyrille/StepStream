@@ -13,13 +13,18 @@ Take none of a recent song's ideas for the next one.
   - **Fast Dark Socks 11** (10.9): rolls of three arrows against the beat (`LDU RDU`), later with a jump on every third step.
   - **Useful Engine 11** (10.7): the only one that is mostly plain streams: two arrows go round like a wheel, then one foot shifts. Jump hits in 3-3-2.
 
-- **StepStream Workout** (all fourteen songs, four levels each, December 2026, written by hand with `cues.py`; nobody has played them). One idea a song: Sinister Steps, one foot stays home and the other creeps;
+- **The Water's Fine** (all six levels written with this skill, December 2026; nobody has played them): slow drum and bass at 125, a diver and the thing that talks to him.
+  Down is the water, so there is no Down in the verses on land, and the first one is where he sinks. Down+up jumps belong to the creature's voice; three in a row are its three eyes.
+  Each depth he calls out is a hold on Down, one beat longer every ten metres. The drums leave out the third beat, and the step comes half a beat later.
+  "I breathe" is a wave that rolls out and back (`LDUR UDLD`), on Expert+ in the choruses too. "Come on in" is `R.U.D`, "a row of old shoes" is left-right pairs, "you were six" is six steps.
+- **StepStream Workout** (all fifteen songs, four levels each, December 2026, written by hand with `cues.py`; nobody has played them). One idea a song: Sinister Steps, one foot stays home and the other creeps;
   Trial by Arrow, a nailed arrow and volleys of four; Fast Dark Socks, rolls of three; Boots of the Damned, a left-right march; A Slow Descent, running first and walking at the end;
   Soft Shoes, the dotted-8th stutter; Objects Underfoot, a square and its mirror, 3-3-2 in the "Threes"; Useful Engine, pistons, then wheels; Backyard Zoomies, sprints and trots; Sir, an escalator, one step up a phrase;
-  Erich Zann, the bow going back and forth; The Last Watch, oars; Beowulf, sword sweeps, the harp parts to recover; Nothing Happened (its folder is The Man Who Didn't Press It), a clock.
+  Erich Zann, the bow going back and forth; The Last Watch, oars; Beowulf, sword sweeps, the harp parts to recover; Nothing Happened (its folder is The Man Who Didn't Press It), a clock;
+  The Water's Fine, a kick in the deep and a wave that comes back.
   They share 30 to 80% of their phrases with each other. That is expected here and only here.
 
-The other thirteen songs of the StepStream Song Pack were made by a script before this skill existed. They share 5 to 20% of their phrases with each other; official charts share 0 to 2%. Write them anew when you touch them.
+The thirteen older songs of the StepStream Song Pack were made by a script before this skill existed. They share 5 to 20% of their phrases with each other; official charts share 0 to 2%. Write them anew when you touch them.
 
 ## What players said
 
@@ -37,4 +42,6 @@ The other thirteen songs of the StepStream Song Pack were made by a script befor
 
 - **Streams make charts alike.** With the feet taking turns there are only a few hundred different eight-step phrases in an unbroken 16th stream. The first version of the five charts above shared 15 to 30% of their phrases; official charts rated 11 and up share 0.4% in the middle and 5% at most in 97 of 100 pairs. Give every song its own rhythm and its own way through a stream, keep plain streams for one song, and look at the pairs with `repeats.py` before a song is done.
 - Taking notes out to make charts different cost up to a whole rating point. What brings a chart to 12 or 13 is how full its busiest tenth is, so put the runs back in the song's own patterns.
+- Fast steps are half of a rating. At 125 BPM a level full of 8ths with bursts of nine 16ths ends near 8.1, and one with bars of 16ths near 9.1. Don't stuff a slow song to reach the usual 8.5 and 10.
+- A wave of six (`LDURUD`, over and over) is comfortable and turns over by itself at every bar, but it's still a plain stream: The Water's Fine's Expert+ shares 14% of its phrases with Beowulf's.
 - The tempo sets the ceiling: full 16th streams end near 11 at 130 to 140 BPM and near 12.7 at 175.
