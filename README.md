@@ -119,8 +119,6 @@ Suno. Each has five levels from Beginner to Challenge, and a sixth, Edit, for ex
 | Trial by Arrow | Drum and bass | 2:05 |
 | Useful Engine | Electronic rock, with vocals | 3:46 |
 
-The newest songs join the download with the next release.
-
 **[Get just the songs](https://github.com/leecyrille/stepstream-songs)**. You're welcome to use them: play them,
 share them, edit them, sell them, and use them in your videos and your own games. You don't need to ask, just give
 credit: "PactoTech. Made with Suno." Only training AI with the music isn't allowed ([licence](https://github.com/leecyrille/stepstream-songs/blob/main/StepStream%20Song%20Pack/LICENSE.txt)).
