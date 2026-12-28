@@ -141,6 +141,9 @@ Suno's terms also apply to it. It also keeps the game's repository small.
 StepStream also plays song packs made for StepMania, ITGmania and OutFox:
 **[where to find more songs](docs/SONGS.md)**.
 
+You can also make your own: [make a song with Suno](docs/MAKE-A-SONG.md), then
+[make steps for it with an AI agent](docs/MAKE-STEPS.md).
+
 ### Kiosk for a cabinet
 
 Pick the one that fits the cabinet:
