@@ -116,12 +116,12 @@ Nobody has played those five yet, so their numbers are the game's own estimate.
 | Beowulf's Last Fight | Drum and bass rock, with vocals | 4:31 |
 | Boots of the Damned | Hard techno | 2:11 |
 | Fast Dark Socks | Dark synth | 2:32 |
+| Nothing Happened | Techno, with vocals | 4:25 |
 | Objects Underfoot Are Closer | Electronic rock | 2:30 |
 | Sinister Steps | Dark synth | 1:45 |
 | Sir, Are You OK? | Electronic rock opera, with vocals | 2:57 |
 | Soft Shoes, Hard Feelings | Stutter house | 2:10 |
 | The Last Watch of the Emma | Dark electro, with vocals | 4:30 |
-| The Man Who Didn't Press It | Techno, with vocals | 4:25 |
 | The Music of Erich Zann | Dark electro, with vocals | 2:59 |
 | Trial by Arrow | Drum and bass | 2:05 |
 | Useful Engine | Electronic rock, with vocals | 3:46 |
