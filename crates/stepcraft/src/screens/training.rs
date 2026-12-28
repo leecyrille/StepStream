@@ -657,10 +657,18 @@ impl TrainingScreen {
             return Next::Wheel;
         }
         if let Some(c) = ctx.pointer.take_click() {
+            let row = (0..self.rows()).find(|&i| draw::lesson_row(i).contains(c));
             if let Some(k) = (0..3).find(|&k| draw::card(k).contains(c)) {
                 if self.asking.is_some() {
                     self.asking = Some(k);
                     self.go(ctx);
+                } else if let Some(i) = row.filter(|i| {
+                    let listed = k == 2 && !self.must_ask(ctx);
+                    listed && (self.way, self.pick) != (k, *i)
+                }) {
+                    // Another lesson: the next click starts it.
+                    self.way = k;
+                    self.pick = i;
                 } else if k == self.way {
                     self.go(ctx);
                 } else {
@@ -810,7 +818,8 @@ impl TrainingScreen {
             if let Some(at) = p.paused {
                 // Feet move while paused: a hold goes on by where they are
                 // once the music is back at the pause.
-                if let Some(c) = column(i.action, i.side).map(|c| c % 4) {
+                let foot = column(i.action, i.side).filter(|_| !i.mouse);
+                if let Some(c) = foot.map(|c| c % 4) {
                     p.lanes[usize::from(c)].held = i.pressed;
                     p.run.judge.set_held(c, i.pressed);
                 }
@@ -840,6 +849,9 @@ impl TrainingScreen {
                 return Next::Stay;
             }
             _ => {}
+        }
+        if self.pause_mouse(ctx) {
+            return Next::Stay;
         }
         if ctx.unfocused {
             self.pause(ctx, false);
@@ -877,6 +889,38 @@ impl TrainingScreen {
             self.pause(ctx, true);
         }
         Next::Stay
+    }
+
+    /// The mouse on the pause menu. True: it did something.
+    fn pause_mouse(&mut self, ctx: &mut Ctx) -> bool {
+        let At::Run(p) = &mut self.at else {
+            return false;
+        };
+        if p.paused.is_none() {
+            return false;
+        }
+        let on = |c: [f32; 2]| (0..PAUSES.len()).find(|&k| draw::pause_slab(k).contains(c));
+        if ctx.pointer.moved {
+            if let Some(k) = ctx.pointer.pos.and_then(on) {
+                p.paused = Some(PAUSES[k]);
+            }
+        }
+        if ctx.pointer.take_right_click() {
+            self.leave_run(ctx);
+            return true;
+        }
+        let Some(c) = ctx.pointer.take_click() else {
+            return false;
+        };
+        // Any click goes on after a break, as any arrow does.
+        if !p.idle {
+            let Some(k) = on(c) else {
+                return false;
+            };
+            p.paused = Some(PAUSES[k]);
+        }
+        self.unpause(ctx);
+        true
     }
 
     fn quit(&mut self, ctx: &mut Ctx) -> Next {

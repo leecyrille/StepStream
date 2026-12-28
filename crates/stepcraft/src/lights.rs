@@ -177,6 +177,7 @@ mod tests {
             pressed: true,
             time: 0.0,
             age: 0.0,
+            mouse: false,
         };
         assert_eq!(
             menu_event(&input(Action::Up)),
@@ -208,6 +209,7 @@ mod tests {
             pressed,
             time: 0.0,
             age: 0.0,
+            mouse: false,
         };
         h.apply(
             PlayMode::TwoPlayer,

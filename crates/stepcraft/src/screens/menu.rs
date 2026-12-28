@@ -863,6 +863,7 @@ impl MenuScreen {
                         pressed: true,
                         time: ctx.now,
                         age: 0.0,
+                        mouse: true,
                     };
                     self.update_confirm(ctx, &i);
                 }
