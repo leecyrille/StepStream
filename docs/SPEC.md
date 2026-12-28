@@ -1644,7 +1644,7 @@ between:
   preset asked for in a song's first seconds can still be late the first time.
 - Without presets of the player's own, the song's next preset is loaded as soon as that is done (and the one after
   it when this one's part ends): a few frames of it go all the way to the screen's texture unseen, at the size it will be shown
-  at. So nothing is left to load or make on the beat. That moment used to drop 2 to 4 frames at 144 Hz.
+  at. It is timed there too, so one that is too heavy changes size before anyone sees it. So nothing is left to load or make on the beat. That moment used to drop 2 to 4 frames at 144 Hz.
 - Our own presets are in `assets/visualizer/presets` (MIT, made for the game), and only show when a song asks:
   **Train** (a steam engine at full speed under a neon sky) and **Train tunnel** (the same engine in a tunnel of
   lights). Lee, Dec 26, on the first, flat drawing: "looks lame". So both are 3D scenes: the camera cuts on a

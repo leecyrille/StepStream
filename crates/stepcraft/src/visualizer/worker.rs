@@ -36,6 +36,8 @@ const BLACK_LIMIT: u32 = 15;
 /// Frames drawn of the song's next preset ahead of its beat: enough to fill
 /// every buffer a frame passes through.
 const AHEAD: u32 = PBOS as u32;
+/// Frames drawn of it at most (a driver may never say how long they took).
+const UNSEEN_MOST: u32 = 4 * FPS;
 /// How often an empty preset folder is scanned again.
 const RESCAN_EMPTY: Duration = Duration::from_secs(10);
 
@@ -446,6 +448,8 @@ fn run_inner(
     let mut cue_showing = false;
     // Frames read of a preset loaded before its beat.
     let mut ahead = 0;
+    // Frames drawn of it by then.
+    let mut unseen = 0;
     // Each preset's energy, when `list` is a screen's picks.
     let mut energies: Vec<Energy> = Vec::new();
     let mut energy = Energy::Calm;
@@ -683,6 +687,7 @@ fn run_inner(
             );
             current = Some(i);
             ahead = 0;
+            unseen = 0;
             appears = true;
         }
         if held.is_some() && waiting {
@@ -758,11 +763,15 @@ fn run_inner(
 
         pcm.clear();
         tap.read(&mut pcm);
-        if waiting && ahead >= AHEAD && !readback.busy() {
+        // It is also timed there, so that a size it is too heavy for changes
+        // before anyone sees it.
+        let timed = timer.is_none() || sampling.n >= MIN_SAMPLES || unseen >= UNSEEN_MOST;
+        if waiting && ahead >= AHEAD && timed && !readback.busy() {
             // Everything is ready; the game wakes this thread every frame.
             std::thread::park_timeout(Duration::from_millis(100));
             continue;
         }
+        unseen = if waiting { unseen + 1 } else { 0 };
         pm.add_pcm(&pcm);
         frame_no += 1;
         let treatment = current.map_or(Treatment::Full, |i| treatment_of(&plan, i));
@@ -780,6 +789,7 @@ fn run_inner(
             pm.set_size(size);
             readback.free(&gl);
             readback = Readback::new(&gl, size)?;
+            ahead = 0;
         }
         if half_rate && frame_no % 2 == 1 {
             let spent = started.elapsed();
