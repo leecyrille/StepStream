@@ -13,7 +13,7 @@ built with the server's address. Releases are, and so are the Windows builds of 
 |---|---|
 | `crates/stepcraft-online` | the rankings' rules: the game's own judge, also compiled to WebAssembly for the server |
 | `crates/stepcraft/src/online/` | the game's side: connecting, sending, syncing |
-| `screens/online.rs`, `screens/gameplay/online.rs` | the screen, and what a finished song sends |
+| `screens/leaderboards.rs`, `screens/online.rs`, `screens/gameplay/online.rs` | the leaderboards, the account, and what a finished song sends |
 
 The website and the server aren't in this repository ("The server" below).
 
@@ -48,12 +48,38 @@ or an old copy put back, goes on syncing correctly: each result's id is made fro
 (`results::id`), not from the PC.
 
 ## In the game
-Wheel, hold Start, "Online leaderboards" (only with a server). The profile editor's "Online" opens the
-same screen for that profile, without a song; Back then goes to the launcher. Everything works on a dance pad:
+Wheel, hold Start, "Online leaderboards" (only with a server). They are public: nobody has to sign in to look
+at them. Everything works on a dance pad.
+
+### Online leaderboards screen
+Laid out like the song wheel, the same as on the website (Lee, Dec 28: "maybe we can have the leaderboard similar in
+the game and the site both?", and "I like this layout, but I think we should show 10 people at once, with ability to
+scroll. It should always show your own score if you have one. It should also show your friends. We should add ability
+to add friends."). Code: `screens/leaderboards.rs`, `online/lists.rs`.
+- **Right: songs.** It opens on the wheel's song, followed by the list. Three lists: *Latest scores* (a row per level,
+  the last played first), *My Scores* (a row for each level the player has a score on) and *Most played* (300 songs, a
+  row each). A row says its level, the score or how many players, and the player's place. Never "the hardest
+  level" by default: it might be a bad result (Lee). The next page loads before the end is reached. Known pages stay
+  as they are while the screen is open, so the list doesn't move under the player.
+- **Left: the chosen song**, its levels, and its ranking: 13 lines, so ten players and up to three that stay in view:
+  the player ("You", pink), and the nearest friend above and below (blue). Without a score of their own, the
+  best two friends. The first 50 players come from the server, and the neighbours of a player further down.
+- **Pictures** are the banner or jacket in the player's own song folder, found by the steps hash. No picture is ever
+  sent or fetched. The levels come from the simfile too, and from the server for a song that isn't here.
+- **Buttons.** Left/Right song, Up/Down level, Start opens the scores, Back the song menu. In the scores: Up/Down
+  player, Left/Right ten at a time, Back the songs. Start on a player: add or remove as a friend, see the result on the website
+  (not on a kiosk), report the name (Start twice).
+- **Hold Start:** play this song (as a link from the website does, so it also says where to get a song that isn't
+  here), which list, only My Collection or only levels where the next place is within reach (2%), everyone or only friends, dance pad or keyboard/controller, arrow speed (any, multipliers only, 1X only), song speed (100%
+  and faster, or below), player, search by title or artist, add a friend by name, online account. A filter that isn't as usual shows
+  in yellow over the ranking. On a PC keyboard, names and searches can be typed.
+- **Friends** are one-sided and private: the other player isn't told, and a friend shows only what the leaderboards
+  show everyone. A player can switch off being added, on the website.
+- Right after signing in, when something still has to be answered, the account comes first.
+
+### Online account screen
+From the leaderboards' menu, and from the profile editor's "Online" (Back then goes to the launcher).
 Up/Down pick a row, Left/Right change it, Start acts.
-- Rankings of the selected song: level, dance pad or keyboard/controller, arrow speed (any, multipliers
-  only, 1X only), song speed (100% and faster, or below), pages, report a name. A player
-  who is further down sees their own place with the neighbours under the page.
 - Player: every profile on this PC, those playing now first, so a parent can set a child's.
   "Sign in": see below. Then the profile's switches (next section), what
   others see, "Sync settings", "Send My Collection", "Tell me when I'm passed", going back to earlier settings, sign out. Names, data

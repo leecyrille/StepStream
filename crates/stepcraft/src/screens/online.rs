@@ -1,28 +1,25 @@
-//! Online rankings, and a profile's connection to them (docs/ONLINE.md).
-//! Opened from the wheel's Start menu, and from the profile editor.
+//! A profile's connection to the online leaderboards (docs/ONLINE.md). Opened
+//! from the leaderboards ([`super::leaderboards`]) and the profile editor.
 //!
 //! Left: rows to pick with Up/Down and change with Left/Right, so all of it
-//! works on a dance pad. Right: the ranking of the wheel's song, or how to
-//! connect: the website opens in this PC's browser, and there is a code to
-//! scan with a phone, because a pad can't type.
+//! works on a dance pad. Right: what they mean, or how to connect: the website
+//! opens in this PC's browser, and there is a code to scan with a phone,
+//! because a pad can't type.
 //!
 //! Every profile on the PC has its own switch here, so a parent can keep a
 //! child's scores off the rankings (Lee, Dec 26).
 
 use stepcraft_config::bindings::Action;
 use stepcraft_gameplay::flow::FlowConfig;
-use stepcraft_gameplay::{
-    ChartStyle, ChartSummary, FlowCommand, FlowController, Screen as FlowScreen,
-};
+use stepcraft_gameplay::{ChartStyle, FlowCommand, FlowController, Screen as FlowScreen};
 use stepcraft_render::{Align, Color, Frame, Rect, Renderer};
 
 use super::menu::look::{self, YELLOW};
-use super::profile::{empty, panel, soft, thousands, FOOT_H, HEAD_H, MARGIN, PAD, SHADE};
+use super::profile::{empty, panel, soft, FOOT_H, HEAD_H, MARGIN, PAD, SHADE};
 use super::Next;
 use crate::app::{Ctx, Input};
 use crate::hints::Press;
 use crate::library::SongMeta;
-use crate::online::{Entry, Query};
 use crate::theme::{self, pal, H, W};
 use crate::ui::{self, hit, label as text, Cap, Dir};
 
@@ -30,11 +27,6 @@ const GAP: f32 = 24.0;
 const LEFT_W: f32 = 660.0;
 const ROW_H: f32 = 74.0;
 const WHITE: Color = Color::WHITE;
-/// Places on one page of the ranking.
-const PAGE: usize = 12;
-/// Speed filters: what the server calls them, and their names here.
-const SPEEDS: [(&str, &str); 3] = [("any", "Any"), ("x", "Multipliers only"), ("1x", "1X only")];
-
 /// The song whose ranking is shown.
 #[derive(Debug, Clone)]
 pub struct Target {
@@ -47,15 +39,6 @@ pub struct Target {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Row {
     Player,
-    // The ranking.
-    Level,
-    Input,
-    Speed,
-    SongSpeed,
-    Places,
-    Report,
-    Account,
-    // The account.
     Connect,
     /// What goes online: asked once after connecting.
     RankMe,
@@ -82,23 +65,13 @@ enum Row {
 
 pub struct OnlineScreen {
     target: Option<Target>,
-    charts: Vec<ChartSummary>,
-    /// Steps hashes by simfile chart.
-    steps: Vec<String>,
-    level: usize,
     profiles: Vec<String>,
     who: usize,
-    keyboard: bool,
-    speed: usize,
-    slow: bool,
-    page: usize,
-    /// Whose name to report, and whether Start was pressed once.
-    report: usize,
+    /// Start was pressed once.
     sure: bool,
     version: usize,
     /// Opened from the launcher: Back goes there.
     launcher: bool,
-    account: bool,
     /// Something was turned off while there is something online: the rankings,
     /// or everything (`true`).
     leaving: Option<bool>,
@@ -121,51 +94,19 @@ impl OnlineScreen {
                 profiles.push(p.name.clone());
             }
         }
-        let (mut charts, mut steps, mut level) = (Vec::new(), Vec::new(), 0);
-        if let Some(t) = &target {
-            charts = t.meta.summary.charts.clone();
-            charts.retain(|c| c.style == t.style);
-            charts.sort_by_key(|c| (c.difficulty, c.meter));
-            level = charts.iter().position(|c| c.index == t.chart).unwrap_or(0);
-            steps = stepcraft_chart::hash_song_file(&t.meta.file)
-                .map_err(|e| log::warn!("online: {e}"))
-                .unwrap_or_default()
-                .into_iter()
-                .map(|h| h.steps)
-                .collect();
-        }
         let mut s = OnlineScreen {
-            account: target.is_none(),
             target,
-            charts,
-            steps,
-            level,
             profiles,
             who: 0,
-            keyboard: false,
-            speed: 0,
-            slow: false,
-            page: 0,
-            report: 0,
             sure: false,
             version: 0,
             launcher: false,
             leaving: None,
-            sel: Row::Level,
+            sel: Row::Connect,
             qr: None,
             flow: FlowController::new(FlowConfig::default()),
             rows_at: Default::default(),
         };
-        s.whose(ctx);
-        // The first time, this is where to start.
-        if ctx
-            .online
-            .account(s.profile())
-            .is_none_or(|a| a.ranked.is_none())
-            || ctx.online.question(s.profile()).is_some()
-        {
-            s.account = true;
-        }
         s.sel = s.first(ctx);
         s
     }
@@ -175,7 +116,6 @@ impl OnlineScreen {
         let mut s = Self::new(ctx, None);
         s.launcher = true;
         s.who = s.profiles.iter().position(|p| p == name).unwrap_or(0);
-        s.whose(ctx);
         s.sel = s.first(ctx);
         if sign_in && s.profile() == name && ctx.online.account(name).is_none() {
             ctx.online.connect(name);
@@ -187,31 +127,10 @@ impl OnlineScreen {
         self.profiles.get(self.who).map_or("", String::as_str)
     }
 
-    /// The ranking opens on what the profile plays on.
-    fn whose(&mut self, ctx: &Ctx) {
-        if let Some(l) = ctx.store.launchers().get(self.profile()) {
-            self.keyboard = crate::skill::on_keyboard(l);
-        }
-        self.page = 0;
-        self.version = 0;
-    }
-
     fn rows(&self, ctx: &Ctx) -> Vec<Row> {
         let mut v = Vec::new();
         if self.profiles.len() > 1 {
             v.push(Row::Player);
-        }
-        if !self.account {
-            v.extend([Row::Level, Row::Input, Row::Speed, Row::SongSpeed]);
-            let places = self.places(ctx);
-            if places > PAGE {
-                v.push(Row::Places);
-            }
-            if places > 0 && ctx.online.account(self.profile()).is_some() {
-                v.push(Row::Report);
-            }
-            v.push(Row::Account);
-            return v;
         }
         let me = self.profile();
         match ctx.online.account(me) {
@@ -239,7 +158,7 @@ impl OnlineScreen {
                 v.push(Row::SignOut);
             }
         }
-        if self.target.is_some() {
+        if !self.launcher {
             v.push(Row::Rankings);
         }
         v
@@ -252,58 +171,14 @@ impl OnlineScreen {
         rows.get(skip).copied().unwrap_or(Row::Rankings)
     }
 
-    fn query(&self) -> Option<Query> {
-        let c = self.charts.get(self.level)?;
-        let steps = self.steps.get(c.index).filter(|s| !s.is_empty())?;
-        Some(Query {
-            steps: steps.clone(),
-            keyboard: self.keyboard,
-            speed: SPEEDS[self.speed].0,
-            slow: self.slow,
-            profile: self.profile().to_string(),
-        })
-    }
-
-    fn places(&self, ctx: &Ctx) -> usize {
-        self.query()
-            .and_then(|q| match ctx.online.shown_board(&q) {
-                Some(Ok(b)) => Some(b.top.len()),
-                _ => None,
-            })
-            .unwrap_or(0)
-    }
-
-    /// The names that can be reported: everyone on the page but oneself.
-    fn others(&self, ctx: &Ctx) -> Vec<String> {
-        let Some(Ok(b)) = self
-            .query()
-            .and_then(|q| ctx.online.shown_board(&q).cloned())
-        else {
-            return Vec::new();
-        };
-        b.top
-            .iter()
-            .skip(self.page * PAGE)
-            .take(PAGE)
-            .filter(|e| !e.me)
-            .map(|e| e.name.clone())
-            .collect()
-    }
-
     fn change(&mut self, ctx: &mut Ctx, row: Row, by: isize) {
         let turn = |at: usize, n: usize| (at as isize + by).rem_euclid(n.max(1) as isize) as usize;
         match row {
             Row::Player => {
                 self.who = turn(self.who, self.profiles.len());
                 ctx.online.link = None;
-                self.whose(ctx);
+                self.version = 0;
             }
-            Row::Level => self.level = turn(self.level, self.charts.len()),
-            Row::Input => self.keyboard = !self.keyboard,
-            Row::Speed => self.speed = turn(self.speed, SPEEDS.len()),
-            Row::SongSpeed => self.slow = !self.slow,
-            Row::Places => self.page = turn(self.page, self.places(ctx).div_ceil(PAGE)),
-            Row::Report => self.report = turn(self.report, self.others(ctx).len()),
             Row::GoBack => {
                 self.version = turn(
                     self.version,
@@ -321,12 +196,6 @@ impl OnlineScreen {
             }
             _ => return,
         }
-        if !matches!(row, Row::Places | Row::Report) {
-            self.page = 0;
-        }
-        if row != Row::Report {
-            self.report = 0;
-        }
         self.sure = false;
     }
 
@@ -334,15 +203,6 @@ impl OnlineScreen {
         let me = self.profile().to_string();
         let sure = std::mem::take(&mut self.sure);
         match row {
-            Row::Account => {
-                self.account = true;
-                self.sel = self.first(ctx);
-            }
-            Row::Rankings => {
-                self.account = false;
-                ctx.online.link = None;
-                self.sel = self.first(ctx);
-            }
             Row::Connect => ctx.online.connect(&me),
             Row::RankMe | Row::OnlySync => {
                 ctx.online.set_ranked(&ctx.store, &me, row == Row::RankMe);
@@ -395,7 +255,7 @@ impl OnlineScreen {
                 self.sel = self.first(ctx);
             }
             // These want Start twice.
-            Row::GoBack | Row::SignOut | Row::Report | Row::Remove if !sure => self.sure = true,
+            Row::GoBack | Row::SignOut | Row::Remove if !sure => self.sure = true,
             Row::Remove => {
                 ctx.online.remove(&me, self.leaving == Some(true));
                 self.leaving = None;
@@ -409,11 +269,6 @@ impl OnlineScreen {
             Row::SignOut => {
                 ctx.online.sign_out(&me);
                 self.sel = self.first(ctx);
-            }
-            Row::Report => {
-                if let Some(name) = self.others(ctx).get(self.report).cloned() {
-                    ctx.online.report(&me, &name);
-                }
             }
             _ => self.change(ctx, row, 1),
         }
@@ -452,6 +307,9 @@ impl OnlineScreen {
                 Action::Right => self.change(ctx, self.sel, 1),
                 Action::Start => {
                     self.flow.consume_start(i.player);
+                    if self.sel == Row::Rankings {
+                        return self.back(ctx);
+                    }
                     self.pick(ctx, self.sel);
                 }
                 _ => {}
@@ -472,6 +330,9 @@ impl OnlineScreen {
                     self.sure = false;
                 }
                 self.sel = row;
+                if row == Row::Rankings {
+                    return self.back(ctx);
+                }
                 self.pick(ctx, row);
             }
         }
@@ -482,23 +343,18 @@ impl OnlineScreen {
         if !self.rows(ctx).contains(&self.sel) {
             self.sel = self.first(ctx);
         }
-        if !self.account {
-            if let Some(q) = self.query() {
-                ctx.online.board(&q, ctx.now);
-            }
-        }
         Self::open_page(ctx);
         self.follow_code(ctx);
         Next::Stay
     }
 
-    fn back(&self, ctx: &mut Ctx) -> Next {
+    fn back(&mut self, ctx: &mut Ctx) -> Next {
         ctx.online.link = None;
         ctx.online.note = None;
         if self.launcher {
             return Next::Menu;
         }
-        Next::Wheel
+        Next::Leaderboards(self.target.take().map(Box::new))
     }
 
     /// Signing in goes on in the browser, already with the code. A public
@@ -538,11 +394,7 @@ impl OnlineScreen {
         let x = left.x + LEFT_W + GAP;
         let right = Rect::new(x, top, W - MARGIN - x, h);
         self.draw_rows(ctx, frame, left);
-        if self.account {
-            self.draw_account(ctx, frame, right);
-        } else {
-            self.draw_board(ctx, frame, right);
-        }
+        self.draw_account(ctx, frame, right);
         self.draw_footer(ctx, frame);
         ui::quit_hold(frame, ctx, self.flow.quit_progress(ctx.now));
     }
@@ -554,38 +406,16 @@ impl OnlineScreen {
             look::NEAR_BLACK.with_alpha(SHADE),
         );
         let cy = HEAD_H * 0.5;
-        let title = if self.account {
-            "Online account"
-        } else {
-            "Online leaderboards"
-        };
-        look::text(frame, f, title, MARGIN, cy, 84.0, WHITE, Align::Left);
-        let right = W - MARGIN;
-        if let Some(t) = self.target.as_ref().filter(|_| !self.account) {
-            let s = &t.meta.summary;
-            let name = theme::fit_text(frame, f.semi, &s.title, 32.0, 800.0);
-            text(
-                frame,
-                f.semi,
-                &name,
-                right,
-                cy - 18.0,
-                32.0,
-                WHITE,
-                Align::Right,
-            );
-            let by = theme::fit_text(frame, f.medium, &s.artist, 22.0, 800.0);
-            text(
-                frame,
-                f.medium,
-                &by,
-                right,
-                cy + 20.0,
-                22.0,
-                soft(),
-                Align::Right,
-            );
-        }
+        look::text(
+            frame,
+            f,
+            "Online account",
+            MARGIN,
+            cy,
+            84.0,
+            WHITE,
+            Align::Left,
+        );
     }
 
     /// A row's name, its value, and whether Left/Right change it.
@@ -602,46 +432,6 @@ impl OnlineScreen {
         };
         let (name, value, turns) = match row {
             Row::Player => ("Player", me.to_string(), true),
-            Row::Level => {
-                let v = self.charts.get(self.level);
-                let v = v.map(|c| format!("{} {}", c.name(), c.meter));
-                ("Level", v.unwrap_or_default(), self.charts.len() > 1)
-            }
-            Row::Input => {
-                let v = if self.keyboard {
-                    "Keyboard/controller"
-                } else {
-                    "Dance pad"
-                };
-                ("Played on", v.into(), true)
-            }
-            Row::Speed => ("Arrow speed", SPEEDS[self.speed].1.into(), true),
-            Row::SongSpeed => {
-                let v = if self.slow {
-                    "Below 100%"
-                } else {
-                    "100% and faster"
-                };
-                ("Song speed", v.into(), true)
-            }
-            Row::Places => {
-                let first = self.page * PAGE + 1;
-                let last = (first + PAGE - 1).min(self.places(ctx));
-                ("Places", format!("{first} to {last}"), true)
-            }
-            Row::Report => {
-                let names = self.others(ctx);
-                let v = names.get(self.report).cloned().unwrap_or_default();
-                ("Report a name", again(&v), names.len() > 1)
-            }
-            Row::Account => {
-                let v = match account {
-                    None => "Not signed in".into(),
-                    Some(a) if !a.on => "Off".into(),
-                    Some(a) => a.name.clone(),
-                };
-                ("Account", v, false)
-            }
             Row::Connect => {
                 let waiting = ctx.online.link.is_some();
                 let v = if waiting { "Try again" } else { "" };
@@ -701,7 +491,7 @@ impl OnlineScreen {
                 )
             }
             Row::SignOut => ("Sign out", again(""), false),
-            Row::Rankings => ("Leaderboard", String::new(), false),
+            Row::Rankings => ("Leaderboards", String::new(), false),
         };
         (name.into(), value, turns)
     }
@@ -755,131 +545,6 @@ impl OnlineScreen {
                 y += 28.0;
             }
         }
-    }
-
-    fn draw_board(&self, ctx: &Ctx, frame: &mut Frame<'_>, r: Rect) {
-        let q = self.query();
-        let b = q.as_ref().and_then(|q| ctx.online.shown_board(q));
-        let note = match b {
-            Some(Ok(b)) if b.total == 1 => "1 player".into(),
-            Some(Ok(b)) if b.total > 1 => format!("{} players", thousands(b.total.into())),
-            _ => String::new(),
-        };
-        let y = panel(ctx, frame, r, "RANKING", &note);
-        let rest = Rect::new(r.x, y, r.w, r.y + r.h - y);
-        let b = match b {
-            _ if q.is_none() => {
-                return empty(ctx, frame, rest, "This song can't have a leaderboard.")
-            }
-            None => return empty(ctx, frame, rest, "Loading"),
-            Some(Err(e)) => return empty(ctx, frame, rest, e),
-            Some(Ok(b)) if b.top.is_empty() => {
-                return empty(ctx, frame, rest, "No scores yet. Be the first!")
-            }
-            Some(Ok(b)) => b,
-        };
-        let step = (rest.h - 16.0) / (PAGE as f32 + 4.0);
-        let mut cy = y + step * 0.5;
-        for e in b.top.iter().skip(self.page * PAGE).take(PAGE) {
-            self.draw_entry(ctx, frame, r, cy, step, e);
-            cy += step;
-        }
-        // Where the player is, when that is further down.
-        let page = self.page * PAGE;
-        let shown = b.top.iter().skip(page).take(PAGE).any(|e| e.me);
-        let near: Vec<&Entry> = match b.top.iter().position(|e| e.me) {
-            _ if shown => Vec::new(),
-            Some(i) => b.top[i.saturating_sub(1)..(i + 2).min(b.top.len())]
-                .iter()
-                .collect(),
-            None => {
-                let i = b.near.iter().position(|e| e.me);
-                i.map_or(Vec::new(), |i| {
-                    b.near[i.saturating_sub(1)..(i + 2).min(b.near.len())]
-                        .iter()
-                        .collect()
-                })
-            }
-        };
-        if !near.is_empty() {
-            let line = Rect::new(r.x + PAD, cy + step * 0.25 - 1.0, r.w - 2.0 * PAD, 2.0);
-            frame.rect(line, WHITE.with_alpha(0.25));
-            cy += step * 0.6;
-            for e in near {
-                self.draw_entry(ctx, frame, r, cy, step, e);
-                cy += step;
-            }
-        }
-    }
-
-    fn draw_entry(&self, ctx: &Ctx, frame: &mut Frame<'_>, r: Rect, cy: f32, h: f32, e: &Entry) {
-        let f = &ctx.fonts;
-        if e.me {
-            let b = Rect::new(r.x + 10.0, cy - h * 0.5 + 2.0, r.w - 20.0, h - 4.0);
-            frame.rect(b, pal().accent.with_alpha(0.45));
-        }
-        let rank = thousands(e.rank.into());
-        text(
-            frame,
-            f.heavy,
-            &rank,
-            r.x + 96.0,
-            cy,
-            28.0,
-            WHITE,
-            Align::Right,
-        );
-        let name = theme::fit_text(frame, f.semi, &e.name, 26.0, 400.0);
-        text(
-            frame,
-            f.semi,
-            &name,
-            r.x + 128.0,
-            cy,
-            26.0,
-            WHITE,
-            Align::Left,
-        );
-        let speed = match e.rate {
-            Some(rate) => format!("{}, song at {:.0}%", e.speed, rate * 100.0),
-            None => e.speed.clone(),
-        };
-        text(
-            frame,
-            f.medium,
-            &speed,
-            r.x + 560.0,
-            cy,
-            22.0,
-            soft(),
-            Align::Left,
-        );
-        let right = r.x + r.w - PAD;
-        text(
-            frame,
-            f.heavy,
-            &percent(e.score),
-            right,
-            cy,
-            28.0,
-            WHITE,
-            Align::Right,
-        );
-        let grade = if e.full_combo {
-            format!("FC  {}", e.grade)
-        } else {
-            e.grade.clone()
-        };
-        text(
-            frame,
-            f.bold,
-            &grade,
-            right - 150.0,
-            cy,
-            24.0,
-            YELLOW,
-            Align::Right,
-        );
     }
 
     /// What the chosen switch changes, and when you'd want that.
@@ -1165,7 +830,11 @@ impl OnlineScreen {
             (Cap::Text("START"), "Select"),
             (
                 Cap::Text("BACK"),
-                if self.launcher { "Profiles" } else { "Songs" },
+                if self.launcher {
+                    "Profiles"
+                } else {
+                    "Leaderboards"
+                },
             ),
         ] {
             x = ui::key_hint(ctx, frame, &look::HINTS, x, cy, (cap, false, what)) + 40.0;

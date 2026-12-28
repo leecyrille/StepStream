@@ -38,7 +38,7 @@
 //! player's Up/Down changes their own chart (each defaults to the chart
 //! closest to their own nominal).
 
-mod menu;
+pub(super) mod menu;
 
 use std::cell::RefCell;
 use std::collections::HashMap;

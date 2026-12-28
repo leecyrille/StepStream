@@ -29,6 +29,7 @@
 pub mod attract;
 pub mod folders;
 pub mod gameplay;
+pub mod leaderboards;
 pub mod menu;
 pub mod modifiers;
 pub mod offset;
@@ -51,6 +52,7 @@ use crate::app::{Ctx, Input};
 
 pub use attract::AttractScreen;
 pub use gameplay::{GameplayScreen, PlayRequest, PracticeRequest};
+pub use leaderboards::LeaderboardsScreen;
 pub use menu::MenuScreen;
 pub use modifiers::ModifiersScreen;
 pub use offset::OffsetScreen;
@@ -84,7 +86,9 @@ pub enum Next {
     PlayerOptions(PlayRequest),
     Results(Box<ResultsData>),
     Training,
-    /// Online rankings of a song, or the account without one.
+    /// The online leaderboards, on a song of the wheel if there is one.
+    Leaderboards(Option<Box<online::Target>>),
+    /// The online account, opened from the leaderboards of that song.
     Online(Option<Box<online::Target>>),
     /// A profile's online account, from the launcher; `true` starts signing in.
     OnlineAccount(String, bool),
@@ -104,6 +108,7 @@ pub enum Screen {
     Settings(Box<SettingsScreen>),
     Offset(Box<OffsetScreen>),
     Training(Box<TrainingScreen>),
+    Leaderboards(Box<LeaderboardsScreen>),
     Online(Box<OnlineScreen>),
     /// Traditional menu: play style.
     Style(Box<StyleScreen>),
@@ -163,6 +168,9 @@ impl Screen {
             Next::Settings => Screen::Settings(Box::new(SettingsScreen::new(ctx, None))),
             Next::SettingsTab(t) => Screen::Settings(Box::new(SettingsScreen::new(ctx, Some(t)))),
             Next::Training => Screen::Training(Box::new(TrainingScreen::new(ctx))),
+            Next::Leaderboards(t) => {
+                Screen::Leaderboards(Box::new(LeaderboardsScreen::new(ctx, t.map(|t| *t))))
+            }
             Next::Online(t) => Screen::Online(Box::new(OnlineScreen::new(ctx, t.map(|t| *t)))),
             Next::OnlineAccount(name, sign_in) => {
                 Screen::Online(Box::new(OnlineScreen::account_of(ctx, &name, sign_in)))
@@ -278,6 +286,7 @@ impl Screen {
                 s.show_visualizer(ctx, renderer);
                 next
             }
+            Screen::Leaderboards(s) => s.update(ctx, inputs, renderer),
             Screen::Online(s) => s.update(ctx, inputs, renderer),
             Screen::Style(s) => s.update(ctx, inputs),
             Screen::Options(s) => s.update(ctx, inputs),
@@ -296,6 +305,7 @@ impl Screen {
             Screen::Settings(s) => s.draw(ctx, frame),
             Screen::Offset(s) => s.draw(ctx, frame),
             Screen::Training(s) => s.draw(ctx, frame),
+            Screen::Leaderboards(s) => s.draw(ctx, frame),
             Screen::Online(s) => s.draw(ctx, frame),
             Screen::Style(s) => s.draw(ctx, frame),
             Screen::Options(s) => s.draw(ctx, frame),
@@ -321,7 +331,9 @@ impl Screen {
             Screen::Menu(_) | Screen::Style(_) | Screen::Preset(_) | Screen::Profile(_) => {
                 GameScreen::Menu
             }
-            Screen::Wheel(_) | Screen::Options(_) | Screen::Online(_) => GameScreen::Select,
+            Screen::Wheel(_) | Screen::Options(_) | Screen::Leaderboards(_) | Screen::Online(_) => {
+                GameScreen::Select
+            }
             Screen::Gameplay(_) => GameScreen::Gameplay,
             Screen::Training(t) if t.playing() => GameScreen::Gameplay,
             Screen::Training(_) => GameScreen::Select,
@@ -350,6 +362,7 @@ impl Screen {
             Screen::Options(s) => s.leave(renderer),
             Screen::Attract(s) => s.leave(ctx, renderer),
             Screen::Menu(s) => s.leave(ctx),
+            Screen::Leaderboards(s) => s.leave(ctx, renderer),
             Screen::Preset(_)
             | Screen::Profile(_)
             | Screen::Settings(_)
