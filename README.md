@@ -259,6 +259,10 @@ At 60 Hz a 720p video held 60.
 
 #### Next to OutFox, ITGmania and StepMania on the same Pi
 
+**We are repeating this test with a normal song, so these numbers will change.** This one used a chart full of mines as a
+worst case and each game's default settings, and a video from Batocera's screensaver may have been playing behind the
+games. It doesn't mean StepStream is the fastest everywhere: on a small office PC, OutFox was faster.
+
 All four games on the same **Raspberry Pi 4 with 4 GB of RAM, overclocked to 2.1 GHz** (graphics 750 MHz), with the same settings:
 
 <picture>
