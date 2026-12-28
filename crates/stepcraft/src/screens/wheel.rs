@@ -647,10 +647,33 @@ impl WheelScreen {
             }
             folders = None;
         }
+        // A song somebody asked for, wherever it is listed.
+        let jump = ctx.wheel_memory.jump.take();
+        let mut overrides = vec![None; session.players()];
+        let mut overrides_song = None;
+        if let Some(j) = &jump {
+            let found = wheel.select_song(&j.song_id)
+                || {
+                    wheel.set_group(0);
+                    wheel.select_song(&j.song_id)
+                }
+                || {
+                    // Outside the players' levels.
+                    wheel.set_show_all(true);
+                    wheel.select_song(&j.song_id)
+                };
+            if found {
+                folders = None;
+                let songs = &wheel.library().songs;
+                overrides_song = songs.iter().position(|s| s.id == j.song_id);
+                if let Some(o) = overrides.get_mut(j.player) {
+                    *o = j.chart;
+                }
+            }
+        }
         if ctx.args.autoplay {
             folders = None;
         }
-        let players = session.players();
         let double_tap = f64::from(g.double_tap_ms) / 1000.0;
         let mut w = WheelScreen {
             wheel,
@@ -659,8 +682,8 @@ impl WheelScreen {
             skills,
             badges,
             style,
-            overrides: vec![None; players],
-            overrides_song: None,
+            overrides,
+            overrides_song,
             flow,
             last_scroll: None,
             last_diff: None,
