@@ -41,7 +41,7 @@ StepStream writes is under `/userdata`, so Batocera upgrades keep it.
    (Use the IP address from Main menu > Network if `batocera.local` isn't found.)
 3. Run the installer:
    ```
-   curl -fsSL https://raw.githubusercontent.com/leecyrille/StepStream/main/packaging/install.sh | bash
+   curl -fsSL https://stepstreamgame.com/install.sh | bash
    ```
    It downloads the right build for the machine, installs it into Ports with its own songs, adds the
    16 free starter songs to `/userdata/roms/stepcraft` and the

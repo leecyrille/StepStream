@@ -11,6 +11,9 @@ anything else installed first. StepStream comes with its own songs and keeps its
 | Steam Deck, Bazzite, Fedora | [the .flatpak](#steam-deck-bazzite-and-fedora) |
 | Any other Linux, or not sure | [one command](#one-command-for-all-of-them) |
 
+The .deb and .flatpak files come with every release after 20261227_2126. If a link says "Not Found", that
+release isn't out yet: use the command, which works already.
+
 It needs a 64-bit system from 2022 or newer: Ubuntu 22.04, Linux Mint 21, Debian 12, Raspberry Pi OS
 from late 2023 (64-bit), or later ones. RetroPie's own image is 32-bit, so StepStream can't run on it:
 use Raspberry Pi OS (64-bit) or Batocera instead.
@@ -46,13 +49,13 @@ It keeps its settings, scores and songs in `~/.var/app/com.stepstreamgame.StepSt
 Open a terminal, paste this and press Enter:
 
 ```
-wget -qO- https://raw.githubusercontent.com/leecyrille/StepStream/main/packaging/install.sh | bash
+wget -qO- https://stepstreamgame.com/install.sh | bash
 ```
 
 If it says `wget` is not found, use this one:
 
 ```
-curl -fsSL https://raw.githubusercontent.com/leecyrille/StepStream/main/packaging/install.sh | bash
+curl -fsSL https://stepstreamgame.com/install.sh | bash
 ```
 
 It works out by itself what it runs on, PC or Raspberry Pi, Batocera or not, and installs the version for
@@ -69,7 +72,7 @@ To have the cabinet start StepStream by itself, with everyone as Guest and no bu
 1. Install StepStream and open it once. Set up the pads or buttons in Settings > Controls.
 2. Run the command with `--kiosk` and the number of pads, `1`, `2` or `all`:
    ```
-   wget -qO- https://raw.githubusercontent.com/leecyrille/StepStream/main/packaging/install.sh | bash -s -- --kiosk 1
+   wget -qO- https://stepstreamgame.com/install.sh | bash -s -- --kiosk 1
    ```
 3. Turn on automatic login in the system's settings, under Users, so that nobody has to type a password
    when the cabinet is switched on.
