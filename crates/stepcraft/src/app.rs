@@ -309,6 +309,8 @@ pub enum Request {
     TextInput(bool),
     /// Put a text on the clipboard.
     Clipboard(String),
+    /// Hand over what is on the clipboard (a Paste button).
+    Paste,
 }
 
 /// Recent motion from one mouse (Settings' live meter).
@@ -426,6 +428,12 @@ pub struct Ctx {
     pub text: Vec<TextKey>,
     /// Text input is on: the keyboard types instead of driving actions.
     pub text_active: bool,
+    /// The screen takes a pasted text while nothing is being typed; it is put
+    /// in `pasted`.
+    pub takes_paste: bool,
+    pub pasted: Option<String>,
+    /// Looks for song folders that come and go.
+    pub watch: crate::net::Watch,
     /// Raw presses this frame (for press-to-bind).
     pub raw: Vec<RawPress>,
     /// The side each player's last press spoke for ([`crate::sides`]).
@@ -551,6 +559,9 @@ impl Ctx {
             pointer: Pointer::default(),
             text: Vec::new(),
             text_active: false,
+            takes_paste: false,
+            pasted: None,
+            watch: Default::default(),
             raw: Vec::new(),
             hands: [None; 4],
             stays: [false; 4],
@@ -773,6 +784,89 @@ impl Ctx {
         }
     }
 
+    /// How the player knows a song folder: the address of a network one, else
+    /// its path.
+    pub fn folder_name(root: &Path) -> String {
+        stepcraft_config::netpath::Address::of(root)
+            .map_or_else(|| root.display().to_string(), |a| a.text())
+    }
+
+    /// Says so when song folders went away or came back with this scan.
+    fn tell_folders(&mut self, before: &[crate::library::RootInfo]) {
+        let was = |r: &crate::library::RootInfo| before.iter().find(|b| b.path == r.path);
+        let gone =
+            self.library.roots.iter().find(|r| {
+                r.waiting > 0 && r.fail.is_some() && was(r).is_none_or(|b| b.fail != r.fail)
+            });
+        let back = self
+            .library
+            .roots
+            .iter()
+            .find(|r| r.found && was(r).is_some_and(|b| b.fail.is_some() && b.waiting > 0));
+        let songs = |n: usize| {
+            if n == 1 {
+                "1 song".into()
+            } else {
+                format!("{n} songs")
+            }
+        };
+        let (text, err) = match (gone, back) {
+            (Some(r), _) => (
+                format!(
+                    "Can't reach {}: {} hidden until it's back",
+                    Self::folder_name(&r.path),
+                    songs(r.waiting)
+                ),
+                true,
+            ),
+            (None, Some(r)) => (
+                format!("{} is back: {}", Self::folder_name(&r.path), songs(r.songs)),
+                false,
+            ),
+            (None, None) => return,
+        };
+        self.vis_tag = Some((text, err, self.now + 8.0));
+    }
+
+    /// The song folders that could be read last time: looking into one that is
+    /// off takes long.
+    pub fn readable_roots(&self) -> Vec<PathBuf> {
+        let gone = |p: &PathBuf| {
+            self.library
+                .roots
+                .iter()
+                .any(|r| r.path == *p && r.fail.is_some())
+        };
+        let all = self.scanned_roots.iter();
+        all.filter(|p| !gone(p)).cloned().collect()
+    }
+
+    /// Looks after the song folders while no song is played: true when one
+    /// came back or went away, so it's time for a scan.
+    fn folders_changed(&mut self) -> bool {
+        if self.scan.is_some() || self.scripted {
+            return false;
+        }
+        let roots: Vec<_> = self
+            .library
+            .roots
+            .iter()
+            .map(|r| (r.path.clone(), r.fail.clone()))
+            .collect();
+        self.watch.due(self.now, self.store.dir(), &roots)
+    }
+
+    /// The song's folder doesn't answer: says so over the wheel. Its songs go
+    /// when the next look finds the computer gone.
+    pub fn unreachable_song(&mut self, title: &str) {
+        self.watch.hurry();
+        self.notice = Some(Notice {
+            title: "Can't reach this song".into(),
+            detail: format!("{title}: its network folder isn't answering"),
+            until: self.now + Notice::SECONDS,
+        });
+    }
+
     /// Replaces the song library (screens rebuild from it next frame).
     pub fn set_library(&mut self, library: SongLibrary) {
         self.library = library;
@@ -785,9 +879,12 @@ impl Ctx {
             return;
         };
         let (lib, done) = scan.poll();
-        if let Some(lib) = lib {
-            self.set_library(lib);
+        let before = std::mem::take(&mut self.library.roots);
+        match lib {
+            Some(lib) => self.set_library(lib),
+            None => self.library.roots = before.clone(),
         }
+        self.tell_folders(&before);
         if done {
             self.scan = None;
             crate::rescore::stamp_steps(&mut self.store, &self.library);
@@ -955,6 +1052,19 @@ impl Ctx {
     /// The play mode in use (SOLO before one is picked).
     pub fn mode(&self) -> PlayMode {
         self.session.as_ref().map_or(PlayMode::Solo, |s| s.mode)
+    }
+
+    /// Text from the clipboard: into the field being typed in, else to the
+    /// screen. One line, because every field here is.
+    fn paste(&mut self, text: &str) {
+        let Some(line) = text.lines().map(str::trim).find(|l| !l.is_empty()) else {
+            return;
+        };
+        if self.text_active {
+            self.text.push(TextKey::Char(line.to_string()));
+        } else {
+            self.pasted = Some(line.to_string());
+        }
     }
 
     /// Turns text input on or off (the app starts/stops SDL text input).
@@ -1860,6 +1970,21 @@ pub fn run(args: PlayArgs) -> Result<()> {
                     wheel_x += x * sign;
                     mouse.last_motion = now_s;
                 }
+                Event::KeyDown {
+                    keycode: Some(Keycode::V),
+                    keymod,
+                    ..
+                } if (ctx.text_active || ctx.takes_paste)
+                    && keymod.intersects(
+                        sdl3::keyboard::Mod::LCTRLMOD
+                            | sdl3::keyboard::Mod::RCTRLMOD
+                            | sdl3::keyboard::Mod::LGUIMOD
+                            | sdl3::keyboard::Mod::RGUIMOD,
+                    ) =>
+                {
+                    ctx.paste(&video.clipboard().clipboard_text().unwrap_or_default());
+                    continue;
+                }
                 Event::TextInput { text, .. } if ctx.text_active => {
                     ctx.text.push(TextKey::Char(text.clone()));
                 }
@@ -2159,6 +2284,10 @@ pub fn run(args: PlayArgs) -> Result<()> {
         ctx.timing.set_paused(playing);
         if screen.takes_library() {
             ctx.poll_scan();
+            if ctx.folders_changed() {
+                log::info!("a song folder came or went");
+                rescan(&mut ctx);
+            }
         }
         // The visualizer benchmark: offered on menus (never mid-song), and
         // the offer takes the input while it's up.
@@ -2171,7 +2300,9 @@ pub fn run(args: PlayArgs) -> Result<()> {
         } else {
             &inputs
         };
+        ctx.takes_paste = false;
         let next = screen.update(&mut ctx, shown, &mut renderer);
+        ctx.pasted = None;
         ctx.visualizer.after_frame();
         // In a kiosk nothing the players press closes the game: it starts
         // over instead, as it does when they are gone.
@@ -2237,6 +2368,9 @@ pub fn run(args: PlayArgs) -> Result<()> {
                         pipeline.resolver.mode(),
                         input.devices(),
                     );
+                }
+                Request::Paste => {
+                    ctx.paste(&video.clipboard().clipboard_text().unwrap_or_default());
                 }
                 Request::Clipboard(text) => {
                     if let Err(e) = video.clipboard().set_clipboard_text(&text) {

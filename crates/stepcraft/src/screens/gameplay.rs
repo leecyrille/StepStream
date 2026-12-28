@@ -896,6 +896,12 @@ impl GameplayScreen {
             .get(request.song)
             .cloned()
             .context("song index out of range")?;
+        // Reads it ahead on a thread, so a network folder that went away
+        // can't freeze the game.
+        if crate::net::is_network(&meta.file) && !crate::net::answers(&meta.file) {
+            ctx.unreachable_song(&meta.summary.title);
+            anyhow::bail!("{} doesn't answer", meta.file.display());
+        }
         // No playable audio: say so and stay on the wheel rather than play
         // a silent chart.
         let music = match playable_music(&meta) {

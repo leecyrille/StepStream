@@ -399,6 +399,7 @@ How others do it:
 - **Pads that stay put.** Dance pads are tied to their USB VID/PID, Xbox controllers keep their own slots, and the keyboard always works. Unplugging something never shuffles the players.
 - **1 to 4 players**, singles and doubles, each with their own speed, difficulty and colour.
 - **Reads what you already have:** StepMania 5, ITGmania and OutFox song folders (`.sm` and `.ssc`), note skins, judgment graphics, fonts and backgrounds.
+- **Songs from anywhere:** pick folders with a pad, mouse or keyboard, on this computer, a USB stick or another computer on your network.
 - **Looks good:** a live projectM visualizer (MilkDrop, the classic from Winamp) behind everything, song videos, whole-song previews, an attract mode that plays your most played songs when nobody is there, and a clean neon theme where every colour can be changed.
 - **Cabinet lights:** StepMania's SextetStream (file, pipe or serial), WLED and E1.31 / sACN.
 - **Scriptable:** a built-in MCP server lets a local AI agent change any setting, and `.stepcraft` files move all settings (and songs) between machines.
@@ -596,10 +597,18 @@ the desktop and in the Start menu on Windows (via PowerShell), `.desktop` files 
 the applications menu and on the desktop elsewhere.
 
 Song folders come from `settings.machine.<platform>.library.song_roots` plus any
-`--songs`; add several (a Dropbox or Google Drive folder works like any other) in
-Settings > Songs or with the MCP tools `song_roots_list` / `song_roots_add` /
+`--songs`; add several (a Dropbox or Google Drive folder works like any other) with the folder
+picker in Settings > Songs or with the MCP tools `song_roots_list` / `song_roots_add` /
 `song_roots_remove`. A song that is in two folders (same simfile, or same pack, title,
-artist and charts) is shown once, from the folder listed first. A song's audio is its
+artist and charts) is shown once, from the folder listed first.
+
+A folder on another computer or a NAS works on Windows, Linux and Batocera: the picker finds the
+computers on your network, lists their shared folders and signs in where one asks for it. You can also
+type or paste a path like `\\nas\songs` or `smb://nas/songs`. If that computer is off, the game starts as
+usual without its songs, and they come back when it does. Linux needs `mount.cifs` (Batocera has it) or `gio`
+with the SMB backend (Ubuntu and other GNOME systems have it).
+
+A song's audio is its
 `#MUSIC` file (any letter case), else the first audio file in its folder, as in
 StepMania; songs with no audio at all (e.g. a clone of a pack without its `.opus`
 files) are left off the wheel and counted in the Settings > Songs header ("N missing

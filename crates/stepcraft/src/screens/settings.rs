@@ -32,8 +32,10 @@ use stepcraft_render::{
     NotefieldView, Quant, Rect,
 };
 
+use super::folders::{FolderPicker, Outcome};
 use super::Next;
 use crate::app::{Ctx, Input, Request, TextKey};
+use crate::net::Fail;
 use crate::pace::Detail;
 use crate::theme::{self, pal, H, W};
 use crate::ui::{self, hit, Dir};
@@ -386,9 +388,11 @@ pub struct SettingsScreen {
     slot: u8,
     layer: BindingLayer,
     listen: Option<Listen>,
-    /// Text being typed: a folder (Library "+ Add folder") or a colour.
+    /// The folder picker (Library "+ Add folder"), over everything else.
+    picker: Option<Box<FolderPicker>>,
+    /// Text being typed: a colour or a lights output.
     entry: Option<String>,
-    /// The row the text goes to (`AddRoot` or a colour row).
+    /// The row the text goes to (`LightsAdd` or a colour row).
     entry_row: RowId,
     devices: Vec<(Option<String>, String)>,
     message: Option<(String, f64, bool)>,
@@ -433,8 +437,9 @@ impl SettingsScreen {
             slot: 1,
             layer: BindingLayer::Game,
             listen: None,
+            picker: None,
             entry: None,
-            entry_row: RowId::AddRoot,
+            entry_row: RowId::LightsAdd,
             devices,
             message: None,
             confirm_reset: false,
@@ -755,11 +760,24 @@ impl SettingsScreen {
                             "Up to date".to_string(),
                             pal().judgment_great,
                         ),
-                        Some(_) => (
+                        // Not looked at yet since the start.
+                        Some(i) if i.fail.is_none() => (
                             "\u{2014}".to_string(),
-                            "Not found".to_string(),
-                            pal().judgment_miss,
+                            "Looking\u{2026}".to_string(),
+                            pal().judgment_perfect,
                         ),
+                        Some(i) => {
+                            let net = folder_kind(&shown) == NETWORK;
+                            let status = i.fail.as_ref().map_or("Not found", |f| f.status(net));
+                            (
+                                match i.waiting {
+                                    0 => "\u{2014}".to_string(),
+                                    n => format!("{} hidden", plural(n, "song")),
+                                },
+                                status.to_string(),
+                                pal().judgment_miss,
+                            )
+                        }
                         None => (
                             "\u{2014}".to_string(),
                             "Not scanned".to_string(),
@@ -774,6 +792,9 @@ impl SettingsScreen {
                         kind =
                             format!("{kind} \u{b7} {} hidden", plural(i.duplicates, "duplicate"));
                     }
+                    if info.is_some_and(|i| i.fail == Some(Fail::SignIn)) {
+                        kind.push_str(" \u{b7} add it again to sign in");
+                    }
                     if let Some(i) = info.filter(|i| i.missing_audio > 0) {
                         kind = format!("{kind} \u{b7} {} missing audio", i.missing_audio);
                     }
@@ -787,7 +808,7 @@ impl SettingsScreen {
                         fixed,
                     }
                 };
-                let dir = ctx.store.dir().to_path_buf();
+                let full = ctx.store.song_roots();
                 let mut rows: Vec<Row> = m
                     .library
                     .song_roots
@@ -797,7 +818,7 @@ impl SettingsScreen {
                         row(
                             RowId::Root(i),
                             "",
-                            folder(i + 1, r.clone(), dir.join(r), false),
+                            folder(i + 1, r.clone(), full[i].clone(), false),
                         )
                     })
                     .collect();
@@ -834,26 +855,13 @@ impl SettingsScreen {
                         ));
                     }
                 }
-                rows.push(
-                    match self
-                        .entry
-                        .as_ref()
-                        .filter(|_| self.entry_row == RowId::AddRoot)
-                    {
-                        Some(t) => row(
-                            RowId::AddRoot,
-                            "New folder",
-                            Kind::Entry { value: t.clone() },
-                        ),
-                        None => row(
-                            RowId::AddRoot,
-                            "",
-                            Kind::Button {
-                                label: "+ Add folder\u{2026}".into(),
-                            },
-                        ),
+                rows.push(row(
+                    RowId::AddRoot,
+                    "",
+                    Kind::Button {
+                        label: "+ Add folder\u{2026}".into(),
                     },
-                );
+                ));
                 let missing = ctx.library.stats.missing_audio;
                 rows.push(row(
                     RowId::HideNoAudio,
@@ -1815,7 +1823,7 @@ impl SettingsScreen {
             return;
         }
         if self.opt.packs.is_none() {
-            let packs = job::list_packs(&ctx.scanned_roots);
+            let packs = job::list_packs(&ctx.readable_roots());
             if !packs.iter().any(|p| Some(&p.path) == self.opt.sel.as_ref()) {
                 self.opt.sel = packs.first().map(|p| p.path.clone());
             }
@@ -2560,11 +2568,7 @@ impl SettingsScreen {
                     }
                 }
             }
-            (RowId::AddRoot, Kind::Button { .. }) => {
-                self.entry = Some(String::new());
-                self.entry_row = RowId::AddRoot;
-                ctx.set_text_input(true);
-            }
+            (RowId::AddRoot, _) => self.picker = Some(Box::new(FolderPicker::new(ctx))),
             (RowId::PlayerColor(_) | RowId::ThemeColor(_), Kind::Swatch { hex, .. }) => {
                 self.entry = Some(hex.clone());
                 self.entry_row = row.id;
@@ -2606,7 +2610,6 @@ impl SettingsScreen {
                     self.confirm_reset = true;
                 }
             }
-            (RowId::AddRoot, Kind::Entry { .. }) => self.finish_entry(ctx, true),
             (RowId::Rescan, _) => {
                 ctx.requests.push(Request::Rescan);
                 self.say("Rescanning song folders", false);
@@ -2737,26 +2740,22 @@ impl SettingsScreen {
                     false,
                 );
             }
-            return;
         }
-        let path = std::path::Path::new(t);
-        let abs = if path.is_absolute() {
-            path.to_path_buf()
-        } else {
-            ctx.store.dir().join(path)
-        };
-        if !abs.is_dir() {
-            self.say(format!("Not a folder: {}", abs.display()), true);
+    }
+
+    /// A folder from the picker.
+    fn add_root(&mut self, ctx: &mut Ctx, folder: String) {
+        let picked = stepcraft_config::netpath::resolve(ctx.store.dir(), &folder);
+        if ctx.store.song_roots().contains(&picked) {
+            // Picked again after signing in, for one.
+            ctx.requests.push(Request::Rescan);
+            self.say("That folder is in the list already; looking again", false);
             return;
         }
         let mut roots = ctx.store.machine().library.song_roots;
-        if roots.iter().any(|r| r == t) {
-            self.say("That folder is already listed", true);
-            return;
-        }
-        roots.push(t.to_string());
+        roots.push(folder.clone());
         self.set_roots(ctx, roots);
-        self.say(format!("Added {t}; rescanning"), false);
+        self.say(format!("Added {folder}; reading its songs"), false);
     }
 
     // ---- input ------------------------------------------------------------------------
@@ -2899,6 +2898,17 @@ impl SettingsScreen {
                 Ok(()) => self.say(format!("CoinOps export done: {}", out.display()), false),
                 Err(e) => self.say(e, true),
             }
+        }
+        if let Some(p) = &mut self.picker {
+            let done = p.update(ctx, inputs);
+            if done != Outcome::Open {
+                self.picker = None;
+                self.repeat = None;
+            }
+            if let Outcome::Picked(folder) = done {
+                self.add_root(ctx, folder);
+            }
+            return Next::Stay;
         }
         if self.entry.is_some() {
             self.update_text(ctx);
@@ -3245,6 +3255,10 @@ impl SettingsScreen {
     // ---- drawing ----------------------------------------------------------------------
 
     pub fn draw(&self, ctx: &Ctx, frame: &mut Frame<'_>) {
+        if let Some(p) = &self.picker {
+            p.draw(ctx, frame);
+            return;
+        }
         let f = &ctx.fonts;
         theme::backdrop(frame);
         ui::visualizer_lines(frame, [1200.0, 560.0], 1.3, [900.0, 2000.0]);
@@ -3984,14 +3998,11 @@ impl SettingsScreen {
                 frame.round_rect(tr, 10.0, pal().row);
                 frame.round_border(tr, 10.0, 2.0, pal().accent);
                 let colour = row.id.color_path().is_some();
-                let lights = row.id == RowId::LightsAdd;
                 let shown = if value.is_empty() {
                     if colour {
                         "Type a colour like #EC008C, Enter saves it"
-                    } else if lights {
-                        "sextet:COM3  \u{b7}  sextet-file:PATH  \u{b7}  wled:192.168.1.50/60  \u{b7}  e131:multicast/1/170  \u{b7}  pacto"
                     } else {
-                        "Type a folder path (a Dropbox or Google Drive folder works), Enter adds it"
+                        "sextet:COM3  \u{b7}  sextet-file:PATH  \u{b7}  wled:192.168.1.50/60  \u{b7}  e131:multicast/1/170  \u{b7}  pacto"
                     }
                 } else {
                     value
@@ -4545,6 +4556,8 @@ fn plural(n: usize, what: &str) -> String {
     }
 }
 
+const NETWORK: &str = "Network folder";
+
 /// What kind of folder a song root looks like, from its path.
 fn folder_kind(path: &str) -> &'static str {
     let p = path.to_lowercase().replace('\\', "/");
@@ -4556,8 +4569,8 @@ fn folder_kind(path: &str) -> &'static str {
         "OneDrive (synced folder)"
     } else if p.contains("icloud") {
         "iCloud Drive"
-    } else if p.starts_with("//") {
-        "Network folder"
+    } else if p.starts_with("//") || p.starts_with("smb://") {
+        NETWORK
     } else {
         "Local folder"
     }

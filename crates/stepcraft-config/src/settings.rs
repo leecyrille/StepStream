@@ -981,7 +981,9 @@ impl Default for MachineAudio {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct MachineLibrary {
-    /// Song folders. Relative paths resolve against the config directory.
+    /// Song folders. Relative paths resolve against the config directory;
+    /// `\\computer\share\folder` and `smb://computer/share/folder` are network
+    /// folders.
     pub song_roots: Vec<String>,
     /// More note skin folders besides `<config>/NoteSkins/dance`, e.g. a
     /// StepMania / ITGmania / OutFox install's `NoteSkins` folder.

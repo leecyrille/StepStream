@@ -62,7 +62,6 @@ use crate::app::{Ctx, Input, Session, TextKey};
 use crate::images::{Decode, ImageLoader, Job, TextureCache};
 use crate::library::{MenuPick, SongMeta};
 use crate::logo_colors::{LogoColors, LogoFade};
-use crate::songart;
 use crate::theme::{self, pal, player_color, rgb8, H, W};
 use crate::ui::{self, hit, Cap};
 use crate::visualizer;
@@ -199,7 +198,7 @@ impl PackArt {
         let banner = songs
             .first()
             .and_then(|&i| ctx.library.songs[i].dir.parent()?.parent())
-            .and_then(songart::find_pack_banner);
+            .and_then(|d| ctx.library.pack_banner(d));
         // One song with a banner from each of the first packs.
         let mut pick: Vec<usize> = Vec::new();
         let mut packs: Vec<&str> = Vec::new();
@@ -237,11 +236,11 @@ impl PackArt {
             .collect();
         dirs.sort_by_cached_key(|d| d.to_string_lossy().to_lowercase());
         dirs.dedup();
-        let mut banner = dirs.iter().find_map(|d| songart::find_pack_banner(d));
+        let mut banner = dirs.iter().find_map(|d| ctx.library.pack_banner(d));
         if banner.is_none() && dirs.len() > 1 {
             let parent = dirs[0].parent();
             if parent.is_some() && dirs.iter().all(|d| d.parent() == parent) {
-                banner = parent.and_then(songart::find_pack_banner);
+                banner = parent.and_then(|d| ctx.library.pack_banner(d));
             }
         }
         let mut pick: Vec<usize> = songs
@@ -1371,7 +1370,13 @@ impl WheelScreen {
         if now {
             self.checked = cur;
             if let Some(song) = cur {
-                if !ctx.library.songs[song].file.is_file() {
+                let meta = &ctx.library.songs[song];
+                if !crate::net::answers(&meta.file) {
+                    if crate::net::is_network(&meta.file) {
+                        let title = meta.summary.title.clone();
+                        ctx.unreachable_song(&title);
+                        return false;
+                    }
                     ctx.remove_missing_song(song);
                     self.reload_library(ctx);
                     return false;
@@ -1390,7 +1395,11 @@ impl WheelScreen {
             let spawned = std::thread::Builder::new()
                 .name("song-check".into())
                 .spawn(move || {
-                    let _ = tx.send(file.is_file());
+                    // A pack that can't be read either is a network folder or
+                    // a stick that went away: the next scan sorts that out.
+                    let pack = file.parent().and_then(|d| d.parent());
+                    let deleted = !file.is_file() && pack.is_some_and(|p| p.is_dir());
+                    let _ = tx.send(!deleted);
                 });
             if spawned.is_ok() {
                 self.checking = Some((id, rx));
