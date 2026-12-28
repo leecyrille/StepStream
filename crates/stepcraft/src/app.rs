@@ -1850,6 +1850,11 @@ pub fn run(args: PlayArgs) -> Result<()> {
     let mut inputs: Vec<Input> = Vec::new();
     let mut fps_frames = 0u32;
     let mut late = crate::pace::LateFrames::default();
+    let mut frame_log = ctx
+        .args
+        .frame_log
+        .as_deref()
+        .and_then(crate::fps::FrameLog::create);
     let gpu = renderer.adapter_info().name;
     let mut last_used = last_frame;
     let mut held = crate::lights::Held::default();
@@ -2596,6 +2601,9 @@ pub fn run(args: PlayArgs) -> Result<()> {
         }
 
         fps_frames += 1;
+        if let Some(log) = frame_log.as_mut() {
+            log.frame(frame_start);
+        }
         if frame_start - fps_since >= 5.0 {
             let (n_late, longest) = late.take();
             log::debug!(
