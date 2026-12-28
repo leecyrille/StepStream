@@ -1695,6 +1695,18 @@ rate, on by default). The target is `target_fps`, at most the display's rate wit
   tries everything again. "No videos" is remembered apart from the visualizer's steps.
 - The log (debug) says every 5 s how many frames came late and the longest one.
 
+### Little memory
+Lee, Dec 28, 2026: "we can suggest setting it to visualizer only automatically if they have low RAM?"
+- On a computer with under 1.5 GB of memory (under 2.5 GB on Windows, which needs more for itself) the menus ask once:
+  "Use the visualizer instead of videos?", **Use the visualizer** / **Keep videos**. Yes sets
+  `video.song_background = visualizer_only`; Back means no. Nothing changes without an answer.
+- Not asked: when it is set to that already, on the Low tier, without FFmpeg (no videos play then), in a kiosk, and in
+  runs that drive themselves. It comes before the benchmark's offer and never during a song.
+- The answer is kept in `<config>/memory.json` with the memory size, so a computer with another size is asked again.
+- Why: on a Raspberry Pi 4 at 1080p the game adds 381 MB with a picture, 370 MB with the visualizer and 548 MB with a
+  video (Dec 2026). The limits are estimates from that, until the game has been measured with 1 GB.
+- `STEPCRAFT_MEMORY_MB=900` pretends a size, to see it. Code: `crates/stepcraft/src/memory.rs`; the card is `offer.rs`.
+
 ### Visualizer quality
 Decided with Lee (Dec 2026); the reasons are kept in
 `crates/stepcraft/src/visualizer/quality.rs`.

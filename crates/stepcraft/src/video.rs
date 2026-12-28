@@ -277,6 +277,11 @@ fn ffmpeg_path() -> Option<PathBuf> {
         .clone()
 }
 
+/// Whether songs' videos can play at all here.
+pub fn can_play() -> bool {
+    ffmpeg_path().is_some()
+}
+
 enum Msg {
     /// What the frames are to be shown in; comes before the first.
     Colors(VideoColors),

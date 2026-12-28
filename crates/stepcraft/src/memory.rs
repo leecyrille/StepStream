@@ -1,0 +1,184 @@
+//! Little memory: suggesting the visualizer instead of song videos
+//! (docs/SPEC.md "Little memory").
+//!
+//! Measured on a Raspberry Pi 4 at 1080p (Dec 2026, release 20261228_0549),
+//! memory the game adds: a picture behind the song 381 MB, the visualizer
+//! 370 MB, a video 548 MB, because FFmpeg decodes it beside the game.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use stepcraft_config::{ConfigStore, Quality, SongBackground};
+
+use crate::offer::Words;
+
+/// Computers with less than this are asked, MB. An estimate until the game
+/// has been measured with 1 GB: beside the system, a computer sold with 1 GB
+/// has little more left than a video takes. Windows needs more for itself, so
+/// there one with 2 GB is asked too.
+const LITTLE_MB: u64 = if cfg!(windows) { 2560 } else { 1536 };
+
+/// Where the answer is kept, in the config folder.
+const FILE: &str = "memory.json";
+
+/// For trying it out: pretends this many MB, and asks in runs that drive
+/// themselves too.
+pub const PRETEND_ENV: &str = "STEPCRAFT_MEMORY_MB";
+
+/// The memory size the question was answered for.
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Answered {
+    gb: Option<u64>,
+}
+
+fn file(config_dir: &Path) -> PathBuf {
+    config_dir.join(FILE)
+}
+
+/// Whole GB as sold: the system keeps a part, so a 1 GB computer says 906 MB.
+fn sold_gb(mb: u64) -> u64 {
+    mb.div_ceil(1024)
+}
+
+/// The memory to suggest the visualizer for, in GB as sold, if this computer
+/// has little, its songs could play videos and nobody has answered yet.
+pub fn due(store: &ConfigStore, total_mb: Option<u64>, can_play_videos: bool) -> Option<u64> {
+    let mb = total_mb.filter(|mb| *mb > 0 && *mb < LITTLE_MB)?;
+    let videos = store.settings().video.song_background != SongBackground::VisualizerOnly
+        && store.machine().video.quality == Quality::High
+        && can_play_videos;
+    if !videos {
+        return None;
+    }
+    let gb = sold_gb(mb);
+    let answered: Answered = std::fs::read(file(store.dir()))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    (answered.gb != Some(gb)).then_some(gb)
+}
+
+/// Remembers the answer, and on a yes sets Song background to the visualizer.
+pub fn answer(store: &mut ConfigStore, gb: u64, yes: bool) {
+    let bytes = serde_json::to_vec_pretty(&Answered { gb: Some(gb) }).unwrap_or_default();
+    if let Err(e) = stepcraft_config::atomic_write(&file(store.dir()), &bytes) {
+        log::warn!("{FILE}: {e}");
+    }
+    if yes {
+        let v = serde_json::json!("visualizer_only");
+        if let Err(e) = store.set("settings.video.song_background", v) {
+            log::warn!("song background: {e}");
+        }
+    }
+}
+
+/// What the card says.
+pub fn words(gb: u64) -> Words {
+    Words {
+        title: "Use the visualizer instead of videos?".into(),
+        body: format!(
+            "This computer has {gb} GB of memory. Videos behind songs need more of it than the \
+             visualizer, and the game may slow down or close. You can switch back in \
+             Settings > Display."
+        ),
+        buttons: ["Use the visualizer", "Keep videos"],
+    }
+}
+
+/// This computer's memory in MB.
+pub fn total_mb() -> Option<u64> {
+    if let Some(v) = std::env::var_os(PRETEND_ENV) {
+        return v.to_str()?.trim().parse().ok();
+    }
+    system_mb()
+}
+
+#[cfg(windows)]
+fn system_mb() -> Option<u64> {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    // SAFETY: plain numbers, for which zero is a value.
+    let mut m: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+    m.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+    // SAFETY: `m` is a valid MEMORYSTATUSEX with its length set.
+    (unsafe { GlobalMemoryStatusEx(&mut m) } != 0).then_some(m.ullTotalPhys >> 20)
+}
+
+#[cfg(not(windows))]
+fn system_mb() -> Option<u64> {
+    parse_meminfo(&std::fs::read_to_string("/proc/meminfo").ok()?)
+}
+
+#[cfg_attr(windows, allow(dead_code))]
+fn parse_meminfo(text: &str) -> Option<u64> {
+    let rest = text.lines().find_map(|l| l.strip_prefix("MemTotal:"))?;
+    let kb: u64 = rest.split_whitespace().next()?.parse().ok()?;
+    Some(kb / 1024)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn store(dir: &Path) -> ConfigStore {
+        let mut s = ConfigStore::open(dir).unwrap();
+        s.set("settings.video.quality", json!("high")).unwrap();
+        s
+    }
+
+    #[test]
+    fn reads_the_total_from_meminfo() {
+        let pi = "MemTotal:         927916 kB\nMemFree:          101000 kB\n";
+        assert_eq!(parse_meminfo(pi), Some(906));
+        assert_eq!(parse_meminfo("MemFree: 1 kB\n"), None);
+        assert!(system_mb().is_some_and(|mb| mb > 0));
+    }
+
+    #[test]
+    fn only_little_memory_is_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = store(dir.path());
+        assert_eq!(due(&s, Some(906), true), Some(1));
+        assert_eq!(due(&s, Some(3800), true), None);
+        assert_eq!(due(&s, None, true), None);
+        // No FFmpeg: there are no videos to do without.
+        assert_eq!(due(&s, Some(906), false), None);
+    }
+
+    #[test]
+    fn yes_sets_the_visualizer_and_is_asked_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = store(dir.path());
+        answer(&mut s, 1, true);
+        let bg = |s: &ConfigStore| s.settings().video.song_background;
+        assert_eq!(bg(&s), SongBackground::VisualizerOnly);
+        // Going back to videos later is the player's choice.
+        s.set("settings.video.song_background", json!("videos_or_images"))
+            .unwrap();
+        assert_eq!(due(&s, Some(906), true), None);
+    }
+
+    #[test]
+    fn no_keeps_the_setting_and_is_asked_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = store(dir.path());
+        let before = s.settings().video.song_background;
+        answer(&mut s, 1, false);
+        assert_eq!(s.settings().video.song_background, before);
+        assert_eq!(due(&s, Some(906), true), None);
+    }
+
+    #[test]
+    fn nothing_to_ask_without_videos() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = store(dir.path());
+        s.set("settings.video.song_background", json!("visualizer_only"))
+            .unwrap();
+        assert_eq!(due(&s, Some(906), true), None);
+        s.set("settings.video.song_background", json!("videos_or_images"))
+            .unwrap();
+        s.set("settings.video.quality", json!("low")).unwrap();
+        assert_eq!(due(&s, Some(906), true), None);
+    }
+}
