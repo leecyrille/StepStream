@@ -599,6 +599,88 @@ impl Online {
         Some(id)
     }
 
+    /// Whether `profile`'s songs that aren't ranked are sent.
+    pub fn sends_tries(&self, profile: &str) -> bool {
+        let a = self.account(profile);
+        a.is_some_and(|a| a.sends_tries() && a.tries.told && !a.rename)
+    }
+
+    /// Queues a song of `profile`'s that isn't ranked. Nobody hears how it
+    /// went: it is only for the person who made the song.
+    pub fn send_try(&mut self, profile: &str, play: Play) {
+        if !self.sends_tries(profile) {
+            return;
+        }
+        let user = self.accounts.profiles[profile].user;
+        let id = self.new_id();
+        self.queue(
+            &id,
+            &Queued {
+                user,
+                path: worker::TRY.into(),
+                body: play.body,
+                chart: Some(play.chart),
+            },
+        );
+    }
+
+    /// The switch "Help song makers".
+    pub fn set_tries(&mut self, profile: &str, on: bool) {
+        let Some(a) = self.accounts.profiles.get_mut(profile) else {
+            return;
+        };
+        // Whoever finds the switch knows about it.
+        a.tries = account::Tries {
+            off: !on,
+            told: true,
+        };
+        let user = a.user;
+        if !on {
+            self.job(Job::DropTries(user));
+        }
+        self.save();
+    }
+
+    /// Call from the wheel with the names of who plays: says once that songs
+    /// that aren't ranked are sent too. It counts as said after a while in
+    /// view.
+    pub fn show_tries(&mut self, who: &[&str], now: f64) {
+        if let Some(c) = self.passed_card.as_ref().filter(|c| now < c.until) {
+            if c.tells && now > c.until - passed::SHOWN * 0.5 {
+                self.told_tries(who);
+            }
+            return;
+        }
+        if who.iter().any(|p| self.untold(p)) {
+            self.passed_card = Some(passed::Card {
+                title: "Songs you don't finish now help song makers".into(),
+                detail: "They see which steps trip players, not who. \
+                         Turn it off in your online account."
+                    .into(),
+                until: now + passed::SHOWN,
+                tells: true,
+            });
+        }
+    }
+
+    fn untold(&self, profile: &str) -> bool {
+        let a = self.account(profile);
+        a.is_some_and(|a| a.sends_tries() && !a.tries.told)
+    }
+
+    fn told_tries(&mut self, who: &[&str]) {
+        let names: Vec<&str> = who.iter().copied().filter(|p| self.untold(p)).collect();
+        if names.is_empty() {
+            return;
+        }
+        for p in names {
+            if let Some(a) = self.accounts.profiles.get_mut(p) {
+                a.tries.told = true;
+            }
+        }
+        self.save();
+    }
+
     /// The play with this id was on a keyboard, though it was sent as one on a
     /// dance pad. (Not the other way around: pads have the harder ranking.)
     pub fn played_on_keyboard(&mut self, id: &str) {

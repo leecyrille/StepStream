@@ -54,6 +54,9 @@ file name of any preset you have, or one of the four that come with the game: `T
 `Black ship` and `Cthulhu`.
 StepMania and ITGmania skip this line too.
 
+A song can also bring presets of its own: put the `.milk` files in the song's folder, and the pictures they use in a
+folder named `textures` beside them. Call them up by name with the line above. Without that line they show for the whole song.
+
 ## Use songs you already have
 
 Do you already have StepMania, ITGmania or OutFox? In StepStream Unlocked, open Settings > Songs and

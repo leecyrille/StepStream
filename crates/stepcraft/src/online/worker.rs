@@ -15,6 +15,8 @@ use super::Query;
 pub(super) const QUEUE: &str = "queue";
 /// Where plays go.
 pub(super) const PLAY: &str = "/api/play";
+/// Where songs go that aren't ranked.
+pub(super) const TRY: &str = "/api/try";
 /// Longer waits after each failure to reach the server.
 const RETRY: [u64; 4] = [15, 60, 300, 900];
 /// Requests for a screen give up sooner than the queue's.
@@ -35,6 +37,8 @@ pub(super) enum Job {
     /// This player's plays that still wait aren't to be ranked any more;
     /// `all`: what waits of their results neither.
     Drop { user: u64, all: bool },
+    /// Nor do their songs that aren't ranked go anywhere.
+    DropTries(u64),
     /// This play of this user's was on a keyboard, not on a dance pad.
     ToKeyboard(String, u64),
     /// Finish the jobs already asked for, then end.
@@ -181,7 +185,10 @@ impl Worker {
                     self.tokens = t;
                 }
                 Some(Job::Queue) => {}
-                Some(Job::Drop { user, all }) => self.drop_waiting(user, all),
+                Some(Job::Drop { user, all }) => {
+                    self.drop_waiting(user, |path| all || path == PLAY || path == TRY);
+                }
+                Some(Job::DropTries(user)) => self.drop_waiting(user, |path| path == TRY),
                 Some(Job::ToKeyboard(id, user)) => self.to_keyboard(&id, user),
                 Some(Job::Stop) => stopping = true,
                 Some(Job::Call {
@@ -229,10 +236,10 @@ impl Worker {
             .collect()
     }
 
-    fn drop_waiting(&self, user: u64, all: bool) {
+    fn drop_waiting(&self, user: u64, which: impl Fn(&str) -> bool) {
         for f in self.files() {
             let q = std::fs::read(&f).map(|b| serde_json::from_slice::<Queued>(&b));
-            if q.is_ok_and(|q| q.is_ok_and(|q| q.user == user && (all || q.path == PLAY))) {
+            if q.is_ok_and(|q| q.is_ok_and(|q| q.user == user && which(&q.path))) {
                 let _ = std::fs::remove_file(&f);
             }
         }
@@ -294,6 +301,11 @@ impl Worker {
                 .and_then(|_| (self.post)(&q.path, Some(token), &q.body, QUEUE_SECONDS));
         }
         match &result {
+            // The server answered, only not with yes: a song that isn't
+            // ranked isn't worth holding up the others.
+            Err(f) if q.path == TRY && f.status != 0 && f.status != 401 => {
+                let _ = std::fs::remove_file(file);
+            }
             Err(f) if f.passing() => {
                 let wait = RETRY[self.failures.min(RETRY.len() - 1)];
                 self.failures += 1;
@@ -364,9 +376,62 @@ mod tests {
             (q.path.as_str(), &q.body["play"]),
             ("/api/play/keyboard", &json!(5))
         );
-        w.drop_waiting(8, false);
+        w.drop_waiting(8, |p| p == PLAY);
         assert_eq!(w.files().len(), 2, "the results still go to the other PCs");
-        w.drop_waiting(8, true);
+        w.drop_waiting(8, |_| true);
         assert_eq!(w.files().len(), 1);
+    }
+    fn failed(status: u16) -> Result<Value, Failure> {
+        Err(Failure {
+            status,
+            ..Failure::offline("no")
+        })
+    }
+
+    #[test]
+    fn a_song_that_is_not_ranked_never_holds_up_the_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut w = Worker {
+            // An older server, or one in trouble.
+            post: Box::new(|path, _, _, _| match path {
+                TRY => failed(500),
+                _ => Ok(json!({ "play": 5, "score": 1 })),
+            }),
+            queue: dir.path().into(),
+            give: channel().0,
+            tokens: vec![(7, "t".into())],
+            numbers: HashMap::new(),
+            failures: 0,
+            retry_at: Instant::now(),
+        };
+        for (id, path) in [("1", TRY), ("2", PLAY)] {
+            let q = Queued {
+                user: 7,
+                path: path.into(),
+                body: json!({}),
+                chart: None,
+            };
+            let file = dir.path().join(format!("{id}.json"));
+            std::fs::write(file, serde_json::to_vec(&q).unwrap()).unwrap();
+        }
+        for left in [1, 0] {
+            let (file, q, token) = w.next_queued().unwrap();
+            w.send(&file, &q, &token);
+            assert_eq!(w.files().len(), left);
+        }
+        // Without a connection it waits like the rest.
+        w.post = Box::new(|_, _, _, _| failed(0));
+        let q = Queued {
+            user: 7,
+            path: TRY.into(),
+            body: json!({}),
+            chart: None,
+        };
+        let file = dir.path().join("3.json");
+        std::fs::write(&file, serde_json::to_vec(&q).unwrap()).unwrap();
+        w.send(&file, &q, "t");
+        assert_eq!(w.files().len(), 1);
+        w.drop_waiting(7, |p| p == TRY);
+        assert_eq!(w.files().len(), 0);
     }
 }

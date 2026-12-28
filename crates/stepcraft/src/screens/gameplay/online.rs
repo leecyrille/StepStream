@@ -9,6 +9,15 @@ use crate::app::Ctx;
 use crate::online::Play;
 use crate::playlog::PressKind;
 
+/// Where a song that isn't ranked ended, or stopped being the level picked.
+#[derive(Clone, Copy)]
+struct End {
+    /// Song time.
+    t: f64,
+    /// The player went out there.
+    left: bool,
+}
+
 impl GameplayScreen {
     /// Sends the players' songs to be ranked, for those who are connected.
     /// One entry per player: the play's id, to follow it on Results.
@@ -26,18 +35,68 @@ impl GameplayScreen {
                 if p.preset.guest()
                     || r.unsaved
                     || self.tempo.changed()
+                    || p.dropped_to.is_some()
                     || !p.changes.is_empty()
                     || !p.replay.pauses.is_empty()
                 {
                     return None;
                 }
-                let play = self.online_play(ctx, i, p, r.filed.key.side?)?;
+                let play = self.online_play(ctx, i, p, r.filed.key.side?, None)?;
                 ctx.online.send_play(&p.preset.name, play)
             })
             .collect()
     }
 
-    fn online_play(&self, ctx: &Ctx, i: usize, p: &Player, side: PlayStyle) -> Option<Play> {
+    /// The songs that aren't ranked, for the people who made them: which
+    /// steps trip players (docs/ONLINE.md "Songs that aren't ranked").
+    /// `left`: the song time it was left at.
+    pub(super) fn send_tries(
+        &self,
+        ctx: &mut Ctx,
+        sides: &[(PlayStyle, Option<crate::pressed::Ask>)],
+        left: Option<f64>,
+    ) {
+        for (i, p) in self.players.iter().enumerate() {
+            let Some((side, None)) = sides.get(i) else {
+                // Nobody knows yet what it was played on.
+                continue;
+            };
+            if p.preset.guest()
+                || !ctx.online.sends_tries(&p.preset.name)
+                || p.mods.changes_difficulty()
+                || !crate::speed::is_normal(self.tempo.start)
+            {
+                continue;
+            }
+            // From the first of these on it isn't this level at this speed.
+            let ends = [
+                p.replay.pauses.first().map(|x| x.t),
+                p.dropped_at,
+                p.changes.first().map(|x| x.t),
+                self.tempo.changes.first().map(|x| x.t),
+            ];
+            let broken = ends.into_iter().flatten().reduce(f64::min);
+            let end = match (broken, left) {
+                (Some(t), _) => End { t, left: false },
+                (None, Some(t)) => End { t, left: true },
+                // To the end and in one go: ranked.
+                (None, None) => continue,
+            };
+            if let Some(play) = self.online_play(ctx, i, p, *side, Some(end)) {
+                ctx.online.send_try(&p.preset.name, play);
+            }
+        }
+    }
+
+    /// `end`: only up to there, and not to be ranked.
+    fn online_play(
+        &self,
+        ctx: &Ctx,
+        i: usize,
+        p: &Player,
+        side: PlayStyle,
+        end: Option<End>,
+    ) -> Option<Play> {
         let charts = &self.request.charts;
         let chart = charts.get(i).or(charts.first()).copied().unwrap_or(0);
         let texts = stepcraft_chart::song_file_texts(&self.meta.file)
@@ -47,20 +106,57 @@ impl GameplayScreen {
         let hashed = HashedChart::parse(text)?;
         let columns = hashed.steps_type.columns()?;
         let back = turned_back(columns, &p.mods);
-        let presses = p.replay.presses.iter().filter_map(|x| {
+        // A level dropped to can have a timing of its own.
+        let timing = self.simfile.charts.get(chart)?.timing(&self.simfile);
+        let upto = end.map_or(f64::INFINITY, |e| e.t);
+        // After a pause the song goes back a little.
+        let before = p.replay.pauses.first().map_or(usize::MAX, |x| x.i);
+        let presses = p.replay.presses.iter().take(before).filter_map(|x| {
             let down = match x.kind {
                 PressKind::Down => true,
                 PressKind::Up => false,
                 _ => return None,
             };
             let column = back.get(usize::from(x.column)).copied()?;
-            Some((x.t + x.late, column, down))
+            Some((x.t + x.late, column, down)).filter(|x| x.0 <= upto)
         });
         let judged = stepcraft_online::Judged {
             rate: self.tempo.start,
-            presses: stepcraft_online::presses(&p.timing, &hashed.timing, presses),
+            presses: stepcraft_online::presses(timing, &hashed.timing, presses),
             detail: false,
         };
+        let s = &self.meta.summary;
+        // The level's own name ("Expert+"), where it has one.
+        let named = s.charts.iter().find(|c| c.index == chart);
+        let name = named.and_then(|c| c.own_name.as_deref());
+        let about = json!({
+            "steps": hashed.steps,
+            "text": text,
+            "title": s.title,
+            "artist": s.artist,
+            "difficulty": p.picked.0.as_str(),
+            "name": name,
+            "meter": p.picked.1,
+        });
+        if let Some(end) = end {
+            if judged.presses.is_empty() {
+                return None;
+            }
+            let until = stepcraft_online::on_hashed_time(timing, &hashed.timing, end.t);
+            return Some(Play {
+                body: json!({
+                    "v": 1,
+                    "chart": { "steps": hashed.steps },
+                    "at": stepcraft_config::now_unix(),
+                    "input": side.key(),
+                    "rate": judged.rate,
+                    "until": (until * stepcraft_online::UNITS).round() as i64,
+                    "left": end.left,
+                    "presses": judged.presses,
+                }),
+                chart: about,
+            });
+        }
         // The server will come to the same: a check of the whole path.
         match stepcraft_online::score(&hashed, &judged) {
             Ok(s) => log::info!(
@@ -74,10 +170,6 @@ impl GameplayScreen {
                 return None;
             }
         }
-        let s = &self.meta.summary;
-        // The level's own name ("Expert+"), where it has one.
-        let named = s.charts.iter().find(|c| c.index == chart);
-        let name = named.and_then(|c| c.own_name.as_deref());
         Some(Play {
             body: json!({
                 "v": 1,
@@ -91,15 +183,7 @@ impl GameplayScreen {
                 "game": stepcraft_config::version_label(),
                 "presses": judged.presses,
             }),
-            chart: json!({
-                "steps": hashed.steps,
-                "text": text,
-                "title": s.title,
-                "artist": s.artist,
-                "difficulty": p.picked.0.as_str(),
-                "name": name,
-                "meter": p.picked.1,
-            }),
+            chart: about,
         })
     }
 }

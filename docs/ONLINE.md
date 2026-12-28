@@ -82,7 +82,7 @@ From the leaderboards' menu, and from the profile editor's "Online" (Back then g
 Up/Down pick a row, Left/Right change it, Start acts.
 - Player: every profile on this PC, those playing now first, so a parent can set a child's.
   "Sign in": see below. Then the profile's switches (next section), what
-  others see, "Sync settings", "Send My Collection", "Tell me when I'm passed", going back to earlier settings, sign out. Names, data
+  others see, "Sync settings", "Send My Collection", "Help song makers", "Tell me when I'm passed", going back to earlier settings, sign out. Names, data
   download and deleting the account are on the website.
 - Song wheel: the player's place on each song's leaderboard (Lee, Dec 28: "we should show your online ranking by
   default"): on the row, for the level it shows (1 player), and "ONLINE 6th of 41" on the RECORD line. Yellow for
@@ -160,10 +160,30 @@ for a chart's text once, the first time anybody plays it, and checks it against 
   says it was a keyboard after all, the ranked play moves to the keyboard board
   (`Online::played_on_keyboard`). It never moves the other way. Nothing is synced while the
   question is open, so other PCs get the play on the right side.
-- **Not ranked:** paused songs, songs left early, a level or speed changed on the way, mods
-  that change the chart, Guest, practice, training, autoplay.
+- **Not ranked:** paused songs, songs left early, a level or speed changed on the way (also by "Drop level"
+  when life runs out), mods that change the chart, Guest, practice, training, autoplay.
 - Without a connection a play waits in `<config>/online/queue/` and is sent later. The same
   presses never count twice. A song never waits for the network.
+
+### Songs that aren't ranked
+Lee, Dec 28: feedback for song makers "if people consistently fail at one point where they should be able to pass a
+song", and yes to sending failed and unfinished songs for it. Song makers see on the website which steps of their
+songs trip players.
+- Paused songs, songs left early and songs with a changed or dropped level go to an address of their own
+  (`/api/try`), with the presses up to where the song was paused, left or changed (`Gameplay::send_tries`). They never
+  reach a ranking.
+- The server judges the presses, adds up which steps were missed or hit far off, and throws the presses away. It
+  keeps counts per player and level, only for songs whose maker it knows, and only at normal speed. Other songs are
+  forgotten at once. Ranked songs are counted the same way.
+- Makers never see who it was, and nothing of others before five players have played a level.
+- **Nothing is sent before the player was told.** Who joins now reads it beside "Join". Who joined earlier gets a
+  card on the song wheel once ("Songs you don't finish now help song makers"), and nothing goes out until it was in
+  view for 6 seconds (`Tries::told`). "Help song makers" on the account screen turns it off; what still waits
+  to be sent is dropped.
+- Only players on the leaderboards. Nothing for a Guest, "Sync only", a kiosk's players or a profile that is offline,
+  and nothing for practice, training, autoplay or mods that change the chart.
+- These songs never hold up a ranked one: a server that doesn't take them (an older one, say) makes the game
+  drop them.
 
 ## Packs and their downloads
 A song on the leaderboards can say which pack it is from and link to that pack's own page. The
@@ -208,6 +228,7 @@ Synced data is private and has nothing to do with what others see.
   website gets the first 16 digits of each steps hash on this PC, never a file or folder name, again whenever songs
   are added or removed. Only that player's own filter uses it. The switch turns it off, which deletes the list, and so
   does leaving the leaderboards. "Sync only" sends nothing. With two PCs, the last one that sent counts.
+- Songs that aren't ranked are sent for the feedback to song makers, see "Songs that aren't ranked".
 - The website has a download of everything, and deleting the account deletes all of it at once.
 - `<config>/online/` holds the sign-in tokens and is left out of `.stepcraft` bundles.
 

@@ -295,6 +295,15 @@ impl Visualizer {
         (!c.is_empty()).then_some(c)
     }
 
+    /// How much brighter than others the preset showing now wants to be
+    /// behind a song's notes (1 for nearly all, see [`presets::light_of`]).
+    pub fn light(&self) -> f32 {
+        match &self.state {
+            State::Live(live) => live.shared.light(),
+            _ => 1.0,
+        }
+    }
+
     /// The largest render size the game window has the pixels for.
     pub fn largest_res(&self) -> quality::Res {
         quality::Res::largest_for(self.display.1)

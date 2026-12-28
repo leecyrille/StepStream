@@ -1611,7 +1611,10 @@ How it works (`crates/stepcraft/src/visualizer/`):
   song: its lines take the toned colours, and for a combo's zoom they grow by themselves (making the canvas in the
   middle of a song may cost a Raspberry Pi 4 a long frame). Brightness b: the
   preset's background brightness; projectM uses 0.7 b in songs and 0.75 x 0.7 b on
-  the wheel (presets are brighter than song art); the stand-in lines are as
+  the wheel (presets are brighter than song art). In songs a preset made for a song can ask to be brighter than
+  that, 1 to 2.5 times, with a comment in its file (`// Light in songs: 2.2`): Black ship and Cthulhu are so dark that
+  nothing was left of the ship at 0.7 b in a real song (seen Dec 28). It fades in and out with the preset, and only counts
+  while a song asks for that preset; the lanes stay as dark as ever. The stand-in lines are as
   designed at 0.5 and above and darker below. The default is 0.45 (Lee, Dec 28: "in
   gameplay I think the background should be 5% darker"; it was 0.5). Presets saved with
   the old default get the new one once per config folder (`updates.json` there lists what
@@ -1652,8 +1655,12 @@ between:
 - From that beat on the visualizer holds that preset, until the next entry. An empty name goes back to the usual
   rotation. Entries can be in any order. A preset name with a comma in it can't be used.
 - Names work like a line in `curated.txt` (a file name or a path below the preset folder, with or
-  without `.milk`). The player's own presets come first, then the ones that come with the game. A name nobody has changes
+  without `.milk`). The song's own folder comes first, then the player's own presets, then the ones that come with the game. A name nobody has changes
   nothing.
+- **A song can bring its own** (Dec 28, for songs that players send in): `.milk` files in the song's folder, with the
+  pictures they use in a `textures` folder beside them. A name in the tag means the one in the song's folder before any
+  other. A song with `.milk` files and no tag shows them one after another, each for the same share of the song
+  (up to the last note), starting before the first beat. Only that folder is looked at, not folders inside it.
 - It follows the song's position, so practice loops, rewinds and song speed all land right. Blends take 1 s and
   start 0.5 s early, so the picture is half there on the beat.
 - A combo milestone doesn't switch away from it. One too heavy for the computer is never skipped: it is drawn a
@@ -1677,11 +1684,14 @@ between:
 - Two more are for The Last Watch of the Emma (Lee, Dec 28: "a super huge dark Cthulhu with flailing tentacles, super
   scary dark" when he starts speaking, "a super dark, scary ship" when they take the other crew's, "super effects
   based", "not a static model floating around", "trippy and scary"). **Black ship** comes out of the storm, looms over
-  you, fights and goes down while something under the water opens its eyes. **Cthulhu** wakes eyes first, looms, throws all
+  you, fights and goes down while something under the water opens its eyes. She stays a black shape that wavers in crawling
+  smoke, with red smears for lamps, so nothing on her can be made out (Lee, Dec 28: "you can't see the details as well",
+  "dark and trippy more"). **Cthulhu** wakes eyes first, looms, throws all
   his arms about at "And you knocked" and turns red and folds in on himself in the chant. Both tell their story in seconds from when they
   appear, so they fit that song's words, and the workout version uses them too. Song speed doesn't stretch them.
   On an Intel HD 630 at 1080p a frame takes 26 ms (Cthulhu) and 18 ms (Black ship) against 61 ms for Train; at 540p 13, 13 and 19 ms
-  (Dec 28, the presets alone, before both were made a little brighter).
+  (Dec 28, the presets alone, before both were made a little brighter; the smoke over the ship, added after, costs about
+  6% more in a software renderer and wasn't measured on that chip).
 - Those two are not 3D scenes but pictures of a sculpture, so they cost far less than the trains: light from the left, from the right, from above and from its
   own eyes or lamps are separate channels, plus outline and depth. The shader mixes the lights live, turns the head by its depth,
   bends the beard, the sails and the water, and draws the arms as curves wrapped in one strip of skin. They

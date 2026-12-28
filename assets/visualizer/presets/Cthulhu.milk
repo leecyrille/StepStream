@@ -6,6 +6,7 @@ PSVERSION_COMP=3
 // A vast Cthulhu wakes, looms and speaks, its arms flailing out of black smoke.
 // Timed to The Last Watch of the Emma: eyes at once, the face over six seconds, "And you
 // knocked" at 15 s, the chant from 31 s. Drawn for StepStream; MIT licence, like the game.
+// Light in songs: 1.7
 fRating=5.000
 fGammaAdj=1.000
 fDecay=1.000

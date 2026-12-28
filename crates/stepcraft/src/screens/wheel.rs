@@ -1586,6 +1586,9 @@ impl WheelScreen {
         {
             ctx.online.show_passed(&self.session.names(), ctx.now);
         }
+        if !self.kiosk {
+            ctx.online.show_tries(&self.session.names(), ctx.now);
+        }
         self.ask_places(ctx);
         if super::attract::touched(ctx, inputs) {
             self.last_input = ctx.now;
