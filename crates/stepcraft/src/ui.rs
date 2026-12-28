@@ -87,18 +87,14 @@ pub fn spaced(
     align: Align,
 ) -> f32 {
     let w = spaced_width(frame, font, s, px, spacing);
-    let mut cx = match align {
+    let x = match align {
         Align::Left => x,
         Align::Center => x - w * 0.5,
         Align::Right => x - w,
     };
     let y = cy - frame.cap_middle(font, px);
-    let mut buf = [0u8; 4];
-    for ch in s.chars() {
-        let g = ch.encode_utf8(&mut buf);
-        frame.text(font, g, [cx, y], &ts(px, color, Align::Left));
-        cx += frame.measure_text(font, g, px)[0] + spacing;
-    }
+    let style = ts(px, color, Align::Left).spacing(spacing);
+    frame.text(font, s, [x, y], &style);
     w
 }
 
@@ -1026,13 +1022,7 @@ pub fn outlined(
     };
     let y = cy - frame.cap_middle(font, px);
     let pass = |frame: &mut Frame<'_>, style: TextStyle| {
-        let mut cx = x0;
-        let mut buf = [0u8; 4];
-        for ch in s.chars() {
-            let g = ch.encode_utf8(&mut buf);
-            frame.text(font, g, [cx, y], &style);
-            cx += frame.measure_text(font, g, px)[0] + spacing;
-        }
+        frame.text(font, s, [x0, y], &style.spacing(spacing));
     };
     if let Some(g) = glow {
         let a = g.a * color.a;
@@ -1106,17 +1096,11 @@ impl Neon {
         let x0 = cx - w * 0.5 * self.zoom;
         let y = cy - frame.cap_middle(font, self.px) * self.zoom;
         // Whole string per layer, so no halo lands on a neighbouring letter.
-        for st in self.layers() {
-            if self.spacing == 0.0 {
-                frame.text(font, s, [x0, y], &st);
-                continue;
+        for mut st in self.layers() {
+            if self.spacing != 0.0 {
+                st = st.spacing(self.spacing);
             }
-            let (mut x, mut buf) = (x0, [0u8; 4]);
-            for ch in s.chars() {
-                let g = ch.encode_utf8(&mut buf);
-                frame.text(font, g, [x, y], &st);
-                x += (frame.measure_text(font, g, self.px)[0] + self.spacing) * self.zoom;
-            }
+            frame.text(font, s, [x0, y], &st);
         }
     }
 

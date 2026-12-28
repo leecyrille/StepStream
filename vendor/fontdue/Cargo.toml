@@ -1,0 +1,17 @@
+[package]
+name = "fontdue"
+version = "0.9.5"
+authors = ["Joe Cumbo <mooman219@gmail.com>"]
+description = "A simple font parser and rasterizer, changed for StepStream (see README.md)."
+repository = "https://github.com/mooman219/fontdue"
+license = "MIT OR Apache-2.0 OR Zlib"
+edition = "2018"
+publish = false
+
+[features]
+default = ["simd", "hashbrown"]
+simd = []
+
+[dependencies]
+hashbrown = { version = "0.15", optional = true }
+ttf-parser = { version = "0.25", features = ["no-std-float"], default-features = false }

@@ -42,7 +42,7 @@ def shipped_crates():
     crates = [
         p for p in json.loads(cargo("metadata", "--format-version", "1"))["packages"]
         # The C source comes in as a build dependency.
-        if p["source"] and ((p["name"], "v" + p["version"]) in names or p["name"] in C_LIBRARIES)
+        if (p["source"] or "/vendor/" in p["manifest_path"]) and ((p["name"], "v" + p["version"]) in names or p["name"] in C_LIBRARIES)
     ]
     return sorted(crates, key=lambda p: (p["name"], p["version"]))
 

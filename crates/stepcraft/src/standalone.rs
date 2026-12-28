@@ -893,6 +893,8 @@ pub fn run(opts: Options) -> Result<()> {
     }
 
     'main: loop {
+        // First, so that the frame shows the sound of right now.
+        renderer.wait_for_display();
         let now = sdl_seconds();
         if opts.quit_after.is_some_and(|q| now - t0 >= q) && shot_pending.is_none() {
             break;

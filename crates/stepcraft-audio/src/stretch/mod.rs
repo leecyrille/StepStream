@@ -118,7 +118,8 @@ impl Sound {
         if (rate - 1.0).abs() < 1e-6 {
             return self.clone();
         }
-        let input = self.samples();
+        let input: Vec<f32> = self.samples().collect();
+        let input = input.as_slice();
         let sr = f64::from(self.sample_rate().max(1));
         let mono: Vec<f32> = input.chunks_exact(2).map(|s| 0.5 * (s[0] + s[1])).collect();
         let hits = attacks(&mono, sr);
@@ -160,7 +161,7 @@ mod tests {
 
     /// Frequency from upward zero crossings over the middle of the sound.
     fn pitch(s: &Sound) -> f32 {
-        let l: Vec<f32> = s.samples().iter().step_by(2).copied().collect();
+        let l: Vec<f32> = s.samples().step_by(2).collect();
         let (a, b) = (l.len() / 5, l.len() * 4 / 5);
         let ups = (a..b - 1)
             .filter(|&i| l[i] <= 0.0 && l[i + 1] > 0.0)
@@ -178,8 +179,9 @@ mod tests {
             let p = pitch(&t);
             assert!((p - 440.0).abs() < 8.0, "pitch {p} at rate {rate}");
             // No dropouts or blow-ups: the level stays near the sine's.
-            let mid = &t.samples()[t.samples().len() / 4..t.samples().len() * 3 / 4];
-            let peak = mid.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+            let n = t.samples().len();
+            let mid = t.samples().skip(n / 4).take(n / 2);
+            let peak = mid.fold(0.0f32, |m, v| m.max(v.abs()));
             assert!((0.4..0.6).contains(&peak), "peak {peak} at rate {rate}");
         }
     }
@@ -209,7 +211,7 @@ mod tests {
         let s = clicks(&hits, 3.5, 48_000);
         for rate in [0.6, 0.8, 0.95, 1.5] {
             let t = s.time_stretched(rate);
-            let l: Vec<f32> = t.samples().iter().step_by(2).copied().collect();
+            let l: Vec<f32> = t.samples().step_by(2).collect();
             // Every rise over half the hit's height that isn't its own ring.
             let mut found: Vec<f64> = Vec::new();
             for (i, v) in l.iter().enumerate() {

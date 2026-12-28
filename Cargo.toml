@@ -1,9 +1,10 @@
 [workspace]
 resolver = "2"
 members = ["crates/*"]
+exclude = ["vendor"]
 
 [workspace.package]
-version = "20261228.1119.0"
+version = "20261228.1401.0"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/leecyrille/StepStream"
@@ -36,7 +37,8 @@ raw-window-handle = "0.6"
 bytemuck = { version = "1", features = ["derive"] }
 pollster = "1"
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
-fontdue = "0.9"
+# with one change, see its README
+fontdue = { path = "vendor/fontdue" }
 png = "0.18"
 winit = "0.30"
 # the code a phone scans to connect a profile

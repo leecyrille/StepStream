@@ -157,6 +157,6 @@ mod tests {
     fn tick_is_short_and_bounded() {
         let s = tick(48_000, 2000.0);
         assert!(s.duration() <= CLICK_SECONDS + 0.001);
-        assert!(s.samples().iter().all(|x| x.abs() <= 1.0));
+        assert!(s.samples().all(|x| x.abs() <= 1.0));
     }
 }

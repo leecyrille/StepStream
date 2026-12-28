@@ -1,7 +1,9 @@
 //! Decoded sounds and the background loader.
 //!
-//! Every [`Sound`] is stereo, `f32`, interleaved, at the output device's sample
-//! rate, so the mixer never converts anything while playing.
+//! Every [`Sound`] is stereo, interleaved, at the output device's sample rate,
+//! so the mixer never resamples anything while playing. A whole song stays in
+//! memory, in 16 bits a sample: half of what `f32` takes (a three minute song
+//! is 35 MB instead of 69), and what the files hold to begin with.
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -21,19 +23,31 @@ use symphonia::core::units::{Time, Timestamp};
 use crate::error::{AudioError, Result};
 use crate::resample::resample_interleaved;
 
-/// A fully decoded, stereo, interleaved `f32` sound at a fixed sample rate.
+/// A fully decoded, stereo, interleaved sound at a fixed sample rate.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sound {
-    samples: Vec<f32>,
+    /// In steps of `step`: the loudest sample is 32767, so one above 1.0
+    /// (loud MP3s have them) isn't cut off.
+    samples: Vec<i16>,
+    step: f32,
     sample_rate: u32,
 }
 
 impl Sound {
     /// Wrap interleaved stereo samples. A trailing odd sample is dropped.
-    pub fn from_stereo(mut samples: Vec<f32>, sample_rate: u32) -> Self {
-        samples.truncate(samples.len() & !1);
+    pub fn from_stereo(samples: Vec<f32>, sample_rate: u32) -> Self {
+        const MOST: f32 = i16::MAX as f32;
+        let samples = &samples[..samples.len() & !1];
+        let peak = samples.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        let peak = if peak > 0.0 && peak.is_finite() {
+            peak
+        } else {
+            1.0
+        };
+        let scale = MOST / peak;
         Self {
-            samples,
+            samples: samples.iter().map(|s| (s * scale).round() as i16).collect(),
+            step: peak / MOST,
             sample_rate,
         }
     }
@@ -41,8 +55,10 @@ impl Sound {
     /// Build from interleaved samples with any channel count (mono is duplicated,
     /// more than two channels are folded down to stereo), resampled to `target_rate`.
     pub fn from_interleaved(samples: &[f32], channels: usize, rate: u32, target_rate: u32) -> Self {
-        let stereo = to_stereo(samples, channels);
-        let stereo = resample_interleaved(&stereo, 2, rate, target_rate);
+        let mut stereo = to_stereo(samples, channels);
+        if rate != target_rate {
+            stereo = resample_interleaved(&stereo, 2, rate, target_rate);
+        }
         Self::from_stereo(stereo, target_rate)
     }
 
@@ -92,8 +108,8 @@ impl Sound {
     }
 
     /// Interleaved stereo samples.
-    pub fn samples(&self) -> &[f32] {
-        &self.samples
+    pub fn samples(&self) -> impl ExactSizeIterator<Item = f32> + '_ {
+        self.samples.iter().map(|s| f32::from(*s) * self.step)
     }
 
     /// Sample rate in Hz.
@@ -119,7 +135,7 @@ impl Sound {
         }
         let i = index as usize * 2;
         match self.samples.get(i..i + 2) {
-            Some(f) => (f[0], f[1]),
+            Some(f) => (f32::from(f[0]) * self.step, f32::from(f[1]) * self.step),
             None => (0.0, 0.0),
         }
     }
@@ -732,7 +748,7 @@ mod tests {
             sound.frames()
         );
         // Left is a 0.5 amplitude tone (RMS ~0.354), right is (near) silent.
-        let mid = &sound.samples()[20_000 * 2..30_000 * 2];
+        let mid: Vec<f32> = sound.samples().skip(20_000 * 2).take(10_000 * 2).collect();
         let rms = |ch: usize| {
             (mid.iter().skip(ch).step_by(2).map(|s| s * s).sum::<f32>() / 10_000.0).sqrt()
         };
@@ -758,7 +774,7 @@ mod tests {
         let a = Sound::decode_file(&plain, 48_000).unwrap();
         let b = Sound::decode_file(&short, 48_000).unwrap();
         assert_eq!(a.frames(), b.frames());
-        assert!(a.samples() == b.samples());
+        assert!(a == b);
     }
 
     /// Other containers and codecs, encoded with ffmpeg when it is installed.
@@ -814,7 +830,7 @@ mod tests {
                 "{ext}: {} s",
                 sound.duration()
             );
-            let peak = sound.samples().iter().fold(0f32, |m, s| m.max(s.abs()));
+            let peak = sound.samples().fold(0f32, |m, s| m.max(s.abs()));
             assert!(peak > 0.2, "{ext}: peak {peak}");
         }
     }
