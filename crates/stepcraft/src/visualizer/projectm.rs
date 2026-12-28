@@ -30,6 +30,11 @@ pub fn find_library() -> Option<PathBuf> {
     LIB_NAMES.iter().map(|n| dir.join(n)).find(|p| p.is_file())
 }
 
+/// Whether this projectM draws where it is told to ([`Instance::render_to`]).
+pub fn renders_to(lib: &Path) -> bool {
+    Api::load(lib).is_ok_and(|api| api.renders_to())
+}
+
 /// Where [`find_library`] looks, for the log.
 pub fn search_description() -> String {
     let dir = super::exe_dir().map_or_else(|| "<exe dir>".into(), |d| d.display().to_string());
@@ -106,6 +111,8 @@ pub struct Api {
     load_preset_file: unsafe extern "C" fn(Handle, *const c_char, bool),
     set_window_size: unsafe extern "C" fn(Handle, usize, usize),
     render_frame: unsafe extern "C" fn(Handle),
+    /// projectM 4.2 and later.
+    render_frame_fbo: Option<unsafe extern "C" fn(Handle, u32)>,
     pcm_add_float: unsafe extern "C" fn(Handle, *const f32, u32, c_int),
     pcm_get_max_samples: unsafe extern "C" fn() -> u32,
     set_preset_duration: unsafe extern "C" fn(Handle, f64),
@@ -152,6 +159,7 @@ impl Api {
             load_preset_file: sym!(lib, "projectm_load_preset_file"),
             set_window_size: sym!(lib, "projectm_set_window_size"),
             render_frame: sym!(lib, "projectm_opengl_render_frame"),
+            render_frame_fbo: opt_sym!(lib, "projectm_opengl_render_frame_fbo"),
             pcm_add_float: sym!(lib, "projectm_pcm_add_float"),
             pcm_get_max_samples: sym!(lib, "projectm_pcm_get_max_samples"),
             set_preset_duration: sym!(lib, "projectm_set_preset_duration"),
@@ -168,6 +176,11 @@ impl Api {
             free_string: opt_sym!(lib, "projectm_free_string"),
             _lib: lib,
         })
+    }
+
+    /// Whether [`Instance::render_to`] works.
+    pub fn renders_to(&self) -> bool {
+        self.render_frame_fbo.is_some()
     }
 
     /// The library's version text, e.g. "4.1.8".
@@ -273,6 +286,16 @@ impl<'a> Instance<'a> {
     pub fn render(&self) {
         // SAFETY: plain C call; the caller made the context current.
         unsafe { (self.api.render_frame)(self.handle) };
+    }
+
+    /// The same into a framebuffer of our own; into the default one where
+    /// projectM can't ([`Api::renders_to`]).
+    pub fn render_to(&self, target: glow::Framebuffer) {
+        match self.api.render_frame_fbo {
+            // SAFETY: as in `render`; the framebuffer is the context's.
+            Some(f) => unsafe { f(self.handle, target.0.get()) },
+            None => self.render(),
+        }
     }
 }
 

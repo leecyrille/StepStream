@@ -3,12 +3,15 @@
 //! projectM draws with OpenGL; StepStream's renderer is wgpu (DX12 / Vulkan).
 //! The bridge: a hidden SDL OpenGL 3.3 core window and context are created
 //! on the main thread and handed to this thread, which renders projectM
-//! into the window's back buffer at the quality plan's size, reads the pixels back
+//! into a texture ([`Canvas`]) at the quality plan's size, reads the pixels back
 //! asynchronously (pixel buffer objects + fences, so neither thread waits
 //! on the GPU) and writes each finished frame into a
 //! [`stepcraft_render::FrameStream`]; the main thread only has the GPU copy
 //! the newest one into a wgpu texture. Preset loads
 //! (shader compiles) happen here too, so they never stall a song.
+//!
+//! While no screen shows it, the thread sleeps and keeps only small buffers
+//! ([`REST_AFTER`]).
 
 use std::collections::VecDeque;
 use std::ffi::{c_char, c_void, CString};
@@ -46,6 +49,12 @@ const CLIMB_SAMPLES: u32 = 5;
 /// number: a preset of 100 ms a frame once kept a slow GPU busy for 20 s
 /// after the last one (HD 630, Dec 2026).
 const IN_FLIGHT: usize = 2;
+/// Asleep for this long, it gives its big buffers back: at 4K they are over
+/// 200 MB, and a song with a picture or a video has no use for them. Short, so
+/// that the work falls into a loading screen and not into the song.
+const REST_AFTER: Duration = Duration::from_millis(300);
+/// The size it keeps meanwhile, so that it carries on with the same picture.
+const REST_RES: Res = Res::P540;
 /// How often an empty preset folder is scanned again.
 const RESCAN_EMPTY: Duration = Duration::from_secs(10);
 
@@ -468,15 +477,20 @@ fn run_inner(
     }
     let _glew = projectm::init_glew()?;
 
-    // The largest size the hidden window's drawable allows (render sizes
-    // above it are capped).
+    // The largest size there is room for (render sizes above it are capped).
+    // Older versions of projectM draw into the hidden window.
+    let own_canvas = api.renders_to();
     let (mut pw, mut ph) = (0, 0);
     // SAFETY: valid window.
     unsafe { sdl3::sys::video::SDL_GetWindowSizeInPixels(target.window, &mut pw, &mut ph) };
-    let drawable = [pw.max(16) as u32, ph.max(16) as u32];
+    let room = if own_canvas {
+        [u32::MAX; 2]
+    } else {
+        [pw.max(16) as u32, ph.max(16) as u32]
+    };
     let fit = |res: Res| {
         let [w, h] = res.size();
-        [w.min(drawable[0]), h.min(drawable[1])]
+        [w.min(room[0]), h.min(room[1])]
     };
     let mut size = fit(Res::P540);
 
@@ -506,7 +520,7 @@ fn run_inner(
         &*failures as *const Failures as *mut c_void,
     );
 
-    let mut readback = Readback::new(&gl, size)?;
+    let mut readback = Readback::new(&gl, size, own_canvas)?;
     let mut installed: Vec<presets::Preset> = Vec::new();
     let mut list: Vec<presets::Preset> = Vec::new();
     let shipped = presets::shipped();
@@ -540,6 +554,8 @@ fn run_inner(
     let mut pcm = Vec::with_capacity(stepcraft_audio::PCM_RING);
     let mut pace = Pace::new(Duration::from_secs_f64(1.0 / f64::from(FPS)));
     let mut was_active = false;
+    let mut asleep: Option<Instant> = None;
+    let mut resting = false;
     // Seconds rendered without one lit pixel (a driver that won't draw
     // into a hidden window gives only black).
     let mut lit = false;
@@ -582,9 +598,26 @@ fn run_inner(
             was_active = false;
             pcm.clear();
             tap.read(&mut pcm); // drop what played meanwhile
+            if !resting && asleep.get_or_insert_with(Instant::now).elapsed() >= REST_AFTER {
+                resting = true;
+                out.rest();
+                let small = fit(REST_RES);
+                if size[1] > small[1] {
+                    size = small;
+                    pm.set_size(size);
+                    readback.free(&gl);
+                    readback = Readback::new(&gl, size, own_canvas)?;
+                    // projectM changes its own buffers with the next frame.
+                    readback.draw(&pm);
+                    // SAFETY: plain GL call on the current context.
+                    unsafe { gl.flush() };
+                }
+            }
             std::thread::park_timeout(Duration::from_millis(100));
             continue;
         }
+        asleep = None;
+        resting = false;
         let started = Instant::now();
         if !cue_showing && empty_since.is_some_and(|t| started.duration_since(t) >= RESCAN_EMPTY) {
             // Still nothing: whatever is loaded for the song stays.
@@ -688,7 +721,7 @@ fn run_inner(
                 config.budget_ms(),
                 config.resolution,
                 config.heavy,
-                config.max_height.min(drawable[1]),
+                config.max_height.min(room[1]),
             );
             log::info!(
                 "visualizer: {} at {:.0} fps target: budget {:.1} ms per frame, {:.0}% of {} presets heavy; {} full, {} lite, {} skipped",
@@ -880,7 +913,7 @@ fn run_inner(
             size = want_size;
             pm.set_size(size);
             readback.free(&gl);
-            readback = Readback::new(&gl, size)?;
+            readback = Readback::new(&gl, size, own_canvas)?;
             ahead = 0;
         }
         if half_rate && climb.is_none() && frame_no % 2 == 1 {
@@ -893,7 +926,7 @@ fn run_inner(
             (Some(t), Some(i)) if !measured_all => t.begin(&gl, i),
             _ => false,
         };
-        pm.render();
+        readback.draw(&pm);
         if timed {
             if let Some(t) = timer.as_mut() {
                 t.end(&gl);
@@ -1009,7 +1042,7 @@ fn run_inner(
             lit = shown;
             black_frames += 1;
             if !lit && black_frames > BLACK_LIMIT * FPS {
-                if !draws_hidden(&gl) {
+                if !own_canvas && !draws_hidden(&gl) {
                     return Err(format!(
                         "projectM drew only black for {BLACK_LIMIT} s (the OpenGL driver doesn't \
                          render into hidden windows)"
@@ -1088,9 +1121,67 @@ fn draws_hidden(gl: &glow::Context) -> bool {
     px[0] > 128 && px[1] < 128 && px[2] > 128
 }
 
-/// Asynchronous glReadPixels through a ring of pixel buffer objects.
+/// The texture projectM draws into. A window as big as the screen would do,
+/// but a driver keeps three buffers for one: 100 MB at 4K.
+struct Canvas {
+    framebuffer: glow::Framebuffer,
+    texture: glow::Texture,
+}
+
+impl Canvas {
+    fn new(gl: &glow::Context, size: [u32; 2]) -> Result<Self, String> {
+        // SAFETY: plain GL calls on the current context.
+        unsafe {
+            let texture = gl.create_texture()?;
+            gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+            gl.tex_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                glow::RGBA8 as i32,
+                size[0] as i32,
+                size[1] as i32,
+                0,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(None),
+            );
+            for (name, value) in [
+                (glow::TEXTURE_MIN_FILTER, glow::NEAREST),
+                (glow::TEXTURE_MAG_FILTER, glow::NEAREST),
+            ] {
+                gl.tex_parameter_i32(glow::TEXTURE_2D, name, value as i32);
+            }
+            gl.bind_texture(glow::TEXTURE_2D, None);
+            let framebuffer = gl.create_framebuffer()?;
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
+            gl.framebuffer_texture_2d(
+                glow::FRAMEBUFFER,
+                glow::COLOR_ATTACHMENT0,
+                glow::TEXTURE_2D,
+                Some(texture),
+                0,
+            );
+            let status = gl.check_framebuffer_status(glow::FRAMEBUFFER);
+            gl.clear_color(0.0, 0.0, 0.0, 1.0);
+            gl.clear(glow::COLOR_BUFFER_BIT);
+            gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+            if status != glow::FRAMEBUFFER_COMPLETE {
+                return Err(format!("a framebuffer for projectM: {status:#x}"));
+            }
+            Ok(Canvas {
+                framebuffer,
+                texture,
+            })
+        }
+    }
+}
+
+/// What projectM draws into, and asynchronous glReadPixels from there through
+/// a ring of pixel buffer objects.
 struct Readback {
     size: [u32; 2],
+    /// `None`: the window's back buffer.
+    canvas: Option<Canvas>,
     pbos: Vec<glow::Buffer>,
     fences: Vec<Option<glow::Fence>>,
     /// Next PBO to write.
@@ -1098,7 +1189,9 @@ struct Readback {
 }
 
 impl Readback {
-    fn new(gl: &glow::Context, size: [u32; 2]) -> Result<Self, String> {
+    /// `own_canvas`: with a texture to draw into ([`Api::renders_to`]).
+    fn new(gl: &glow::Context, size: [u32; 2], own_canvas: bool) -> Result<Self, String> {
+        let canvas = own_canvas.then(|| Canvas::new(gl, size)).transpose()?;
         let bytes = (size[0] * size[1] * 4) as i32;
         let mut pbos = Vec::new();
         for _ in 0..PBOS {
@@ -1114,6 +1207,7 @@ impl Readback {
         unsafe { gl.bind_buffer(glow::PIXEL_PACK_BUFFER, None) };
         Ok(Readback {
             size,
+            canvas,
             pbos,
             fences: vec![None; PBOS],
             head: 0,
@@ -1125,22 +1219,34 @@ impl Readback {
         self.fences.iter().any(Option::is_some)
     }
 
-    /// Queues a read of the back buffer into the next free PBO.
+    /// Has projectM draw a frame.
+    fn draw(&self, pm: &projectm::Instance<'_>) {
+        match &self.canvas {
+            Some(c) => pm.render_to(c.framebuffer),
+            None => pm.render(),
+        }
+    }
+
+    /// Queues a read of the frame drawn into the next free PBO.
     fn capture(&mut self, gl: &glow::Context) {
         let i = self.head;
         if self.fences[i].is_some() {
             return; // all in flight: skip this frame's readback
         }
         let [w, h] = self.size;
+        let (from, buffer) = match &self.canvas {
+            Some(c) => (Some(c.framebuffer), glow::COLOR_ATTACHMENT0),
+            None => (None, glow::BACK),
+        };
         // SAFETY: plain GL calls on the current context.
         unsafe {
-            gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+            gl.bind_framebuffer(glow::FRAMEBUFFER, from);
             // Opaque alpha whatever the preset left there.
             gl.color_mask(false, false, false, true);
             gl.clear_color(0.0, 0.0, 0.0, 1.0);
             gl.clear(glow::COLOR_BUFFER_BIT);
             gl.color_mask(true, true, true, true);
-            gl.read_buffer(glow::BACK);
+            gl.read_buffer(buffer);
             gl.pixel_store_i32(glow::PACK_ALIGNMENT, 4);
             gl.bind_buffer(glow::PIXEL_PACK_BUFFER, Some(self.pbos[i]));
             gl.read_pixels(
@@ -1207,6 +1313,10 @@ impl Readback {
             }
             for b in self.pbos.drain(..) {
                 gl.delete_buffer(b);
+            }
+            if let Some(c) = self.canvas.take() {
+                gl.delete_framebuffer(c.framebuffer);
+                gl.delete_texture(c.texture);
             }
         }
     }

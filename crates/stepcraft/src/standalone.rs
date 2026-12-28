@@ -998,7 +998,7 @@ pub fn run(opts: Options) -> Result<()> {
         if !st.picking {
             vis.update(&want, &mut renderer, &st.tap, now);
         }
-        vis.after_frame();
+        vis.after_frame(&mut renderer, now);
 
         let mut frame = renderer.begin_frame();
         if st.picking {

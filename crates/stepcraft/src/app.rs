@@ -2456,7 +2456,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
         };
         ctx.pasted = None;
         let before_change = Instant::now();
-        ctx.visualizer.after_frame();
+        ctx.visualizer.after_frame(&mut renderer, ctx.now);
         // In a kiosk nothing the players press closes the game: it starts
         // over instead, as it does when they are gone.
         let gone = kiosk_idle == crate::kiosk::Idle::Gone;

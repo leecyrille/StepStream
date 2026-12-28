@@ -178,6 +178,17 @@ impl FrameStream {
         })
     }
 
+    /// Gives the buffers back until the next frame comes (the producer
+    /// pauses). Call from any thread.
+    pub fn rest(&self) {
+        if let Ok(mut s) = self.state.lock() {
+            *s = State {
+                frames: s.frames,
+                ..State::default()
+            };
+        }
+    }
+
     /// The newest frame, if one came since the last call.
     pub(crate) fn take(&self) -> Option<Ready> {
         self.state.lock().ok()?.ready.take()
@@ -191,7 +202,7 @@ impl FrameStream {
                 return stream.lost(b.size());
             }
             if let Ok(mut s) = stream.state.lock() {
-                if s.bytes == b.size() {
+                if s.bytes == b.size() && s.free.len() < stream.buffers {
                     s.free.push(b);
                 }
             }
