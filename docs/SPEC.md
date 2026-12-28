@@ -1878,8 +1878,11 @@ cabinets, so installing should be "whatever is easiest for each". User steps: do
 - Tried by hand on Dec 28 in virtual machines: Ubuntu 26.04 (App Center opens a double-clicked .deb, says
   "Potentially unsafe" and wants Install twice, then the password; the menu entry; the command with `wget`, as Ubuntu
   has no curl; the kiosk after an automatic login) and the command on Batocera 43.1. A real update of an
-  installed .deb, and the cleanup after a newer package, in the build container. Not tried: Linux Mint, Debian, Raspberry Pi OS, Steam Deck,
-  Bazzite, Fedora.
+  installed .deb, and the cleanup after a newer package, in the build container. The files of release 20261228_0229 on
+  Ubuntu 26.04: the command from stepstreamgame.com installs the .deb, a `stepstream://` link reaches the game, and the
+  Flatpak starts with songs and sound. Not tried: Linux Mint, Debian, Raspberry Pi OS, Steam Deck, Bazzite, Fedora.
+- Sound in the Flatpak goes through PulseAudio's ALSA plugin. It reports a gap as `snd_pcm_avail_delay` "I/O error",
+  many times over, and then plays on; the log takes the same sound error once in ten seconds (`cpal_backend.rs`).
 
 **Tested on a Raspberry Pi 4** (4 GB, Batocera 43.1, Dec 2026; CPU overclocked to 2.1 GHz and
 GPU to 750 MHz, so a stock Pi is slower; passively cooled in a FLIRC case). Vulkan (V3DV) through sway.
