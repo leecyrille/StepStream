@@ -925,7 +925,7 @@ impl OnlineScreen {
                 ));
                 say.push((
                     "What others see",
-                    "Your name and scores, and only if you join the leaderboards.".into(),
+                    "Your name, scores and the timing of your steps, also on the website. Only if you join the leaderboards.".into(),
                 ));
                 say.push((
                     "Back up without an account",

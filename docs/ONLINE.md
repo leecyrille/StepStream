@@ -152,7 +152,8 @@ Synced data is private and has nothing to do with what others see.
 - Usernames are unique without regard to case, spaces and lookalike characters. Vulgar,
   political and offensive ones are refused by a filter, and
   players can report what gets through. A name can change every 30 days, once it is in use.
-- Others see the name and scores. The skill profile only when the player shares it, and it is
+- The leaderboards are also on the website, for anyone (Lee, Dec 28). Others see the name, the scores and
+  how a ranked play went, step by step (`Judged::detail`). The skill profile only when the player shares it, and it is
   deleted when they stop.
 - The website has a download of everything, and deleting the account deletes all of it at once.
 - `<config>/online/` holds the sign-in tokens and is left out of `.stepcraft` bundles.
