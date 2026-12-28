@@ -20,6 +20,7 @@ use stepcraft_config::netpath::{self, Address};
 use stepcraft_render::{Align, Color, Frame, Rect};
 
 use crate::app::{Ctx, Input, Request, TextKey};
+use crate::hints::Press;
 use crate::library::{has_simfile, sorted_subdirs};
 use crate::net::{self, Fail, Gone, SignIn, Task};
 use crate::theme::{self, pal, Fonts, H, W};
@@ -1717,10 +1718,14 @@ impl FolderPicker {
         let f = &ctx.fonts;
         let cy = H - 53.0;
         let mut x = 64.0;
+        let style = ui::HintStyle::small(pal().text);
         let mut cap = |frame: &mut Frame<'_>, c: ui::Cap<'_>, filled: bool, t: &str| {
-            x += ui::keycap(frame, f, x, cy, c, filled, 0.0) + 10.0;
-            ui::label(frame, f.body, t, x, cy, 19.0, pal().text, Align::Left);
-            x += frame.measure_text(f.body, t, 19.0)[0] + 36.0;
+            let end = ui::key_hint(ctx, frame, &style, x, cy, (c, filled, t));
+            if matches!(c, ui::Cap::Text("LEFT")) {
+                let r = Rect::new(x, cy - 20.0, end - x, 40.0);
+                ctx.hints.add(r, Press::Tap(Action::Left));
+            }
+            x = end + 36.0;
         };
         let list = self.column == Column::List;
         cap(frame, ui::Cap::UpDown, false, "Move");
@@ -1737,6 +1742,8 @@ impl FolderPicker {
     }
 
     fn draw_typing(&self, ctx: &Ctx, frame: &mut Frame<'_>, t: &Typing) {
+        // The hints under the card are out of reach.
+        ctx.hints.clear();
         let f = &ctx.fonts;
         frame.rect(Rect::new(0.0, 0.0, W, H), Color::BLACK.with_alpha(0.72));
         frame.round_rect(CARD, 20.0, pal().card);
