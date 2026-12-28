@@ -114,11 +114,10 @@ Suno. Each has five levels from Beginner to Challenge, and a sixth, Edit, for ex
 | Sir, Are You OK? | Electronic rock opera, with vocals | 2:57 |
 | Soft Shoes, Hard Feelings | Stutter house | 2:10 |
 | The Last Watch of the Emma | Dark electro, with vocals | 4:30 |
+| The Man Who Didn't Press It | Techno, with vocals | 4:25 |
 | The Music of Erich Zann | Dark electro, with vocals | 2:59 |
 | Trial by Arrow | Drum and bass | 2:05 |
 | Useful Engine | Electronic rock, with vocals | 3:46 |
-
-The newest songs join the download with the next release.
 
 **[Get just the songs](https://github.com/leecyrille/stepstream-songs)**. You're welcome to use them: play them,
 share them, edit them, sell them, and use them in your videos and your own games. You don't need to ask, just give
