@@ -1354,9 +1354,14 @@ pub(crate) fn load_fonts(
     let shipped_display = assets::find_font(assets::DISPLAY_FONT)
         .ok_or_else(|| anyhow!("font {} not found", assets::DISPLAY_FONT))
         .and_then(|p| Ok(r.load_display_font(p, 640.0)?));
-    let fallback = assets::system_body_font()
-        .and_then(|p| r.load_font(&p).ok())
-        .unwrap_or(heading);
+    // Only read where Inter is missing.
+    let fallback = if ui.iter().any(Option::is_some) {
+        heading
+    } else {
+        assets::system_body_font()
+            .and_then(|p| r.load_font(&p).ok())
+            .unwrap_or(heading)
+    };
     let pick = |want: usize| -> stepcraft_render::FontId {
         (0..6)
             .flat_map(|d| [want + d, want.wrapping_sub(d)])

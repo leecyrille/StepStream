@@ -757,7 +757,9 @@ fallback fonts the operating system already has, so nothing extra ships: on Wind
 Malgun Gothic, Yu Gothic (then Meiryo), Microsoft YaHei, Leelawadee UI, Nirmala UI,
 Segoe UI and Segoe UI Symbol/Emoji; on Linux Noto (Noto Sans CJK etc.) or WenQuanYi.
 Each fallback loads on a background thread the first time text needs one of its
-characters (a CJK face takes a moment), so startup isn't slowed. Text is not shaped,
+characters (a CJK face takes a moment), so startup isn't slowed. A letter's outline is
+worked out when it is first drawn (`vendor/fontdue`, our copy with that one change), not
+all of a font's thousands when it loads. Text is not shaped,
 so Arabic shows unjoined letters and Indic conjuncts are not formed. Titles show in their
 original script.
 
@@ -852,8 +854,9 @@ own nominal, and each player can change their difficulty before the song starts.
 Decode with symphonia (pure Rust): OGG Vorbis, MP3 (and MP1/MP2), FLAC, WAV/AIFF/CAF
 PCM and ADPCM, AAC-LC and ALAC in MP4/M4A, and MKV/WebM containers. Opus (in OGG or
 WebM) via libopus (BSD) because symphonia has no Opus decoder. Songs are decoded fully
-into RAM before play for sample-accurate sync; that keeps Pi 4 and Fire TV fine (a
-3-minute stereo song is about 60 MB as f32, or half that if stored as i16 on Low tier).
+into RAM before play for sample-accurate sync, at 16 bits a sample (a 3-minute stereo
+song is about 35 MB), scaled to the song's loudest sample so that peaks above full
+scale, which loud MP3s have, aren't cut off.
 Opus is the recommended format for exported bundles and optimized packs.
 - libopus comes from the `opus` crate, built from source with cmake (the same tool SDL3
   needs), behind the default-on `opus` feature of stepcraft-audio. Mono and stereo
