@@ -1,5 +1,5 @@
 //! Online rankings, and a profile's connection to them (docs/ONLINE.md).
-//! Opened from the wheel's Start menu.
+//! Opened from the wheel's Start menu, and from the profile editor.
 //!
 //! Left: rows to pick with Up/Down and change with Left/Right, so all of it
 //! works on a dance pad. Right: the ranking of the wheel's song, or how to
@@ -89,6 +89,8 @@ pub struct OnlineScreen {
     report: usize,
     sure: bool,
     version: usize,
+    /// Opened from the launcher: Back goes there.
+    launcher: bool,
     account: bool,
     /// Something was turned off while there is something online: the rankings,
     /// or everything (`true`).
@@ -140,6 +142,7 @@ impl OnlineScreen {
             report: 0,
             sure: false,
             version: 0,
+            launcher: false,
             leaving: None,
             sel: Row::Level,
             qr: None,
@@ -157,6 +160,19 @@ impl OnlineScreen {
             s.account = true;
         }
         s.sel = s.first(ctx);
+        s
+    }
+
+    /// One profile's account, without a song. `sign_in`: they said yes already.
+    pub fn account_of(ctx: &mut Ctx, name: &str, sign_in: bool) -> Self {
+        let mut s = Self::new(ctx, None);
+        s.launcher = true;
+        s.who = s.profiles.iter().position(|p| p == name).unwrap_or(0);
+        s.whose(ctx);
+        s.sel = s.first(ctx);
+        if sign_in && s.profile() == name && ctx.online.account(name).is_none() {
+            ctx.online.connect(name);
+        }
         s
     }
 
@@ -379,7 +395,7 @@ impl OnlineScreen {
     pub fn update(&mut self, ctx: &mut Ctx, inputs: &[Input], r: &mut Renderer) -> Next {
         ctx.update_visualizer(r);
         if ctx.pointer.take_right_click() {
-            return Self::back(ctx);
+            return self.back(ctx);
         }
         for i in inputs {
             match self
@@ -387,7 +403,7 @@ impl OnlineScreen {
                 .input(FlowScreen::Wheel, i.player, i.action, i.pressed, i.time)
             {
                 Some(FlowCommand::QuitGame) => return Next::Quit,
-                Some(FlowCommand::Back) => return Self::back(ctx),
+                Some(FlowCommand::Back) => return self.back(ctx),
                 _ => {}
             }
             if !i.pressed {
@@ -449,9 +465,12 @@ impl OnlineScreen {
         Next::Stay
     }
 
-    fn back(ctx: &mut Ctx) -> Next {
+    fn back(&self, ctx: &mut Ctx) -> Next {
         ctx.online.link = None;
         ctx.online.note = None;
+        if self.launcher {
+            return Next::Menu;
+        }
         Next::Wheel
     }
 
@@ -1096,7 +1115,10 @@ impl OnlineScreen {
             (Cap::UpDown, "Choose"),
             (Cap::LeftRight, "Change"),
             (Cap::Text("START"), "Select"),
-            (Cap::Text("BACK"), "Songs"),
+            (
+                Cap::Text("BACK"),
+                if self.launcher { "Profiles" } else { "Songs" },
+            ),
         ] {
             x += ui::keycap(frame, f, x, cy, cap, false, 68.0) + 12.0;
             text(frame, f.body, what, x, cy, 22.0, WHITE, Align::Left);

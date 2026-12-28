@@ -1899,7 +1899,7 @@ a pixel at a time.
 ## Launchers
 Preset (a profile): name, speed mod (xN/CN/MN), min / nominal / max difficulty, when you
 fail, difficulty Fixed / Adaptive, plays with Dance pad / Keyboard, background brightness.
-A new profile only needs a name.
+A new profile only needs a name. With a server, it is then asked once about signing in (docs/ONLINE.md).
 
 ### Two sides
 Lee, Dec 26: "one profile with both modes", and "xbox controllers and gamepads like that

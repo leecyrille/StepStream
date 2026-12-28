@@ -24,8 +24,10 @@ settings on several PCs, and one way to back them up. The connect screen, Settin
 the website and the README say so. The words (Lee, Dec 26, who called the first version
 confusing): say what the player gets or does, one idea per sentence, everyday words, one word per
 thing (leaderboard, sync, sign in), what a switch changes and then when you'd want it.
-**Nobody who stays offline is asked about it:** the only sign
-is one row in the wheel's menu, and only in a build with a server.
+**It is asked once, when somebody makes a new profile** (Lee, Dec 28): "Sign in" or "Not now". "Not
+now" is never asked again for that profile. Profiles that were there before, Guest and kiosks aren't
+asked. To sign in later: the profile's editor, "Online", or the wheel's menu. All of this is only in a
+build with a server.
 
 What connecting on a new PC, or after losing this one, brings back:
 
@@ -46,7 +48,8 @@ or an old copy put back, goes on syncing correctly: each result's id is made fro
 (`results::id`), not from the PC.
 
 ## In the game
-Wheel, hold Start, "Online leaderboards" (only with a server). Everything works on a dance pad:
+Wheel, hold Start, "Online leaderboards" (only with a server). The profile editor's "Online" opens the
+same screen for that profile, without a song; Back then goes to the launcher. Everything works on a dance pad:
 Up/Down pick a row, Left/Right change it, Start acts.
 - Rankings of the selected song: level, dance pad or keyboard, arrow speed (any, multipliers
   only, 1X only), song speed (100% and faster, or below), pages, report a name. A player
