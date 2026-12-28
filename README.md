@@ -182,8 +182,6 @@ Each profile on your PC has its own switch for this.
 | Steam Deck, Bazzite, Fedora | [StepStream-linux-x64.flatpak](https://github.com/leecyrille/StepStream/releases/latest/download/StepStream-linux-x64.flatpak) |
 | Any other | the command below, or `StepStream-linux-x64.zip` / `StepStream-linux-arm64.zip` from the [latest release](https://github.com/leecyrille/StepStream/releases/latest) |
 
-The .deb and .flatpak files come with every release after 20261227_2126. Until then, use the command.
-
 This one command works on all of them. It finds out what it runs on and installs the right version:
 ```
 wget -qO- https://stepstreamgame.com/install.sh | bash

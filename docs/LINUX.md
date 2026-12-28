@@ -11,9 +11,6 @@ anything else installed first. StepStream comes with its own songs and keeps its
 | Steam Deck, Bazzite, Fedora | [the .flatpak](#steam-deck-bazzite-and-fedora) |
 | Any other Linux, or not sure | [one command](#one-command-for-all-of-them) |
 
-The .deb and .flatpak files come with every release after 20261227_2126. If a link says "Not Found", that
-release isn't out yet: use the command, which works already.
-
 It needs a 64-bit system from 2022 or newer: Ubuntu 22.04, Linux Mint 21, Debian 12, Raspberry Pi OS
 from late 2023 (64-bit), or later ones. RetroPie's own image is 32-bit, so StepStream can't run on it:
 use Raspberry Pi OS (64-bit) or Batocera instead.
