@@ -12,6 +12,8 @@ pub struct TextureId(pub(crate) u32);
 impl TextureId {
     /// The shared atlas (shapes + glyph cache).
     pub const ATLAS: TextureId = TextureId(0);
+    /// What was drawn into the tone layer this frame.
+    pub(crate) const LAYER: TextureId = TextureId(u32::MAX);
 }
 
 /// How a sprite combines with what is behind it.
@@ -251,6 +253,12 @@ pub enum Shader {
     Slant,
     /// Triangles, grey pictures, and all the others but leaning boxes.
     Full,
+    /// Pictures through the frame's tone map.
+    Tone,
+    /// The picture behind everything, in unblended pieces (`simplify.rs`).
+    Backdrop,
+    /// The same, through the tone map.
+    ToneBackdrop,
 }
 
 /// Where a [`Batch`] is drawn.
@@ -262,7 +270,7 @@ pub enum BatchKind {
     /// Into the tone layer (an offscreen canvas composited later).
     Layer,
     /// The tone layer composited onto the frame through the tone map
-    /// (one canvas-sized quad; `texture` is unused).
+    /// (one canvas-sized quad).
     Composite,
     /// A [`crate::ScenePart`] straight onto the frame (`texture` is unused).
     Scene,
@@ -355,13 +363,49 @@ impl DrawList {
         let i = self.instances.len() as u32;
         self.instances.push(quad);
         self.batches.push(Batch {
-            texture: TextureId::ATLAS,
+            texture: TextureId::LAYER,
             start: i,
             end: i + 1,
             kind: BatchKind::Composite,
-            shader: Shader::Full,
+            shader: Shader::Tone,
             clip: None,
         });
+    }
+
+    /// The one picture the layer holds, if that is all there is in it.
+    pub(crate) fn lone_layer_picture(&self) -> Option<(TextureId, Instance)> {
+        let last = self.batches.last().filter(|_| self.in_layer)?;
+        let before = self.batches.len().checked_sub(2);
+        let alone = before.is_none_or(|b| self.batches[b].kind != BatchKind::Layer);
+        let picture = alone
+            && last.kind == BatchKind::Layer
+            && last.end - last.start == 1
+            && last.shader == Shader::Plain
+            && last.clip.is_none();
+        picture.then(|| (last.texture, self.instances[last.start as usize]))
+    }
+
+    /// Like [`end_layer`](Self::end_layer) for a layer of one picture that
+    /// needs no layer: it is drawn onto the frame through the tone map.
+    pub(crate) fn end_layer_directly(&mut self, picture: Instance) {
+        self.in_layer = false;
+        if let (Some(b), Some(i)) = (self.batches.last_mut(), self.instances.last_mut()) {
+            *i = picture;
+            b.kind = BatchKind::Composite;
+            b.shader = Shader::Tone;
+        }
+    }
+
+    /// Like [`end_layer`](Self::end_layer) for a layer of one picture that
+    /// goes through the tone map on its way into the layer (`picture`, for
+    /// [`Shader::ToneBackdrop`]) and is drawn from there as `quad`.
+    pub(crate) fn end_toned_layer(&mut self, picture: Instance, quad: Instance) {
+        self.in_layer = false;
+        if let (Some(b), Some(i)) = (self.batches.last_mut(), self.instances.last_mut()) {
+            *i = picture;
+            b.shader = Shader::ToneBackdrop;
+        }
+        self.push(TextureId::LAYER, quad);
     }
 
     /// Back to the frame without compositing: what went into the layer is

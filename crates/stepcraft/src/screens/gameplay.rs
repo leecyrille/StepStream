@@ -2123,8 +2123,9 @@ impl GameplayScreen {
                 ctx.update_visualizer(r);
             } else {
                 let t = self.song_time + CUE_LEAD * self.music_rate;
-                let cue = self.simfile.preset_at(self.simfile.timing.beat_at_time(t));
-                ctx.update_visualizer_cued(r, cue, self.presets.clone());
+                let beat = self.simfile.timing.beat_at_time(t);
+                let (cue, next) = (self.simfile.preset_at(beat), self.simfile.next_preset(beat));
+                ctx.update_visualizer_cued(r, cue, next, self.presets.clone());
             }
         }
         let next = self.step(ctx, inputs, r);

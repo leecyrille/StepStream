@@ -1,4 +1,5 @@
-//! Pictures another thread makes every frame (the visualizer).
+//! Pictures another thread makes all the time (the visualizer, a song's
+//! video).
 //!
 //! A 4K frame is 33 MB: copying it on the thread that draws the game would
 //! cost a frame now and then. Here the producer writes straight into mapped
@@ -7,8 +8,8 @@
 
 use std::sync::{Arc, Mutex};
 
-/// Upload buffers in use at most (one being written, one waiting, one the
-/// GPU is copying).
+/// Upload buffers in use at most, for a stream of which only the newest
+/// frame counts (one being written, one waiting, one the GPU is copying).
 const BUFFERS: usize = 3;
 
 pub(crate) struct Ready {
@@ -33,6 +34,28 @@ struct State {
 pub struct FrameStream {
     device: wgpu::Device,
     state: Arc<Mutex<State>>,
+    buffers: usize,
+}
+
+/// A frame ready for the GPU, to show whenever it is due
+/// ([`crate::Renderer::show_upload`]) or to drop.
+pub struct Upload {
+    ready: Option<Ready>,
+    stream: FrameStream,
+}
+
+impl Upload {
+    pub(crate) fn ready(&self) -> Option<&Ready> {
+        self.ready.as_ref()
+    }
+}
+
+impl Drop for Upload {
+    fn drop(&mut self) {
+        if let Some(r) = self.ready.take() {
+            self.stream.recycle(r.buffer);
+        }
+    }
 }
 
 fn row_bytes(width: u32) -> u32 {
@@ -40,27 +63,59 @@ fn row_bytes(width: u32) -> u32 {
 }
 
 impl FrameStream {
-    pub(crate) fn new(device: wgpu::Device) -> Self {
+    /// With `buffers` frames in existence at most (`None`: as many as
+    /// [`push`](Self::push) needs).
+    pub(crate) fn new(device: wgpu::Device, buffers: Option<usize>) -> Self {
         Self {
             device,
             state: Arc::default(),
+            buffers: buffers.unwrap_or(BUFFERS),
         }
     }
 
-    /// Publishes a frame (premultiplied RGBA8, `width * height * 4` bytes)
-    /// in place of one not shown yet. Returns false if it had to be dropped
-    /// because every buffer is still in use. Call from any thread.
+    /// Publishes a frame (RGBA8 without a transparent pixel, four bytes for
+    /// each) in place of one not shown yet. Returns false if it had to be
+    /// dropped because every buffer is still in use. Call from any thread.
     pub fn push(&self, size: [u32; 2], data: &[u8]) -> bool {
+        let Some(new) = self.fill(size, data) else {
+            return false;
+        };
+        let bytes = new.buffer.size();
+        let old = match self.state.lock() {
+            Ok(mut s) if s.bytes == bytes => s.ready.replace(new),
+            _ => None,
+        };
+        if let Some(old) = old {
+            self.recycle(old.buffer);
+        }
+        true
+    }
+
+    /// The same for a frame to be shown later: `None` while every buffer is
+    /// in use. Call from any thread.
+    pub fn upload(&self, size: [u32; 2], data: &[u8]) -> Option<Upload> {
+        let ready = self.fill(size, data).or_else(|| {
+            // Buffers come back when somebody asks, and the drawing thread
+            // may be waiting for this very frame.
+            let _ = self.device.poll(wgpu::PollType::Poll);
+            None
+        })?;
+        Some(Upload {
+            ready: Some(ready),
+            stream: self.clone(),
+        })
+    }
+
+    /// Writes a frame into a free buffer.
+    fn fill(&self, size: [u32; 2], data: &[u8]) -> Option<Ready> {
         let [w, h] = size;
         let (line, row) = (w as usize * 4, row_bytes(w));
         if w == 0 || h == 0 || data.len() < line * h as usize {
-            return false;
+            return None;
         }
         let bytes = u64::from(row) * u64::from(h);
         let buffer = {
-            let Ok(mut s) = self.state.lock() else {
-                return false;
-            };
+            let mut s = self.state.lock().ok()?;
             if s.bytes != bytes {
                 // A new size: the old buffers go as they come back.
                 *s = State {
@@ -70,7 +125,7 @@ impl FrameStream {
             }
             match s.free.pop() {
                 Some(b) => b,
-                None if s.made < BUFFERS => {
+                None if s.made < self.buffers => {
                     s.made += 1;
                     self.device.create_buffer(&wgpu::BufferDescriptor {
                         label: Some("frame stream"),
@@ -79,7 +134,7 @@ impl FrameStream {
                         mapped_at_creation: true,
                     })
                 }
-                None => return false,
+                None => return None,
             }
         };
         match buffer.get_mapped_range_mut(..) {
@@ -95,18 +150,11 @@ impl FrameStream {
             Err(e) => {
                 log::warn!("frame stream: {e}");
                 self.lost(bytes);
-                return false;
+                return None;
             }
         }
         buffer.unmap();
-        let old = match self.state.lock() {
-            Ok(mut s) if s.bytes == bytes => s.ready.replace(Ready { buffer, size, row }),
-            _ => None,
-        };
-        if let Some(old) = old {
-            self.recycle(old.buffer);
-        }
-        true
+        Some(Ready { buffer, size, row })
     }
 
     /// The newest frame, if one came since the last call.

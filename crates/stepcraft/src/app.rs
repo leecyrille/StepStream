@@ -639,17 +639,18 @@ impl Ctx {
             .update(&want, renderer, &self.audio.pcm_tap(), self.now);
     }
 
-    /// The same in a song that asks for presets, with the one it wants now
-    /// and all of them.
+    /// The same in a song that asks for presets, with the one it wants now,
+    /// the next one and all of them.
     pub fn update_visualizer_cued(
         &mut self,
         renderer: &mut Renderer,
         cue: Option<&str>,
+        next: Option<&str>,
         all: std::sync::Arc<[String]>,
     ) {
         let want = crate::visualizer::Want::from_store(&self.store)
             .at(self.pace.detail())
-            .cue(cue, all);
+            .cue(cue, next, all);
         self.visualizer
             .update(&want, renderer, &self.audio.pcm_tap(), self.now);
     }

@@ -70,6 +70,47 @@ fn fs_plain(in: PlainOut) -> @location(0) vec4<f32> {
     return textureSample(tex, samp, in.uv) * in.color;
 }
 
+// The picture behind everything (simplify.rs), in pieces: what lies flat on
+// top of it is already worked in, so each pixel is written once, unblended.
+// Corners in `pos` and `size`: neighbours share their edge exactly.
+struct BackOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    // Across the canvas, 0..1.
+    @location(1) at: vec2<f32>,
+    // rgb: tint, a: how much of the picture the boxes over it leave.
+    @location(2) @interpolate(flat) tint: vec4<f32>,
+    // rgb: light added before that.
+    @location(3) @interpolate(flat) light: vec3<f32>,
+    // The boxes' own colour.
+    @location(4) @interpolate(flat) add: vec3<f32>,
+};
+
+@vertex
+fn vs_backdrop(@builtin(vertex_index) vi: u32, inst: Instance) -> BackOut {
+    let far = vec2<bool>((vi & 1u) == 1u, ((vi >> 1u) & 1u) == 1u);
+    let p = select(inst.pos, inst.size, far);
+    let clip = p * globals.scale_offset.xy + globals.scale_offset.zw;
+    var out: BackOut;
+    out.clip = vec4<f32>(clip, 0.0, 1.0);
+    out.uv = select(inst.uv.xy, inst.uv.zw, far);
+    out.at = clip * vec2<f32>(0.5, -0.5) + vec2<f32>(0.5);
+    out.tint = inst.color;
+    out.light = vec3<f32>(inst.rot, inst.shape.x);
+    out.add = inst.shape.yzw;
+    return out;
+}
+
+fn worked_in(c: vec3<f32>, in: BackOut) -> vec4<f32> {
+    let lit = min(c * in.tint.rgb + in.light, vec3<f32>(1.0));
+    return vec4<f32>(lit * in.tint.a + in.add, 1.0);
+}
+
+@fragment
+fn fs_backdrop(in: BackOut) -> @location(0) vec4<f32> {
+    return worked_in(textureSample(tex, samp, in.uv).rgb, in);
+}
+
 // Signed distance to a box (half size `h`) with corners of radius `r`.
 fn box_distance(p: vec2<f32>, h: vec2<f32>, r: f32) -> f32 {
     let q = abs(p) - h + vec2<f32>(r);
@@ -226,25 +267,35 @@ fn logo_color(rgb: vec3<f32>, shade: f32, uv: vec2<f32>) -> vec3<f32> {
     return mix(rgb, c * top * gain, tone.logo.x);
 }
 
+// The tone map on an opaque sRGB colour, `uv` across the canvas.
+fn toned(c: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
+    let exposure = tone.params.x;
+    let gamma = tone.params.y;
+    let black = tone.params.z;
+    let sat = tone.params.w;
+    var lin = srgb_to_linear(c);
+    lin = pow(max(lin - vec3<f32>(black), vec3<f32>(0.0)) / (1.0 - black), vec3<f32>(gamma));
+    let l = dot(lin, vec3<f32>(0.2126, 0.7152, 0.0722));
+    lin = max(vec3<f32>(l) + (lin - vec3<f32>(l)) * sat, vec3<f32>(0.0)) * exposure;
+    if (tone.logo.x > 0.0) {
+        lin = logo_color(lin, clamp(max(c.r, max(c.g, c.b)), 0.0, 1.0), uv);
+    }
+    let top = max(lin.r, max(lin.g, lin.b));
+    lin = mix(lin, top * tone.red.rgb, tone.red.w);
+    return linear_to_srgb(lin);
+}
+
 @fragment
 fn fs_tone(in: VsOut) -> @location(0) vec4<f32> {
     let s = textureSample(tex, samp, in.uv);
     if (s.a <= 0.0001) {
         return vec4<f32>(0.0);
     }
-    let exposure = tone.params.x;
-    let gamma = tone.params.y;
-    let black = tone.params.z;
-    let sat = tone.params.w;
-    var lin = srgb_to_linear(s.rgb / s.a);
-    lin = pow(max(lin - vec3<f32>(black), vec3<f32>(0.0)) / (1.0 - black), vec3<f32>(gamma));
-    let l = dot(lin, vec3<f32>(0.2126, 0.7152, 0.0722));
-    lin = max(vec3<f32>(l) + (lin - vec3<f32>(l)) * sat, vec3<f32>(0.0)) * exposure;
-    if (tone.logo.x > 0.0) {
-        let raw = s.rgb / s.a;
-        lin = logo_color(lin, clamp(max(raw.r, max(raw.g, raw.b)), 0.0, 1.0), in.uv);
-    }
-    let top = max(lin.r, max(lin.g, lin.b));
-    lin = mix(lin, top * tone.red.rgb, tone.red.w);
-    return vec4<f32>(linear_to_srgb(lin) * s.a, s.a) * in.color;
+    return vec4<f32>(toned(s.rgb / s.a, in.uv) * s.a, s.a) * in.color;
+}
+
+// fs_backdrop through the tone map.
+@fragment
+fn fs_tone_backdrop(in: BackOut) -> @location(0) vec4<f32> {
+    return worked_in(toned(textureSample(tex, samp, in.uv).rgb, in.at), in);
 }

@@ -33,6 +33,9 @@ const FPS: u32 = 60;
 const PBOS: usize = 3;
 /// Seconds of nothing but black frames after which projectM is given up.
 const BLACK_LIMIT: u32 = 15;
+/// Frames drawn of the song's next preset ahead of its beat: enough to fill
+/// every buffer a frame passes through.
+const AHEAD: u32 = PBOS as u32;
 /// How often an empty preset folder is scanned again.
 const RESCAN_EMPTY: Duration = Duration::from_secs(10);
 
@@ -84,6 +87,10 @@ pub struct Config {
     /// Show this one while it is set (a song's `#STEPSTREAMPRESETS`, see
     /// [`presets::named`]), then rotate on. Unknown names change nothing.
     pub cue: Option<String>,
+    /// The one the song asks for next. With no presets of the player's own to
+    /// show until then it is loaded right away, so nothing is left to do on
+    /// its beat.
+    pub next: Option<String>,
     /// Share of the frame period projectM may use (see `quality`).
     pub budget_share: f32,
 }
@@ -437,6 +444,8 @@ fn run_inner(
     // the ones that rotate, if it isn't one of them).
     let mut cue: Option<(String, Option<usize>)> = None;
     let mut cue_showing = false;
+    // Frames read of a preset loaded before its beat.
+    let mut ahead = 0;
     // Each preset's energy, when `list` is a screen's picks.
     let mut energies: Vec<Energy> = Vec::new();
     let mut energy = Energy::Calm;
@@ -501,7 +510,9 @@ fn run_inner(
         }
         let started = Instant::now();
         if !cue_showing && empty_since.is_some_and(|t| started.duration_since(t) >= RESCAN_EMPTY) {
-            rescan = true;
+            // Still nothing: whatever is loaded for the song stays.
+            empty_since = Some(started);
+            rescan |= presets::installed(&config.dirs) != installed;
         }
         if rescan {
             rescan = false;
@@ -551,8 +562,11 @@ fn run_inner(
                 empty_since = None;
             }
         }
-        // The preset the song asks for now.
-        let asked = config.cue.as_ref().filter(|_| config.lock.is_none());
+        // The preset the song asks for now, or the one it wants next if there
+        // is nothing else to show until then.
+        let waiting = config.cue.is_none() && empty_since.is_some();
+        let asked = if waiting { &config.next } else { &config.cue };
+        let asked = asked.as_ref().filter(|_| config.lock.is_none());
         if cue.as_ref().map(|(name, _)| name) != asked {
             cue = asked.map(|name| {
                 let at = presets::named(name, &installed, &shipped).map(|p| {
@@ -652,19 +666,29 @@ fn run_inner(
             Some(want) => list.iter().position(|p| p.rel == want),
             None => cued,
         };
-        if cued.is_some() != cue_showing {
+        let shows_cue = cued.is_some() && !waiting;
+        if shows_cue != cue_showing {
             pm.set_blend(CUE_BLEND_S);
         }
+        let mut appears = held.is_some() && shared.status() != Status::Running;
         if let Some(i) = held.filter(|_| held != current) {
             sampling = Sampling::default();
             let t = Instant::now();
-            pm.load_preset(&list[i].path, showing && was_active);
+            pm.load_preset(&list[i].path, showing && was_active && !waiting);
             log::debug!(
-                "visualizer: the song's preset {} (loaded in {} ms)",
+                "visualizer: the song's preset {} (loaded in {} ms{})",
                 list[i].rel,
-                t.elapsed().as_millis()
+                t.elapsed().as_millis(),
+                if waiting { ", ahead of its beat" } else { "" }
             );
             current = Some(i);
+            ahead = 0;
+            appears = true;
+        }
+        if held.is_some() && waiting {
+            shared.set_status(Status::NoPresets);
+            showing = false;
+        } else if let Some(i) = held.filter(|_| appears) {
             showing = true;
             if let Ok(mut c) = shared.current.lock() {
                 c.clone_from(&list[i].rel);
@@ -677,8 +701,8 @@ fn run_inner(
         } else if cue_showing {
             next_switch = started;
         }
-        let cue_over = cue_showing && cued.is_none();
-        cue_showing = cued.is_some();
+        let cue_over = cue_showing && !shows_cue;
+        cue_showing = shows_cue;
         // Neither ever skips.
         let skip = std::mem::take(&mut skip_now) && !holds;
         if !list.is_empty() && (current.is_none() || started >= next_switch || skip) {
@@ -716,7 +740,7 @@ fn run_inner(
                 None => {
                     // Without presets of the player's own there may only
                     // have been the song's.
-                    if !cue_over {
+                    if !cue_over && empty_since.is_none() {
                         log::warn!("visualizer: none of the presets could be loaded");
                     }
                     shared.set_status(Status::NoPresets);
@@ -734,12 +758,17 @@ fn run_inner(
 
         pcm.clear();
         tap.read(&mut pcm);
+        if waiting && ahead >= AHEAD && !readback.busy() {
+            // Everything is ready; the game wakes this thread every frame.
+            std::thread::park_timeout(Duration::from_millis(100));
+            continue;
+        }
         pm.add_pcm(&pcm);
         frame_no += 1;
         let treatment = current.map_or(Treatment::Full, |i| treatment_of(&plan, i));
         // Smaller, and every other frame (30 fps). The song's preset gives up
         // size before it gives up smooth motion, and is never skipped.
-        let (res, half_rate) = match (treatment, cue_showing) {
+        let (res, half_rate) = match (treatment, cued.is_some()) {
             (Treatment::Full, _) => (plan_res, false),
             (Treatment::Lite, true) => (plan_res.smaller(), false),
             (Treatment::Skip, true) => (plan_res.smaller().smaller(), true),
@@ -831,13 +860,16 @@ fn run_inner(
             dirty = false;
             last_save = Instant::now();
         }
-        readback.capture(&gl);
+        if !waiting || ahead < AHEAD {
+            readback.capture(&gl);
+            ahead += 1;
+        }
         let mut shown = lit;
         let got = readback.collect(&gl, |px| {
             shown = shown || px.chunks_exact(4).step_by(97).any(|p| p[..3] != [0, 0, 0]);
             // Publish once something shows (black until then is the
             // stand-in's job).
-            if shown {
+            if shown || waiting {
                 out.push(size, px);
                 // After a pause, carry on as if there was none.
                 let dt = sampled.elapsed().as_secs_f32().min(0.1);
@@ -848,7 +880,7 @@ fn run_inner(
                 }
             }
         });
-        if got && !lit {
+        if got && !lit && !waiting {
             lit = shown;
             black_frames += 1;
             if !lit && black_frames > BLACK_LIMIT * FPS {
@@ -940,6 +972,11 @@ impl Readback {
             fences: vec![None; PBOS],
             head: 0,
         })
+    }
+
+    /// A read is on its way.
+    fn busy(&self) -> bool {
+        self.fences.iter().any(Option::is_some)
     }
 
     /// Queues a read of the back buffer into the next free PBO.

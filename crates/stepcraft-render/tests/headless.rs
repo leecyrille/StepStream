@@ -471,3 +471,111 @@ fn a_leaning_panel_has_smooth_edges() {
         }
     }
 }
+
+/// A song's screen drawn with and without leaving out the pixels nobody
+/// sees (`simplify.rs`): a picture or a visualizer frame, shaded lanes, a
+/// panel with stripes, letters between them, light over everything.
+#[test]
+fn leaving_out_hidden_pixels_changes_nothing() {
+    use stepcraft_render::ToneMap;
+    let shot = |simplify: bool, tone: Option<(ToneMap, f32)>, size: [u32; 2]| {
+        let config = RenderConfig {
+            headless_size: Some(size),
+            simplify,
+            ..RenderConfig::default()
+        };
+        let mut r = match Renderer::new_headless(config) {
+            Ok(r) => r,
+            Err(RenderError::NoAdapter(_)) => return None,
+            Err(e) => panic!("renderer init failed: {e}"),
+        };
+        let mut img = Image::new(960, 540);
+        for (n, p) in img.data.chunks_exact_mut(4).enumerate() {
+            let (x, y) = ((n % 960) as u32, (n / 960) as u32);
+            let v = [x / 4, y / 3, (x + y) / 6, 255];
+            p.copy_from_slice(&v.map(|v| v as u8));
+        }
+        let picture = r.create_texture(&img);
+        r.request_screen_screenshot();
+        let mut f = r.begin_frame();
+        let [w, h] = f.canvas_size();
+        f.rect(Rect::new(0.0, 0.0, w, h), Color::hex(0x101018));
+        match tone {
+            Some((tone, zoom)) => {
+                f.begin_tone_layer(tone);
+                f.background(picture, 1.0);
+                f.end_tone_layer_with(Color::rgb(1.0, 0.8, 0.9), zoom);
+            }
+            None => f.background(picture, 0.8),
+        }
+        let gold = Color::rgba(1.0, 0.8, 0.2, 0.2);
+        f.shape(
+            Shape::White,
+            [w * 0.5, h * 0.5],
+            [w, h],
+            0.0,
+            gold,
+            Blend::Additive,
+        );
+        f.rect(
+            Rect::new(152.3, 0.0, 536.1, h),
+            Color::BLACK.with_alpha(0.7),
+        );
+        f.shape(
+            Shape::Circle,
+            [400.0, 500.0],
+            [120.0, 120.0],
+            0.0,
+            Color::WHITE,
+            Blend::Alpha,
+        );
+        f.rect(
+            Rect::new(800.0, 36.0, w - 800.0, h),
+            Color::BLACK.with_alpha(0.6),
+        );
+        for k in 0..6 {
+            let y = 270.2 + 105.7 * k as f32;
+            let tint = Color::WHITE.with_alpha(0.06 + 0.04 * (k % 2) as f32);
+            f.rect(Rect::new(800.0, y, 284.0, 105.7), tint);
+            f.round_rect(Rect::new(812.0, y + 40.0, 60.0, 30.0), 8.0, Color::WHITE);
+        }
+        // Over the circle: has to stay on top of it.
+        f.rect(Rect::new(300.0, 420.0, 600.0, 90.0), gold);
+        f.end().unwrap();
+        r.take_screenshot()
+    };
+    let map = |b: f32, red: f32| ToneMap {
+        red,
+        ..ToneMap::for_brightness(b)
+    };
+    let logo = ToneMap {
+        logo: Some(LogoTint {
+            slots: std::array::from_fn(|i| {
+                let hue = i as f32 / 6.0;
+                Shades {
+                    dark: [0.02, 0.05 * hue, 0.1],
+                    light: [1.0 - hue, 0.4, hue],
+                }
+            }),
+            strength: 0.8,
+            phase: 1.0,
+        }),
+        ..ToneMap::for_brightness(0.5)
+    };
+    let cases = [
+        (None, 1),
+        (Some((map(0.45, 0.0), 1.0)), 6),
+        (Some((map(0.6, 0.7), 1.02)), 6),
+        (Some((logo, 1.0)), 6),
+    ];
+    for size in [[1920, 1080], [1280, 720], [960, 540]] {
+        for (n, (tone, most)) in cases.into_iter().enumerate() {
+            let (Some(a), Some(b)) = (shot(true, tone, size), shot(false, tone, size)) else {
+                return;
+            };
+            let (worst, mean) = difference(&a, &b);
+            eprintln!("case {n} at {size:?}: {worst} {mean}");
+            assert!(worst <= most, "case {n} at {size:?}: {worst}");
+        }
+    }
+}

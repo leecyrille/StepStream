@@ -106,6 +106,7 @@ impl Want {
                 lock: None,
                 picks: None,
                 cue: None,
+                next: None,
                 budget_share: quality::BUDGET_SHARE,
             },
             cued: false,
@@ -130,12 +131,13 @@ impl Want {
         self
     }
 
-    /// For a song that asks for presets: the one it wants now, if any, and
-    /// all of them.
-    pub fn cue(mut self, preset: Option<&str>, all: Arc<[String]>) -> Self {
+    /// For a song that asks for presets: the one it wants now, if any, the
+    /// next one, and all of them.
+    pub fn cue(mut self, now: Option<&str>, next: Option<&str>, all: Arc<[String]>) -> Self {
         self.cued = true;
         self.song_presets = all;
-        self.config.cue = preset.map(str::to_string);
+        self.config.cue = now.map(str::to_string);
+        self.config.next = next.map(str::to_string);
         self
     }
 
@@ -314,6 +316,8 @@ impl Visualizer {
         want.config.display_hz = self.display.0;
         want.config.max_height = self.display.1;
         want.config.lock.clone_from(&self.lock);
+        // Its shaders are compiled first.
+        want.config.next = want.config.next.filter(|n| self.warm.is_ready(n));
         let want = &want;
         if !want.projectm() {
             self.set_active(false);
@@ -413,7 +417,10 @@ impl Visualizer {
                     .prepare(&want.song_presets, video, &want.config.dirs);
             }
         }
-        if live.shared.status() != Status::Running {
+        // Without presets, a frame of the song's next one may come ahead of
+        // its beat: that makes the texture, and nobody sees it.
+        let status = live.shared.status();
+        if !matches!(status, Status::Running | Status::NoPresets) {
             return;
         }
         let mut id = self.texture.map(|(t, _)| t);
@@ -421,7 +428,9 @@ impl Visualizer {
             return;
         };
         self.texture = id.map(|t| (t, size));
-        self.last_frame = now;
+        if status == Status::Running {
+            self.last_frame = now;
+        }
     }
 
     fn follow_tint(&mut self, now: f64) {

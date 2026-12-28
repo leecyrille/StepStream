@@ -12,6 +12,7 @@ use crate::error::{RenderError, Result};
 use crate::math::{Letterbox, Rect, UvRect};
 use crate::notefield::{build_notefield, NotefieldView};
 use crate::shapes::{build_shapes, Image, Shape, ShapeTable};
+use crate::simplify;
 use crate::sprite::{BatchKind, Blend, DrawList, Instance, Shader, Sprite, TextureId};
 use crate::text::{self, FontId, TextStyle, TextSystem};
 use crate::tonemap::ToneMap;
@@ -65,6 +66,10 @@ pub struct RenderConfig {
     /// Size of the frames a headless renderer draws (default: the canvas),
     /// as if on a screen that big.
     pub headless_size: Option<[u32; 2]>,
+    /// Leave out pixels nobody would see (`simplify.rs`). Off only to
+    /// compare: the picture is the same. `STEPCRAFT_SIMPLIFY=0` turns it off
+    /// too.
+    pub simplify: bool,
 }
 
 impl Default for RenderConfig {
@@ -78,6 +83,7 @@ impl Default for RenderConfig {
             clear_color: Color::BLACK,
             atlas_size: 2048,
             headless_size: None,
+            simplify: true,
         }
     }
 }
@@ -112,6 +118,8 @@ struct GpuTexture {
     bind_group: wgpu::BindGroup,
     size: [u32; 2],
     levels: u32,
+    /// Without a transparent pixel.
+    opaque: bool,
 }
 
 /// What size a screenshot is.
@@ -156,6 +164,9 @@ struct SpritePipelines {
     boxes: wgpu::RenderPipeline,
     slant: wgpu::RenderPipeline,
     plain: wgpu::RenderPipeline,
+    tone: wgpu::RenderPipeline,
+    backdrop: wgpu::RenderPipeline,
+    tone_backdrop: wgpu::RenderPipeline,
 }
 
 impl SpritePipelines {
@@ -165,6 +176,9 @@ impl SpritePipelines {
             Shader::Box => &self.boxes,
             Shader::Slant => &self.slant,
             Shader::Full => &self.full,
+            Shader::Tone => &self.tone,
+            Shader::Backdrop => &self.backdrop,
+            Shader::ToneBackdrop => &self.tone_backdrop,
         }
     }
 }
@@ -203,15 +217,16 @@ pub struct Renderer {
     globals_bg: wgpu::BindGroup,
     globals_layout: wgpu::BindGroupLayout,
     tex_layout: wgpu::BindGroupLayout,
-    /// Tone layer composite: pipelines per target format, their layout,
-    /// the tone-map uniform and the layer canvas.
-    tone_pipelines: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    /// Tone map: the layout of its pipelines, its uniform and the layer
+    /// canvas.
     tone_pipeline_layout: wgpu::PipelineLayout,
     tone_buf: wgpu::Buffer,
     tone_bg: wgpu::BindGroup,
     tone: ToneMap,
     layer: Option<LayerTarget>,
     layer_detail: f32,
+    /// The layer's size this frame, if a lone picture in it asks for one.
+    toned_size: Option<[u32; 2]>,
     /// Training's pictures ([`crate::Scene`]), made on first use.
     scene_gpu: Option<SceneGpu>,
     scene: crate::Scene,
@@ -288,8 +303,11 @@ impl Renderer {
         instance: wgpu::Instance,
         surface: Option<wgpu::Surface<'static>>,
         size: [u32; 2],
-        config: RenderConfig,
+        mut config: RenderConfig,
     ) -> Result<Self> {
+        if std::env::var("STEPCRAFT_SIMPLIFY").is_ok_and(|v| v == "0") {
+            config.simplify = false;
+        }
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: if config.low_power {
                 wgpu::PowerPreference::LowPower
@@ -444,13 +462,13 @@ impl Renderer {
             globals_bg,
             globals_layout,
             tex_layout,
-            tone_pipelines: Vec::new(),
             tone_pipeline_layout,
             tone_buf,
             tone_bg,
             tone: ToneMap::IDENTITY,
             layer: None,
             layer_detail: 1.0,
+            toned_size: None,
             scene_gpu: None,
             scene: crate::Scene::default(),
             sampler,
@@ -510,6 +528,10 @@ impl Renderer {
             });
         }
         r.fit_atlas();
+        // Before the first frame, so that none of them waits for a shader.
+        let format = r.surface.as_ref().map(|s| s.config.format);
+        r.pipeline(format.unwrap_or(OFFSCREEN_FORMAT));
+        r.pipeline(OFFSCREEN_FORMAT);
         Ok(r)
     }
 
@@ -653,6 +675,7 @@ impl Renderer {
                 depth_or_array_layers: 1,
             },
         );
+        self.set_opaque(id, is_opaque(&image.data));
         true
     }
 
@@ -741,6 +764,7 @@ impl Renderer {
             bind_group,
             size: [image.width, image.height],
             levels: levels.len() as u32,
+            opaque: is_opaque(&image.data),
         };
         if let Some(i) = self.textures.iter().position(Option::is_none) {
             self.textures[i] = Some(tex);
@@ -821,13 +845,26 @@ impl Renderer {
                 depth_or_array_layers: 1,
             },
         );
+        self.set_opaque(id, is_opaque(data));
         true
+    }
+
+    fn set_opaque(&mut self, id: TextureId, opaque: bool) {
+        if let Some(Some(t)) = self.textures.get_mut(id.0 as usize) {
+            t.opaque = opaque;
+        }
     }
 
     /// A stream another thread can push frames into without holding up the
     /// drawing; show them with [`update_from_stream`](Self::update_from_stream).
     pub fn frame_stream(&self) -> crate::FrameStream {
-        crate::FrameStream::new(self.device.clone())
+        crate::FrameStream::new(self.device.clone(), None)
+    }
+
+    /// A stream for frames to be shown at their own time
+    /// ([`crate::FrameStream::upload`]), `most` of them in existence.
+    pub fn upload_stream(&self, most: usize) -> crate::FrameStream {
+        crate::FrameStream::new(self.device.clone(), Some(most))
     }
 
     /// Copies the newest frame of `stream`, if there is a new one, into
@@ -839,12 +876,37 @@ impl Renderer {
         texture: &mut Option<TextureId>,
     ) -> Option<[u32; 2]> {
         let f = stream.take()?;
+        self.copy_ready(&f, texture)?;
+        stream.recycle(f.buffer);
+        Some(f.size)
+    }
+
+    /// Copies `frame` into `texture` (made on the first frame and again when
+    /// the size changes).
+    pub fn show_upload(&mut self, frame: &crate::Upload, texture: &mut Option<TextureId>) {
+        if let Some(f) = frame.ready() {
+            self.copy_ready(f, texture);
+        }
+    }
+
+    fn copy_ready(
+        &mut self,
+        f: &crate::stream::Ready,
+        texture: &mut Option<TextureId>,
+    ) -> Option<()> {
         let same = texture.is_some_and(|t| self.texture_size(t) == Some(f.size));
         if !same {
             if let Some(t) = texture.take() {
                 self.free_texture(t);
             }
-            *texture = Some(self.create_texture(&Image::new(f.size[0], f.size[1])));
+            // Without pixels: the copy below fills it.
+            let t = self.create_texture(&Image {
+                width: f.size[0],
+                height: f.size[1],
+                data: Vec::new(),
+            });
+            self.set_opaque(t, true);
+            *texture = Some(t);
         }
         let gpu = self.textures.get(texture.as_ref()?.0 as usize)?.as_ref()?;
         let mut encoder = self
@@ -869,8 +931,7 @@ impl Renderer {
             },
         );
         self.queue.submit(Some(encoder.finish()));
-        stream.recycle(f.buffer);
-        Some(f.size)
+        Some(())
     }
 
     /// Free a texture. The atlas cannot be freed.
@@ -925,6 +986,7 @@ impl Renderer {
     pub fn begin_frame(&mut self) -> Frame<'_> {
         self.text.poll_loaded();
         self.draw.clear();
+        self.toned_size = None;
         self.text_scale = self.screen_scale().clamp(0.25, 4.0);
         if self.screenshot_requested == Some(Capture::Canvas) {
             // Also drawn at the canvas size: never blurrier than that.
@@ -955,31 +1017,23 @@ impl Renderer {
         if let Some(i) = self.pipelines.iter().position(|p| p.format == format) {
             return i;
         }
-        let build = |entry| self.build_pipeline(format, &self.pipeline_layout, &self.shader, entry);
+        let (plain, tone) = (&self.pipeline_layout, &self.tone_pipeline_layout);
+        let blend = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
+        let of =
+            |layout, blend, entry| self.build_pipeline(format, layout, &self.shader, blend, entry);
+        let build = |entry| of(plain, blend, entry);
         let pipelines = SpritePipelines {
             format,
             full: build(["vs_main", "fs_main"]),
             boxes: build(["vs_main", "fs_box"]),
             slant: build(["vs_slant", "fs_slant"]),
             plain: build(["vs_plain", "fs_plain"]),
+            tone: of(tone, blend, ["vs_main", "fs_tone"]),
+            backdrop: of(plain, None, ["vs_backdrop", "fs_backdrop"]),
+            tone_backdrop: of(tone, None, ["vs_backdrop", "fs_tone_backdrop"]),
         };
         self.pipelines.push(pipelines);
         self.pipelines.len() - 1
-    }
-
-    /// The tone layer composite pipeline for `format`.
-    fn tone_pipeline(&mut self, format: wgpu::TextureFormat) -> usize {
-        if let Some(i) = self.tone_pipelines.iter().position(|(f, _)| *f == format) {
-            return i;
-        }
-        let pipeline = self.build_pipeline(
-            format,
-            &self.tone_pipeline_layout,
-            &self.shader,
-            ["vs_main", "fs_tone"],
-        );
-        self.tone_pipelines.push((format, pipeline));
-        self.tone_pipelines.len() - 1
     }
 
     /// Gets everything for the scene ready when this frame draws one.
@@ -1040,7 +1094,14 @@ impl Renderer {
             return;
         }
         let g = self.scene_gpu.as_ref().expect("scene");
-        let p = self.build_pipeline(format, &g.layout, &g.shader, ["vs_scene", "fs_scene"]);
+        let blend = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
+        let p = self.build_pipeline(
+            format,
+            &g.layout,
+            &g.shader,
+            blend,
+            ["vs_scene", "fs_scene"],
+        );
         if let Some(g) = &mut self.scene_gpu {
             g.pipelines.push((format, p));
         }
@@ -1051,6 +1112,7 @@ impl Renderer {
         format: wgpu::TextureFormat,
         layout: &wgpu::PipelineLayout,
         shader: &wgpu::ShaderModule,
+        blend: Option<wgpu::BlendState>,
         [vertex, fragment]: [&str; 2],
     ) -> wgpu::RenderPipeline {
         let attributes = wgpu::vertex_attr_array![
@@ -1083,7 +1145,7 @@ impl Renderer {
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format,
-                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                        blend,
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
@@ -1101,6 +1163,9 @@ impl Renderer {
     /// The size to draw the tone layer at (see [`Self::full_layer_size`]), less
     /// by the layer detail.
     fn layer_size(&self) -> [u32; 2] {
+        if let Some(size) = self.toned_size {
+            return size;
+        }
         let full = self.full_layer_size();
         full.map(|v| ((v as f32 * self.layer_detail) as u32).max(1))
     }
@@ -1134,6 +1199,26 @@ impl Renderer {
         let w = widest.min(screen.w as u32);
         let h = (u64::from(w) * u64::from(canvas[1]) / u64::from(canvas[0])) as u32;
         [w, h.max(1)]
+    }
+
+    /// The picture that is all there is in the open tone layer, if it hides
+    /// the canvas, and how many of its pixels land there.
+    fn lone_picture(&self) -> Option<(Instance, [f32; 2])> {
+        let (id, i) = self.draw.lone_layer_picture()?;
+        let t = self.textures.get(id.0 as usize)?.as_ref()?;
+        let canvas = self.canvas_size();
+        let fits = self.config.simplify
+            && id != TextureId::ATLAS
+            && t.opaque
+            && t.levels == 1
+            && i.color == [1.0; 4]
+            && simplify::hides_canvas(&i, canvas);
+        let uv = simplify::whole(&i, canvas).uv;
+        let shown = [
+            (uv[2] - uv[0]).abs() * t.size[0] as f32,
+            (uv[3] - uv[1]).abs() * t.size[1] as f32,
+        ];
+        fits.then_some((i, shown))
     }
 
     /// The tone layer texture (created or resized to `size`).
@@ -1242,7 +1327,6 @@ impl Renderer {
         encoder: &mut wgpu::CommandEncoder,
         view: &wgpu::TextureView,
         pipeline: usize,
-        tone_pipeline: Option<usize>,
         viewport: Rect,
         pass_kind: BatchKind,
         clear: wgpu::Color,
@@ -1310,18 +1394,6 @@ impl Renderer {
                 pass.set_scissor_rect(want[0], want[1], want[2], want[3]);
                 scissor = want;
             }
-            if b.kind == BatchKind::Composite && pass_kind == BatchKind::Main {
-                let (Some(tp), Some(layer)) = (tone_pipeline, self.layer.as_ref()) else {
-                    continue;
-                };
-                pass.set_pipeline(&self.tone_pipelines[tp].1);
-                pass.set_bind_group(1, &layer.bind_group, &[]);
-                pass.set_bind_group(2, &self.tone_bg, &[]);
-                pass.draw(0..4, b.start..b.end);
-                bound = None;
-                calls += 1;
-                continue;
-            }
             if b.kind == BatchKind::Scene && pass_kind == BatchKind::Main {
                 let Some(g) = self.scene_gpu.as_ref() else {
                     continue;
@@ -1337,17 +1409,30 @@ impl Renderer {
                 calls += 1;
                 continue;
             }
-            if b.kind != pass_kind {
+            let kind = match b.kind {
+                BatchKind::Composite => BatchKind::Main,
+                k => k,
+            };
+            if kind != pass_kind {
                 continue;
             }
-            let Some(Some(tex)) = self.textures.get(b.texture.0 as usize) else {
+            let texture = if b.texture == TextureId::LAYER {
+                self.layer.as_ref().map(|l| &l.bind_group)
+            } else {
+                let t = self.textures.get(b.texture.0 as usize);
+                t.and_then(Option::as_ref).map(|t| &t.bind_group)
+            };
+            let Some(texture) = texture else {
                 continue;
             };
             if bound != Some(b.shader) {
                 pass.set_pipeline(sprites.get(b.shader));
                 bound = Some(b.shader);
+                if matches!(b.shader, Shader::Tone | Shader::ToneBackdrop) {
+                    pass.set_bind_group(2, &self.tone_bg, &[]);
+                }
             }
-            pass.set_bind_group(1, &tex.bind_group, &[]);
+            pass.set_bind_group(1, texture, &[]);
             pass.draw(0..4, b.start..b.end);
             calls += 1;
         }
@@ -1382,6 +1467,23 @@ impl Renderer {
     }
 
     fn render(&mut self) -> Result<FrameStats> {
+        if self.config.simplify {
+            let textures = &self.textures;
+            let toned = self.toned_size.is_some();
+            let opaque = |t: TextureId| match t {
+                TextureId::LAYER => toned,
+                t => {
+                    let t = textures.get(t.0 as usize).and_then(Option::as_ref);
+                    t.is_some_and(|t| t.opaque)
+                }
+            };
+            let look = simplify::Look {
+                canvas: self.canvas_size(),
+                white: self.shapes.uv(Shape::White),
+                opaque: &opaque,
+            };
+            simplify::simplify(&mut self.draw, &look);
+        }
         self.upload();
         let mut stats = FrameStats {
             instances: self.draw.instances.len() as u32,
@@ -1421,7 +1523,7 @@ impl Renderer {
             .draw
             .batches
             .iter()
-            .any(|b| b.kind == BatchKind::Composite);
+            .any(|b| b.texture == TextureId::LAYER);
         if has_layer {
             let size = self.layer_size();
             self.ensure_layer(size);
@@ -1431,7 +1533,6 @@ impl Renderer {
                 &mut encoder,
                 &layer.view,
                 p,
-                None,
                 whole(size),
                 BatchKind::Layer,
                 wgpu::Color::TRANSPARENT,
@@ -1446,13 +1547,12 @@ impl Renderer {
                 .unwrap_or(OFFSCREEN_FORMAT);
             let p = self.pipeline(format);
             self.ensure_scene(format);
-            let tp = has_layer.then(|| self.tone_pipeline(format));
             let view = t
                 .texture
                 .create_view(&wgpu::TextureViewDescriptor::default());
             let vp = self.letterbox().viewport;
             stats.draw_calls +=
-                self.encode_pass(&mut encoder, &view, p, tp, vp, BatchKind::Main, clear);
+                self.encode_pass(&mut encoder, &view, p, vp, BatchKind::Main, clear);
         }
 
         // Offscreen canvas (headless, or a screenshot was asked for).
@@ -1469,13 +1569,11 @@ impl Renderer {
             self.ensure_offscreen(size);
             let p = self.pipeline(OFFSCREEN_FORMAT);
             self.ensure_scene(OFFSCREEN_FORMAT);
-            let tp = has_layer.then(|| self.tone_pipeline(OFFSCREEN_FORMAT));
             let off = self.offscreen.as_ref().expect("offscreen");
             let calls = self.encode_pass(
                 &mut encoder,
                 &off.view,
                 p,
-                tp,
                 whole(size),
                 BatchKind::Main,
                 clear,
@@ -1587,6 +1685,12 @@ fn create_instance_buffer(device: &wgpu::Device, cap: usize) -> wgpu::Buffer {
         usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     })
+}
+
+/// No transparent pixel in `rgba`.
+fn is_opaque(rgba: &[u8]) -> bool {
+    let block = |b: &[u8]| b.iter().skip(3).step_by(4).fold(255, |a, v| a & v) == 255;
+    !rgba.is_empty() && rgba.chunks(4096).all(block)
 }
 
 fn align_up(v: u32, a: u32) -> u32 {
@@ -1952,7 +2056,27 @@ impl Frame<'_> {
             tint,
             Blend::Alpha,
         );
-        self.r.draw.end_layer(quad);
+        let Some((picture, [pw, ph])) = self.r.lone_picture() else {
+            return self.r.draw.end_layer(quad);
+        };
+        // One picture (a visualizer frame) that hides everything. The tone
+        // map is the dearest part, so it runs once per pixel of the picture
+        // or of the screen, whichever has clearly fewer.
+        let detail = self.r.layer_detail;
+        let screen = self.r.letterbox().viewport;
+        if pw * ph * detail * detail <= 0.6 * screen.w * screen.h {
+            let size = [pw, ph].map(|v| (v * detail).round().max(1.0) as u32);
+            self.r.toned_size = Some(size);
+            let whole = simplify::whole(&picture, canvas);
+            return self.r.draw.end_toned_layer(whole, quad);
+        }
+        let mut direct = picture;
+        direct.pos = quad.pos;
+        direct.size = quad.size;
+        let whole = simplify::whole(&picture, canvas);
+        direct.uv = whole.uv;
+        direct.color = quad.color;
+        self.r.draw.end_layer_directly(direct);
     }
 
     /// Draw text with its anchor (per [`TextStyle::align`]) at `pos`; `pos.y` is the top of the first line.
