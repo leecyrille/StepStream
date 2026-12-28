@@ -248,7 +248,7 @@ pub fn install_dir() -> std::result::Result<PathBuf, String> {
 
 /// `dir` is inside a Cargo `target` folder (a `target` with `Cargo.toml`
 /// beside it).
-fn is_dev_build(dir: &Path) -> bool {
+pub(crate) fn is_dev_build(dir: &Path) -> bool {
     dir.ancestors().any(|d| {
         d.file_name().is_some_and(|n| n == "target")
             && d.parent().is_some_and(|p| p.join("Cargo.toml").is_file())

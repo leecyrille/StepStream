@@ -79,13 +79,29 @@ start**, the old ones stay too, until you pick a new one there and run it again.
 
 1. Start **StepStream (Unlocked)** from Ports. It has Settings: map your pad under
    **Settings > Controls**, check the audio offset, and add song folders under
-   **Settings > Songs** if your songs are somewhere else.
+   **Settings > Songs** if your songs are somewhere else, a shared folder on a PC or
+   NAS included (see [Songs on another computer](#songs-on-another-computer)).
 2. After that, start plain **StepStream**: the everyday launcher with just the presets
    and play modes, nothing for guests to break.
 
 With one or two pads you can use **StepStream (1 Pad + Profiles)** or
 **StepStream (2 Pads + Profiles)** instead: profiles and Settings as in Unlocked, without
 what needs more pads.
+
+## Songs on another computer
+
+**Settings > Songs > + Add folder...** in StepStream (Unlocked) lists the computers on your
+network, and everything works with the pad:
+
+1. Pick the computer. If it isn't listed, use **Another computer...** and its name or IP address.
+2. If it asks, sign in with a name and password of that computer.
+3. Open the folder with your packs and choose **Use this folder**.
+
+The game connects by itself at every start. If the computer is off, the game still starts, without
+those songs, and they come back when it does.
+
+The password is kept in `system/configs/stepcraft/network` on the Batocera machine, which anyone on
+your network can read while Batocera's own share is open. Use an account that can only read the songs.
 
 ## Kiosk for a public cabinet
 

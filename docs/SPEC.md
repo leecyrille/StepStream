@@ -1074,15 +1074,61 @@ optimizer outputs Opus + WebP + H.264/AV1 MP4, all of which the engine plays.
 
 ## Several song folders and duplicates
 `library.song_roots` is a list: a local folder, a Dropbox or Google Drive folder, a
-USB stick... Settings > Songs lists them as cards (path, kind guessed from the path,
-songs shown, "Up to date" / "Not found"), with move up / move down, Remove and
-"+ Add folder" (MCP: `song_roots_list`, `song_roots_add {path, position?}`,
-`song_roots_remove {path | index}`). Missing folders are skipped quietly.
+USB stick, a folder on another computer (see [Network folders](#network-folders))...
+Settings > Songs lists them as cards (path, kind guessed from the path, songs shown,
+"Up to date" or why not: "Not found", "Offline", "Sign in", "Can't open"), with move up /
+move down, Remove and "+ Add folder...", which opens the [folder picker](#folder-picker)
+(MCP: `song_roots_list`, `song_roots_add {path, position?}`, `song_roots_remove {path | index}`).
 The same song in two folders is shown once, from the folder listed first. Same means:
 the same SHA-256 of the .ssc/.sm with CRLF normalized to LF; or, failing that, the
 same pack, title and artist (case-insensitive) with the same charts (style,
 difficulty, meter). Hashes are kept in the song cache so rescans stay fast. The
 Songs header shows "N songs · M duplicates hidden".
+
+A folder that can't be opened (a USB stick left at home, a computer that is off) keeps its
+songs in the song cache: they leave the wheel, the card says "N songs hidden", and they come
+back without being read again. A folder that opens but is suddenly empty and had songs before counts
+as gone too: that is what an unmounted drive looks like. Scores never depend on it.
+
+### Folder picker
+`screens/folders.rs`. Three columns: **places** (home and its usual folders, drives, mapped or
+mounted network drives, computers on the network), the **folders** of the place that is open under a
+path bar, and the **songs** the marked folder would bring (songs, packs, the first pack names),
+counted where the scan would find them, for 5 seconds at most ("120+").
+- Pad and keyboard: Up / Down move, Start opens, Right opens a folder, Left goes one folder up (from
+  the top: to the places), Back goes to the places, then out. "Use this folder" is the first row, so
+  Start twice adds a folder that was just opened. Mouse: click anything, wheel scrolls, right-click = Back.
+- A path can be **typed or pasted**: "Type or paste a path", the path bar, or Ctrl+V (Cmd+V) anywhere in
+  the picker. Quotes around it (Windows' "Copy as path"), `~`, `file://`, `\\computer\share\folder` and
+  `smb://computer/share/folder` all work on every system. A path opens in the picker first, so a typing
+  mistake shows before it is added.
+- Typing brings up keys on the screen for a pad alone (Batocera), with every character a password can
+  have. A real keyboard types into the same field.
+- Folders, drives and computers are read on worker threads: nothing in the picker waits on a disk.
+
+### Network folders
+A song folder can be on another computer or a NAS (SMB, what Windows calls a shared folder), on
+Windows, Linux and Batocera. The settings keep `\\computer\share\folder` on Windows and
+`smb://computer/share/folder` elsewhere; either spelling is read everywhere (`stepcraft_config::netpath`).
+- **Finding computers** (`net/find.rs`): NetBIOS names, mDNS (`_smb._tcp`) and WS-Discovery are asked at
+  the same time, every 12 s while the picker is open. Only the local network is asked, only then.
+  "Another computer..." takes a name or an IP address for one that keeps quiet.
+- **Opening**: the computer is tried first (TCP 445, 3 s), so one that is off fails fast. Windows
+  opens the path itself (`WNetAddConnection2W`, no drive letter). On Linux an existing mount is used where
+  there is one; else as root (Batocera) `mount.cifs` puts it under `/run/stepstream/net/<computer>/<share>`,
+  and as anyone else GNOME's `gio mount` does. Without the program it needs, the game says which one is missing.
+- **Signing in**: guest first, then "Sign in with a name and password". Windows keeps it in its Credential
+  Manager. On Linux it is in `network/<computer>.cred` in the config folder, readable by that user alone.
+  Batocera shares that folder on the network itself: use an account that can only read the songs. It is never in settings.toml, in the
+  log or in a problem report, and reports have the computer's name taken out.
+- **Slow, asleep or offline**: the start never waits for a network folder; the wheel opens from the cache with
+  the songs of every folder that was there last time. Folders are opened side by side (30 s each at most, for
+  a NAS that has to spin up) and network folders are read 12 songs at a time. While the menus are up, folders
+  that are away are tried again every 20 s, and folders that were there are checked, on a thread; a small tag says
+  when one goes or comes back. Before a song starts, its files are read ahead: if the computer doesn't answer
+  within 3 s, the game says so and stays on the wheel.
+- `stepcraft network [address]` says the same as the picker on the command line, for finding out why a
+  folder doesn't open.
 
 ## Songs without audio
 A song's music is its `#MUSIC` file, found in any letter case; if `#MUSIC` is missing
@@ -1942,6 +1988,49 @@ critically damped spring, the row size is eased, glow and ring cross-fade, and t
 at in-between sizes is drawn scaled from the next whole pixel size instead of stepping
 a pixel at a time.
 
+## Links that open a song
+Lee, Dec 28: "a button to open that song and difficulty in your game song wheel with your
+profile in one click [...] if already running, jump to it, if not running, open it and jump to
+it". A song's page on the website has the button; the game's side is `src/song_link`.
+
+    stepstream://song/<64 hex digits>?player=<public name>&title=<song title>
+
+- The digits are the steps hash without its `s1:` (see "What identifies a chart"), so the link
+  finds the song and the level wherever the player keeps them, and in any pack. `player` and
+  `title` are optional: `player` is the visitor's own player on the leaderboard, `title`
+  chooses between songs that have the same steps.
+- **Any website can send a link**, so it can only point the wheel at a song that is there. It
+  never starts a song, changes a setting, names a file or an address, or downloads anything. A
+  link that doesn't fit the form is refused whole; other parameters are ignored. `player` and
+  `title` are only compared, never shown. `--open LINK` has to be the last thing on the command
+  line, so a link with quotes in it can't add options.
+- **Not running:** the game starts like last time (Locked or Unlocked, one pad or two) and goes
+  to the song. **Running:** the second start passes the link on, ends, and the game comes to the
+  front. The two meet in `<config>/song-link/`: `running.lock` is locked while the game runs,
+  `request` holds the link until the game takes it (it looks five times a second). No network
+  port, so web pages can't reach it.
+- **Never in the middle of something.** During a song, a Nonstop or a training run the link
+  waits until the results are left, and says so on the pause card and the results, not over
+  moving arrows. It also waits for an open question on the results and for the profile editor.
+  The last click counts. In attract mode the game wakes up first.
+- **Who plays:** whoever is playing stays. One player alone gives way to the profile that plays
+  online as `player`. With nobody playing yet it is that profile, else the one that played last,
+  else the only one. If the game can't tell, the picker says "Pick who plays. Then the song
+  opens".
+- **Level:** Solo and Doubles change to the one the level is for, if the launcher's pads allow
+  it; otherwise the wheel opens on the song and a notice says which pads the level needs. The
+  difficulty filter is only turned off when the song is outside it.
+- **A song that isn't there:** the song folders are read once more, in case the pack was just
+  added. Then a card says "You don't have this song yet", and "Open its page" opens
+  `https://<the leaderboard's address>/song/<64 hex digits>?title=<song title>`, which shows the pack's download
+  page if we know it.
+- **Taking the links:** every start of a game somebody plays with the usual config folder makes
+  it the program for `stepstream://` links, so a moved or updated game keeps working. Windows:
+  `HKEY_CURRENT_USER\Software\Classes\stepstream`. Linux with a desktop:
+  `~/.local/share/applications/stepstream-link.desktop` and `xdg-mime`. Not on Batocera (no
+  desktop, no browser), in a kiosk (which ignores links too), in scripted runs or in a
+  developer's own build.
+
 ## Launchers
 Preset (a profile): name, speed mod (xN/CN/MN), min / nominal / max difficulty, when you
 fail, difficulty Fixed / Adaptive, plays with Dance pad / Keyboard, background brightness.
@@ -2431,6 +2520,7 @@ relative to the library root. Import: GUI, `stepcraft import file.stepcraft`, or
 See [ONLINE.md](ONLINE.md): rankings, accounts, what is sent, results and settings on every
 PC, and privacy. The server and the website are in a private repository. It is optional: the whole game works without it, and nobody
 who stays offline is asked about it.
+A song's page can open the song in the game: see "Links that open a song".
 
 ### Your data
 Settings > Your data (Unlocked) shows the config folder, opens it in the file manager, and says that

@@ -353,7 +353,7 @@ pub const TOOLS: &[ToolDef] = &[
     tool(
         "song_roots_add",
         "Add a song folder",
-        "Add a song folder (a local folder, a Dropbox / Google Drive / OneDrive synced folder, a USB drive...). Relative paths resolve against the config directory. Optional 1-based position (default: last). A running game rescans.",
+        "Add a song folder (a local folder, a Dropbox / Google Drive / OneDrive synced folder, a USB drive, a network folder as \\\\computer\\share\\folder or smb://computer/share/folder...). Relative paths resolve against the config directory. Optional 1-based position (default: last). A running game rescans.",
         WRITE_IDEM,
         || obj(json!({ "path": { "type": "string" }, "position": { "type": "integer", "minimum": 1 } }), &["path"]),
     ),
@@ -1103,12 +1103,7 @@ fn song_roots_json(store: &ConfigStore) -> Value {
 }
 
 fn resolve(store: &ConfigStore, p: &str) -> PathBuf {
-    let p = PathBuf::from(p);
-    if p.is_absolute() {
-        p
-    } else {
-        store.dir().join(p)
-    }
+    stepcraft_config::netpath::resolve(store.dir(), p)
 }
 
 /// The game program for `coinops_export`: `STEPCRAFT_EXE`, this program
