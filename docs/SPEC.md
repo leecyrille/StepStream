@@ -1925,7 +1925,8 @@ A new profile only needs a name.
 Lee, Dec 26: "one profile with both modes", and "xbox controllers and gamepads like that
 fall into keyboard results". A profile is a person, with a dance pad side and a keyboard side.
 Each side has its own speed, levels, Fixed / Adaptive, note skin, FAST / SLOW and mods, its own
-learned skill, bests and training. The name, what happens on a fail, the background and
+learned skill (which starts from that side's own nominal, whichever side is in use), bests and
+training. The name, what happens on a fail, the background and
 the play totals are shared. Code: `stepcraft-config/src/sides.rs` (what is saved),
 `stepcraft/src/sides.rs` (which one is in use), `stepcraft/src/pressed.rs` (what a song was
 played on), `screens/results/side.rs` (the question).

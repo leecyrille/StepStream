@@ -1324,7 +1324,9 @@ fn details(store: &ConfigStore, profile: &str) -> Option<Value> {
             .filter(|r| r.known != Known::NotYet)
             .map(|r| (r.ability.label().to_lowercase(), json!(r.limit)))
             .collect();
+        // The website shows no skill while it is still learning.
         let mut d = json!({
+            "songs": e.skill.songs,
             "overall": e.skill.overall,
             "technical": e.skill.technical,
             "abilities": abilities,
