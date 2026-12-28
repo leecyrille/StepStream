@@ -112,6 +112,7 @@ Suno. Each has five levels from Beginner to Challenge, and a sixth, Edit, for ex
 | Sinister Steps | Dark synth | 1:45 |
 | Sir, Are You OK? | Electronic rock opera, with vocals | 2:57 |
 | Soft Shoes, Hard Feelings | Stutter house | 2:10 |
+| The Last Watch of the Emma | Dark electro, with vocals | 4:30 |
 | The Music of Erich Zann | Dark electro, with vocals | 2:59 |
 | Trial by Arrow | Drum and bass | 2:05 |
 | Useful Engine | Electronic rock, with vocals | 3:46 |
