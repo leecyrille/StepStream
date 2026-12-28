@@ -106,6 +106,7 @@ Suno. Each has five levels from Beginner to Challenge, and a sixth, Edit, for ex
 |---|---|---|
 | A Slow Descent Into Footwork | Cinematic breakbeat | 2:31 |
 | Backyard Zoomies | Electronic rock, with vocals | 3:18 |
+| Beowulf's Last Fight | Drum and bass rock, with vocals | 4:31 |
 | Boots of the Damned | Hard techno | 2:11 |
 | Fast Dark Socks | Dark synth | 2:32 |
 | Objects Underfoot Are Closer | Electronic rock | 2:30 |
