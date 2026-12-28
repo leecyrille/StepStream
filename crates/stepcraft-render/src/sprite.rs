@@ -190,6 +190,23 @@ impl Instance {
         i
     }
 
+    /// Makes it `by` times as big, seen from `centre`.
+    pub(crate) fn zoom(&mut self, centre: [f32; 2], by: f32) {
+        for (p, c) in self.pos.iter_mut().zip(centre) {
+            *p = c + (*p - c) * by;
+        }
+        self.size = self.size.map(|v| v * by);
+        let [kind, a, b, _] = &mut self.shape;
+        if *kind == 0.0 {
+            return;
+        }
+        self.uv = self.uv.map(|v| v * by);
+        *b *= by;
+        if *kind != KIND_SLANT {
+            *a *= by; // not a length there
+        }
+    }
+
     /// The cheapest shader that can draw it.
     #[inline]
     fn shader(&self) -> Shader {

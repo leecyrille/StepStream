@@ -1590,7 +1590,9 @@ How it works (`crates/stepcraft/src/visualizer/`):
   composited through the same curve in a shader (`fs_tone`), so projectM frames
   and the line stand-in are darkened per pixel every frame. The curve is costly, so a projectM frame
   that covers the canvas by itself goes through it at its own size when that has clearly fewer pixels than the screen
-  (under 60%), and is stretched afterwards; otherwise it goes straight to the screen without the offscreen canvas. Brightness b: the
+  (under 60%), and is stretched afterwards; otherwise it goes straight to the screen without the offscreen canvas. The line stand-in never needs that canvas in a
+  song: its lines take the toned colours, and for a combo's zoom they grow by themselves (making the canvas in the
+  middle of a song may cost a Raspberry Pi 4 a long frame). Brightness b: the
   preset's background brightness; projectM uses 0.7 b in songs and 0.75 x 0.7 b on
   the wheel (presets are brighter than song art); the stand-in lines are as
   designed at 0.5 and above and darker below. The default is 0.45 (Lee, Dec 28: "in
@@ -1941,6 +1943,11 @@ offers OpenGL 3.1 and projectM wants 3.3. Forced with Mesa's version override it
 properly, at about 15 ms a frame at 540p, which took songs to 28 fps and the wheel to 16
 at 720p, so the built-in visualizer stays the right one there. (That driver also
 answers GPU timer queries with 0, so the quality plan would think every preset is free.)
+
+Graphics memory (Dec 28): the graphics library takes memory from the driver in blocks, and a Pi 4 needs about 1 ms
+for each MB. A picture as big as the screen, made at the first 100 combo, took a block of 128 MB there: one frame of 127 ms.
+So nothing big may be made during a song, and on everything but a graphics card the blocks are small
+(`renderer.rs`, `memory_hints`: 4 to 64 MB instead of 64 to 256).
 
 What made the difference, for the next slow GPU: the processor's clock dropping between
 frames (see "Holding the frame rate"); the tone layer drawn at canvas size on a 720p screen; one
