@@ -1956,6 +1956,10 @@ done. They used to be blurred at full size, all in one frame, and didn't fit in 
 time it filled up all of them were made again (1 to 4 times a song on the Pi 4, whose first two seconds had frames of up
 to 694 ms). A song now starts with room in the
 atlas (`make_room_for_letters`), and the log says "glyph atlas full" if it ever fills up while drawing.
+The song's background picture and banner are decoded and darkened on threads of their own meanwhile
+(`gameplay/pictures.rs`), which took the drawing thread most of half a second there; the loading screen is black behind
+its text until the picture is there. The debug log (`RUST_LOG=stepcraft=debug`) has a line for every frame of 40 ms or
+more that says where the time went, and one for what opening a song took.
 
 What made the difference, for the next slow GPU: the processor's clock dropping between
 frames (see "Holding the frame rate"); the tone layer drawn at canvas size on a 720p screen; one

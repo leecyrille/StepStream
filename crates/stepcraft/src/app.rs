@@ -1432,6 +1432,9 @@ fn set_raw_hid(input: &mut SdlBackend, on: bool) {
     }
 }
 
+/// The debug log says where the time of frames this slow went.
+const SLOW_FRAME: Duration = Duration::from_millis(40);
+
 /// Seconds after the last press or mouse movement the menus still count as
 /// in use (the processor is kept awake for them).
 const IN_USE_S: f64 = 20.0;
@@ -2369,11 +2372,13 @@ pub fn run(args: PlayArgs) -> Result<()> {
             &inputs
         };
         ctx.takes_paste = false;
+        let before_update = Instant::now();
         let next = match screen.update(&mut ctx, shown, &mut renderer) {
             Next::Stay => links.follow(&screen, &mut ctx),
             next => next,
         };
         ctx.pasted = None;
+        let before_change = Instant::now();
         ctx.visualizer.after_frame();
         // In a kiosk nothing the players press closes the game: it starts
         // over instead, as it does when they are gone.
@@ -2404,6 +2409,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
                 screen = Screen::enter(other, &mut ctx, &mut renderer);
             }
         }
+        let before_rest = Instant::now();
         // Training goes from its menu to playing without a change of screen.
         pipeline.resolver.set_layer(screen.layer());
         for req in std::mem::take(&mut ctx.requests) {
@@ -2522,6 +2528,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
             renderer.request_screenshot();
         }
         {
+            let before_draw = Instant::now();
             let mut frame = renderer.begin_frame();
             ctx.hints.clear();
             screen.draw(&ctx, &mut frame);
@@ -2574,8 +2581,25 @@ pub fn run(args: PlayArgs) -> Result<()> {
             if let crate::kiosk::Idle::Warning(left) = kiosk_idle {
                 crate::kiosk::draw_warning(&mut frame, &ctx.fonts, left);
             }
-            if let Err(e) = frame.end() {
-                log::warn!("frame: {e}");
+            let before_end = Instant::now();
+            match frame.end() {
+                Ok(stats) if before_update.elapsed() >= SLOW_FRAME => {
+                    let ms = |d: Duration| d.as_secs_f64() * 1000.0;
+                    log::debug!(
+                        "slow frame, ms: update {:.0}, change of screen {:.0}, other {:.0}, \
+                         draw {:.0}, letters {:.0} ({}), wait {:.0}, submit {:.0}",
+                        ms(before_change - before_update),
+                        ms(before_rest - before_change),
+                        ms(before_draw - before_rest),
+                        ms(before_end - before_draw),
+                        ms(stats.upload),
+                        stats.letters,
+                        ms(stats.wait),
+                        ms(before_end.elapsed() - stats.upload - stats.wait),
+                    );
+                }
+                Ok(_) => {}
+                Err(e) => log::warn!("frame: {e}"),
             }
             ctx.visualizer.frame_sent();
         }
