@@ -54,6 +54,19 @@ pub struct WheelMemory {
     pub show_all: bool,
     /// The group last open (None: start on the group list).
     pub group: Option<stepcraft_gameplay::GroupKind>,
+    /// Open on this song and level once, whatever group and filter it takes.
+    pub jump: Option<Jump>,
+}
+
+/// A song and level for the wheel to open on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Jump {
+    pub song_id: String,
+    /// Whose level it is (0-based).
+    pub player: usize,
+    /// Simfile index of the chart, of the style the players play. `None`: the
+    /// one the wheel picks.
+    pub chart: Option<usize>,
 }
 
 /// Who is playing: the play mode picked on the menu tile and one preset per
@@ -1596,6 +1609,7 @@ fn startup_mark(step: &str) {
 /// Runs the game until quit.
 pub fn run(args: PlayArgs) -> Result<()> {
     let mut store = open_store(args.config_dir.as_ref())?;
+    let mut links = crate::song_link::open::Links::start(&args, store.dir());
     log::info!("config in {}", store.dir().display());
     crate::moments::measure_saved(&mut store);
     crate::rescore::fill_saved(&mut store);
@@ -2232,6 +2246,14 @@ pub fn run(args: PlayArgs) -> Result<()> {
             crate::theme::apply(&ctx.store.settings().theme);
         }
 
+        // ---- links from the website ---------------------------------------------
+        if links.look(ctx.now, ctx.kiosk) {
+            if window.is_minimized() {
+                window.restore();
+            }
+            window.raise();
+        }
+
         // ---- kiosk: is anybody there? -------------------------------------------
         if ctx.kiosk {
             let p = &ctx.pointer;
@@ -2304,13 +2326,18 @@ pub fn run(args: PlayArgs) -> Result<()> {
         ctx.update_vis_bench(offer_screen && !ctx.text_active, no_offer || ctx.kiosk);
         ctx.follow_updates();
         let none: Vec<Input> = Vec::new();
-        let shown = if offer_screen && ctx.vis_offer_input(&inputs, &mut renderer) {
+        let shown = if links.card_input(&mut ctx, &inputs)
+            || offer_screen && ctx.vis_offer_input(&inputs, &mut renderer)
+        {
             &none
         } else {
             &inputs
         };
         ctx.takes_paste = false;
-        let next = screen.update(&mut ctx, shown, &mut renderer);
+        let next = match screen.update(&mut ctx, shown, &mut renderer) {
+            Next::Stay => links.follow(&screen, &mut ctx),
+            next => next,
+        };
         ctx.pasted = None;
         ctx.visualizer.after_frame();
         // In a kiosk nothing the players press closes the game: it starts
@@ -2501,6 +2528,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
                     &mut frame,
                 );
             }
+            links.draw(&screen, &ctx, &mut frame);
             // Never in a showcase recording (capturing costs frames itself).
             if matches!(screen, Screen::Gameplay(_))
                 && ctx.store.settings().video.fps_warning

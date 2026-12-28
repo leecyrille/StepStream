@@ -116,7 +116,7 @@ fn windows_icon_file(exe_has_icon: bool) -> Option<Vec<u8>> {
 /// Writes the shortcut icon into `cfg_dir` (`stepcraft.ico` on Windows, else
 /// `stepcraft.png`). `None` if there is nothing to write: the Windows exe
 /// has its own icon, or no icon is installed.
-fn write_icon(cfg_dir: &Path, windows: bool) -> Option<PathBuf> {
+pub(crate) fn write_icon(cfg_dir: &Path, windows: bool) -> Option<PathBuf> {
     let (name, bytes) = if windows {
         (
             "stepcraft.ico",
