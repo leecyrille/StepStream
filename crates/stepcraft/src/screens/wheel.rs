@@ -2603,7 +2603,13 @@ impl WheelScreen {
                 Align::Center,
             );
             let r = self.wheel.range();
-            let msg = if ctx.library.songs.is_empty() {
+            let away = ctx.library.roots.iter().find(|r| r.waiting > 0);
+            let msg = if let (true, Some(r)) = (ctx.library.songs.is_empty(), away) {
+                format!(
+                    "Can't reach {}. Its songs come back by themselves when it does.",
+                    Ctx::folder_name(&r.path)
+                )
+            } else if ctx.library.songs.is_empty() {
                 "Add a folder with song packs in StepStream Unlocked, under Settings > Songs. The \"Find more songs\" button there lists places to download packs.".to_string()
             } else if empty && self.search.is_some() {
                 "No song, artist or pack matches your search.".to_string()
