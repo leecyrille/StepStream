@@ -659,7 +659,7 @@ impl OnlineScreen {
                 true,
             ),
             Row::Songs => (
-                "Send song list",
+                "Send My Collection",
                 on(account.is_some_and(|a| a.songs.on)),
                 true,
             ),
@@ -862,7 +862,7 @@ impl OnlineScreen {
             Row::Ranked => ("Show on leaderboards", "On: other players see your name and best scores. Turn it off to keep new scores to yourself, on all your PCs."),
             Row::Sharing => ("Others see", "Choose if other players also see your skill level, how fast you can play, and how many songs and steps you have played."),
             Row::Follow => ("Sync settings", "On: this PC uses the same settings as your other PCs. Turn it off if this PC needs its own."),
-            Row::Songs => ("Send song list", "On: the website can show you only the songs you have. It learns which songs are on this PC, but no file or folder names. Nobody else sees the list."),
+            Row::Songs => ("Send My Collection", "On: the website's leaderboards can show only the songs in your collection. The website learns which songs are on this PC, but no file or folder names. Nobody else sees the list."),
             Row::GoBack => ("Earlier settings", "Brings back your settings from the time shown. Use it when a change from another PC isn't what you want."),
             Row::SignOut => ("Sign out", "This PC stops sending your scores and settings. What is already online stays there."),
             _ => return None,

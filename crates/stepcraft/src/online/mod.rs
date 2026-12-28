@@ -389,7 +389,7 @@ impl Online {
         self.ask_for(profile, "remove", json!(if all { "all" } else { "scores" }));
     }
 
-    /// The website's "Songs I have": whether it gets the list.
+    /// The website's "Songs in My Collection": whether it gets the list.
     pub fn set_songs(&mut self, profile: &str, on: bool) {
         if let Some(a) = self.accounts.profiles.get_mut(profile) {
             a.songs.on = on;

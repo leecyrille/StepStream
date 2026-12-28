@@ -51,12 +51,12 @@ or an old copy put back, goes on syncing correctly: each result's id is made fro
 Wheel, hold Start, "Online leaderboards" (only with a server). The profile editor's "Online" opens the
 same screen for that profile, without a song; Back then goes to the launcher. Everything works on a dance pad:
 Up/Down pick a row, Left/Right change it, Start acts.
-- Rankings of the selected song: level, dance pad or keyboard, arrow speed (any, multipliers
+- Rankings of the selected song: level, dance pad or keyboard/controller, arrow speed (any, multipliers
   only, 1X only), song speed (100% and faster, or below), pages, report a name. A player
   who is further down sees their own place with the neighbours under the page.
 - Player: every profile on this PC, those playing now first, so a parent can set a child's.
   "Sign in": see below. Then the profile's switches (next section), what
-  others see, "Sync settings", going back to earlier settings, sign out. Names, data
+  others see, "Sync settings", "Send My Collection", going back to earlier settings, sign out. Names, data
   download and deleting the account are on the website.
 - Results: a tag with the place, and for 1 and 2 players what is missing to the next one.
 - Guests, quick play and the traditional menu have no account. Nothing is sent before a
@@ -166,6 +166,9 @@ Synced data is private and has nothing to do with what others see.
 - The leaderboards are also on the website, for anyone (Lee, Dec 28). Others see the name, the scores and
   how a ranked play went, step by step (`Judged::detail`). The skill profile only when the player shares it, and it is
   deleted when they stop.
+- **"Send My Collection"** (Lee, Dec 28: a leaderboard filter for "Songs in My Collection") is off until the player
+  turns it on. The website then gets the first 16 digits of each steps hash on this PC, never a file or folder name.
+  Only that player's own filter uses it. Turning it off deletes the list. With two PCs, the last one that sent counts.
 - The website has a download of everything, and deleting the account deletes all of it at once.
 - `<config>/online/` holds the sign-in tokens and is left out of `.stepcraft` bundles.
 
