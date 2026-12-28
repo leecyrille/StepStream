@@ -21,7 +21,7 @@ use crate::busiest;
 use crate::screens::Next;
 use crate::speed;
 use crate::theme::{self, pal, player_color, H, W};
-use crate::ui::{self, Cap, Dir};
+use crate::ui::{self, Cap, Dir, HintStyle};
 
 /// Left and right margin: small, for the longest time bar.
 const X: f32 = 40.0;
@@ -175,9 +175,10 @@ impl GameplayScreen {
         self.practice.is_some() && self.flow_screen() == FlowScreen::Paused
     }
 
-    /// The mouse does something here: a practice, not a song being played.
+    /// The mouse does something here: a practice or a pause, not a song being
+    /// played.
     pub fn takes_mouse(&self) -> bool {
-        self.practice.is_some() && !matches!(self.state, State::Loading(_))
+        self.paused() || self.practice.is_some() && !matches!(self.state, State::Loading(_))
     }
 
     /// Right edge of the rows, and where the steps go beside them.
@@ -743,13 +744,17 @@ impl GameplayScreen {
     fn draw_setup_hints(&self, ctx: &Ctx, frame: &mut Frame<'_>) {
         let f = &ctx.fonts;
         let (mut x, cy, px) = (X, 1042.0, 20.0);
+        let look = HintStyle {
+            min_w: 88.0,
+            gap: 12.0,
+            px,
+            color: pal().text,
+        };
         for (cap, text) in [
             (Cap::UpDown, "Move"),
             (Cap::LeftRight, "Change, hold to go faster"),
         ] {
-            x += ui::keycap(frame, f, x, cy, cap, false, 88.0) + 12.0;
-            ui::label(frame, f.body, text, x, cy, px, pal().text, Align::Left);
-            x += frame.measure_text(f.body, text, px)[0] + 32.0;
+            x = ui::key_hint(ctx, frame, &look, x, cy, (cap, false, text)) + 32.0;
         }
         if ctx.pointer.pos.is_some() {
             let tip = "On the time bar: drag the section or its ends, drag elsewhere to mark a new one, scroll to resize";

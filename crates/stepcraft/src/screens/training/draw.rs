@@ -17,7 +17,7 @@ use super::{At, Live, Pause, Playing, Summary, TrainingScreen, Way, AFTER, PAUSE
 use crate::app::Ctx;
 use crate::screens::gameplay::{word_neon, JUDGMENT_SECONDS};
 use crate::screens::menu::look::{self, Slab};
-use crate::theme::{self, judgment_color, player_color, Fonts, H, W};
+use crate::theme::{self, judgment_color, player_color, H, W};
 use crate::ui::{self, Cap};
 
 const WHITE: Color = Color::WHITE;
@@ -43,6 +43,17 @@ pub fn card(k: usize) -> Slab {
     let x = W * 0.5 + (k as f32 - 1.0) * 590.0;
     // Given at the pickers' axis; the slabs stand lower.
     Slab::at(x, 786.0, 556.0, 340.0)
+}
+
+/// Row `i` of the lessons listed on their card.
+pub fn lesson_row(i: usize) -> Slab {
+    let (c, y) = (card(2), 728.0 + 36.0 * i as f32);
+    Slab::new(c.left + 14.0, c.right - 14.0, y - 17.0, 34.0)
+}
+
+/// Line `i` of the pause menu.
+pub fn pause_slab(i: usize) -> Slab {
+    Slab::at(W * 0.5, 480.0 + 100.0 * i as f32, 620.0, 80.0)
 }
 
 /// What the player does best and worst compared with everything else, of
@@ -223,7 +234,7 @@ impl TrainingScreen {
         if lessons && !self.offers.is_empty() && !self.must_ask(ctx) {
             items.insert(1, (Cap::UpDown, "Lesson"));
         }
-        footer(frame, f, &items);
+        footer(ctx, frame, &items);
         self.caption(ctx, frame, 186.0);
     }
 
@@ -263,7 +274,7 @@ impl TrainingScreen {
             (Cap::Text("START"), "OK"),
             (Cap::Text("BACK"), "Training"),
         ];
-        footer(frame, f, &items);
+        footer(ctx, frame, &items);
         self.caption(ctx, frame, 186.0);
     }
 
@@ -279,9 +290,11 @@ impl TrainingScreen {
             let y = 728.0 + 36.0 * i as f32;
             let x = look::lean_x(c.left, y) + 34.0;
             let hot = on && i == self.pick;
+            let row = lesson_row(i);
             if hot {
-                Slab::new(c.left + 14.0, c.right - 14.0, y - 17.0, 34.0)
-                    .fill(frame, WHITE.with_alpha(0.95));
+                row.fill(frame, WHITE.with_alpha(0.95));
+            } else if ctx.pointer.pos.is_some_and(|p| row.contains(p)) {
+                row.fill(frame, WHITE.with_alpha(0.16));
             }
             let ink = if hot { look::NEAR_BLACK } else { ink };
             let lesson = i.checked_sub(1).map(|i| self.offers.get(i).copied());
@@ -963,7 +976,7 @@ impl TrainingScreen {
                 Pause::Skip => "SKIP THIS PART",
                 Pause::Leave => "LEAVE",
             };
-            let s = Slab::at(W * 0.5, y, 620.0, 80.0);
+            let s = pause_slab(i);
             let on = x == at;
             let ink = if on {
                 s.fill(frame, look::YELLOW);
@@ -975,8 +988,8 @@ impl TrainingScreen {
             look::text(frame, f, name, W * 0.5, y, 48.0, ink, Align::Center);
         }
         footer(
+            ctx,
             frame,
-            f,
             &[
                 (Cap::UpDown, "Choose"),
                 (Cap::Text("START"), "OK"),
@@ -1104,8 +1117,8 @@ impl TrainingScreen {
             }
         }
         footer(
+            ctx,
             frame,
-            f,
             &[
                 (Cap::LeftRight, "Choose"),
                 (Cap::Text("START"), "OK"),
@@ -1187,18 +1200,10 @@ fn slab(frame: &mut Frame<'_>, s: Slab, on: bool, hue: Color, pulse: f32) {
     }
 }
 
-fn footer(frame: &mut Frame<'_>, f: &Fonts, items: &[(Cap<'_>, &str)]) {
-    let cy = H - 40.0;
+fn footer(ctx: &Ctx, frame: &mut Frame<'_>, items: &[(Cap<'_>, &str)]) {
     let mut x = 64.0;
-    for (cap, what) in items {
-        let cap = match cap {
-            Cap::Text(s) => Cap::Text(s),
-            Cap::UpDown => Cap::UpDown,
-            Cap::LeftRight => Cap::LeftRight,
-        };
-        x += ui::keycap(frame, f, x, cy, cap, false, 68.0) + 12.0;
-        ui::label(frame, f.body, what, x, cy, 22.0, WHITE, Align::Left);
-        x += frame.measure_text(f.body, what, 22.0)[0] + 40.0;
+    for &(cap, what) in items {
+        x = ui::key_hint(ctx, frame, &look::HINTS, x, H - 40.0, (cap, false, what)) + 40.0;
     }
 }
 
