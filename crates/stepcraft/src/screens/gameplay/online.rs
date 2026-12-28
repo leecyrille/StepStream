@@ -59,6 +59,7 @@ impl GameplayScreen {
         let judged = stepcraft_online::Judged {
             rate: self.tempo.start,
             presses: stepcraft_online::presses(&p.timing, &hashed.timing, presses),
+            detail: false,
         };
         // The server will come to the same: a check of the whole path.
         match stepcraft_online::score(&hashed, &judged) {

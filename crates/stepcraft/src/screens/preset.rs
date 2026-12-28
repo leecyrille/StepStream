@@ -5,7 +5,9 @@
 //! Up/Down choose a setting, Left/Right change it (hold to repeat), Start on
 //! ADD saves. "Plays with" switches to the settings of the profile's other
 //! side ([`stepcraft_config::sides`]); a profile with both can be split into
-//! two here, and one with a single side joined with another profile.
+//! two here, and one with a single side joined with another profile. Where
+//! there is a server, a new profile is asked once about signing in, and a
+//! saved one has a button for it.
 //! ADD saves. The name can be typed on a keyboard (Start or click on it) or
 //! cycled through suggestions with Left/Right on a pad. Saving goes through
 //! the config store (the same API the MCP server uses), so every rule there
@@ -33,6 +35,9 @@ const FIELD_GAP: f32 = 6.0;
 const BUTTONS_H: f32 = 72.0;
 const REPEAT_DELAY: f64 = 0.38;
 const REPEAT_EVERY: f64 = 0.06;
+
+/// The answers for a new profile.
+const INVITE: [&str; 2] = ["Sign in", "Not now"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Field {
@@ -65,6 +70,7 @@ enum Button {
     Delete,
     Join,
     Split,
+    Online,
     Cancel,
 }
 
@@ -176,6 +182,10 @@ pub struct PresetScreen {
     confirm_delete: bool,
     /// The question about joining or splitting that is on screen.
     asking: Option<Asking>,
+    /// The new profile is saved: sign in with it? Holds the chosen button.
+    inviting: Option<usize>,
+    /// There is a server, and the profile can have an account.
+    online: bool,
     repeat: Option<(Action, f64)>,
     taken: Vec<String>,
     /// The saved profile has both sides.
@@ -215,7 +225,6 @@ impl PresetScreen {
         PresetScreen {
             can_split: own.is_some_and(|l| l.other_side.is_some()),
             others,
-            original: existing.map(|l| l.name),
             draft,
             focus: Focus::Field(0),
             editing_name: false,
@@ -224,9 +233,12 @@ impl PresetScreen {
             error: None,
             confirm_delete: false,
             asking: None,
+            inviting: None,
+            online: ctx.online.on() && !ctx.kiosk && existing.as_ref().is_none_or(|l| !l.guest()),
             repeat: None,
             taken,
             now: ctx.now,
+            original: existing.map(|l| l.name),
         }
     }
 
@@ -246,6 +258,9 @@ impl PresetScreen {
             b.push(Button::Split);
         } else if !self.others.is_empty() {
             b.push(Button::Join);
+        }
+        if self.online && self.original.is_some() {
+            b.push(Button::Online);
         }
         b.push(Button::Cancel);
         b
@@ -394,6 +409,10 @@ impl PresetScreen {
             Ok(()) => {
                 ctx.menu_focus = Some(self.draft.name.clone());
                 ctx.launchers_changed = true;
+                if self.online && self.original.is_none() {
+                    self.inviting = Some(0);
+                    return Next::Stay;
+                }
                 Next::Menu
             }
             Err(e) => {
@@ -403,10 +422,40 @@ impl PresetScreen {
         }
     }
 
+    /// Asked once, right after a profile was made (Lee, Dec 28). Whoever says
+    /// no isn't asked again, and finds it in the profile and in the wheel's
+    /// menu.
+    fn update_inviting(&mut self, ctx: &mut Ctx, inputs: &[Input]) -> Next {
+        let Some(focus) = self.inviting.as_mut() else {
+            return Next::Stay;
+        };
+        let n = INVITE.len();
+        let mut answer = question::clicked(ctx, n);
+        if ctx.pointer.take_right_click() {
+            answer = Some(1);
+        }
+        for i in inputs.iter().filter(|i| i.pressed) {
+            answer = answer.or(match i.action {
+                Action::Back => Some(1),
+                a => question::pressed(focus, n, a),
+            });
+        }
+        match answer {
+            None => Next::Stay,
+            Some(0) => Next::OnlineAccount(self.draft.name.clone(), true),
+            Some(_) => Next::Menu,
+        }
+    }
+
     fn press_button(&mut self, ctx: &mut Ctx, b: Button) -> Next {
         match b {
             Button::Save => self.save(ctx),
             Button::Cancel => Next::Menu,
+            // What was changed here is kept.
+            Button::Online => match self.save(ctx) {
+                Next::Menu => Next::OnlineAccount(self.draft.name.clone(), false),
+                n => n,
+            },
             Button::Join => {
                 self.asking = Some(Asking {
                     others: self.others.clone(),
@@ -625,6 +674,10 @@ impl PresetScreen {
 
     pub fn update(&mut self, ctx: &mut Ctx, inputs: &[Input]) -> Next {
         self.now = ctx.now;
+        if self.inviting.is_some() {
+            self.repeat = None;
+            return self.update_inviting(ctx, inputs);
+        }
         if self.asking.is_some() {
             self.repeat = None;
             return self.update_asking(ctx, inputs);
@@ -813,6 +866,7 @@ impl PresetScreen {
                 ),
                 Button::Join => ("Join with\u{2026}", false),
                 Button::Split => ("Split sides", false),
+                Button::Online => ("Online", false),
                 Button::Cancel => ("Cancel", false),
             };
             if primary {
@@ -823,6 +877,19 @@ impl PresetScreen {
         }
         if let Some(asking) = &self.asking {
             self.draw_asking(ctx, frame, asking);
+        }
+        if let Some(focus) = self.inviting {
+            let card = question::Card {
+                sides: &[self.draft.play_style],
+                title: &format!("Sign in with {}?", self.draft.name),
+                text: "You don't need an account to play. If you sign in, you can go on the \
+                       leaderboards, and your scores and settings are backed up and sync between \
+                       your PCs. To do it later, edit this profile and choose Online.",
+                buttons: &INVITE,
+                focus,
+                color: pal().accent,
+            };
+            question::draw(ctx, frame, &card);
         }
     }
 

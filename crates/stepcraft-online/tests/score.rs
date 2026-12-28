@@ -67,6 +67,7 @@ fn the_server_judges_as_the_game_does() {
         let play = Judged {
             rate,
             presses: presses(&song.timing, &hashed.timing, feet),
+            detail: false,
         };
         let s = score(&hashed, &play).unwrap();
         let k = game.score.counts();
@@ -84,13 +85,36 @@ fn the_server_judges_as_the_game_does() {
             serde_json::to_string(&play).unwrap().as_bytes(),
         );
         assert_eq!(json.unwrap(), serde_json::to_string(&s).unwrap());
+
+        // Step by step: the same play, and nothing else about it changes.
+        let detail = true;
+        let mut long = score(&hashed, &Judged { detail, ..play }).unwrap();
+        let d = long.detail.take().unwrap();
+        assert_eq!(long, s);
+        let of = |j: u8| d.steps.iter().filter(|x| x.2 == j).count() as u32;
+        assert_eq!([0, 1, 2, 3, 4, 5].map(of), s.judgments);
+        assert!(d.steps.iter().all(|x| x.1.is_none() == (x.2 == 5)));
+        assert!(d.steps.windows(2).all(|w| w[0].0 < w[1].0));
+        assert!(d.steps.last().unwrap().0 <= s.length_ms);
+        assert_eq!(d.steps.iter().map(|x| x.3).max(), Some(s.max_combo));
+        assert_eq!(d.failed_at.is_some(), s.failed);
+        assert!((d.life.last().unwrap().1 - game.life.life()).abs() < 1e-3);
     }
 }
 
 #[test]
 fn nonsense_is_refused() {
     let chart = HashedChart::parse("dance-single\nB 0 120000\n1 48 0\n").unwrap();
-    let play = |rate, presses| score(&chart, &Judged { rate, presses });
+    let play = |rate, presses| {
+        score(
+            &chart,
+            &Judged {
+                rate,
+                presses,
+                detail: false,
+            },
+        )
+    };
     assert_eq!(play(1.0, vec![(50_000, 0, 1)]).unwrap().score, 1_000_000);
     assert_eq!(play(1.0, vec![]).unwrap().score, 0);
     assert!(play(f64::NAN, vec![]).is_err());

@@ -88,6 +88,17 @@ pub struct Session {
 }
 
 impl Session {
+    /// The profiles that play, each once.
+    pub fn names(&self) -> Vec<&str> {
+        let mut v: Vec<&str> = Vec::new();
+        for l in self.presets.iter().filter(|_| !self.traditional) {
+            if !v.contains(&l.name.as_str()) {
+                v.push(&l.name);
+            }
+        }
+        v
+    }
+
     /// `presets` is padded with P1's preset (or cut) to the mode's player count.
     pub fn new(mode: PlayMode, mut presets: Vec<Launcher>) -> Self {
         let n = usize::from(mode.players());
@@ -2239,6 +2250,20 @@ pub fn run(args: PlayArgs) -> Result<()> {
         // Not while a result may still move to the profile's other side.
         let wait = playing || matches!(&screen, Screen::Results(r) if r.asking().is_some());
         ctx.online.update(&mut ctx.store, ctx.now, wait);
+        if !wait {
+            let steps = ctx.library.songs.iter().flat_map(|s| &s.steps);
+            let steps = steps.map(String::as_str);
+            ctx.online.follow_songs(ctx.library_gen, steps, ctx.now);
+        }
+        if std::mem::take(&mut ctx.online.joined) && ctx.unfocused {
+            // The browser is in front, and its page says to go back.
+            sdl3::hint::set("SDL_FORCE_RAISEWINDOW", "1");
+            if window.is_minimized() {
+                window.restore();
+            }
+            window.raise();
+            sdl3::hint::set("SDL_FORCE_RAISEWINDOW", "0");
+        }
         if ctx.online.changed {
             // Settings or results from the player's other PC.
             ctx.refresh_preset();
@@ -2252,6 +2277,10 @@ pub fn run(args: PlayArgs) -> Result<()> {
                 window.restore();
             }
             window.raise();
+        }
+
+        if let Some(link) = ctx.online.go_to.take() {
+            links.open(link);
         }
 
         // ---- kiosk: is anybody there? -------------------------------------------

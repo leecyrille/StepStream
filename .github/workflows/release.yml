@@ -22,6 +22,8 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # Built into the game: without it there is nothing online in it (docs/ONLINE.md).
+  STEPCRAFT_ONLINE_SERVER: https://stepstreamgame.com
   TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:

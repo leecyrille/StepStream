@@ -161,8 +161,8 @@ to the start for the next players (Settings > Game menus changes the time).
 `/userdata/system/configs/stepcraft`). To back it up, close the game and copy that folder. To find
 it in the game, go to Settings and then **Your data**.
 
-You can't sign in yet. When it opens, you can sign in if you want to:
-- **Compete on the leaderboards.** Other players see your name and scores.
+You can sign in from the game if you want to:
+- **Compete on the [leaderboards](https://stepstreamgame.com/leaderboards).** Other players see your name and scores.
 - **Keep your scores and settings in sync** between PCs.
 - **Back up your data.** On a new PC you get back your best scores, totals, skill level, training
   progress, settings and favorites. Your songs, the full record of every play, and your graphics,

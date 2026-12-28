@@ -8,7 +8,8 @@
 use serde::{Deserialize, Serialize};
 use stepcraft_chart::{HashedChart, TimingData};
 use stepcraft_gameplay::{
-    FailMode, GameplayConfig, PlayerSession, ScoreWeights, TapJudgment, TimingWindows,
+    FailMode, GameplayConfig, JudgeEvent, LifeMeter, PlayerSession, ScoreKeeper, ScoreWeights,
+    TapJudgment, TimingWindows,
 };
 
 #[cfg(target_arch = "wasm32")]
@@ -47,6 +48,24 @@ pub struct Judged {
     /// Music rate, constant through the song.
     pub rate: f64,
     pub presses: Vec<Press>,
+    /// Also say how it went, step by step ([`Detail`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub detail: bool,
+}
+
+/// A play step by step, for the website's result page. All times are in real
+/// ms (a changed song speed is taken out) from the chart's beat 0: where in
+/// the audio that is differs between copies of a song.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Detail {
+    /// Every row of steps (a jump is one): when it was due, how far off it
+    /// was hit (+ is late; `None`: missed), the judgment (0 Marvelous to 5
+    /// Miss) and the combo after it.
+    pub steps: Vec<(u32, Option<f64>, u8, u32)>,
+    /// The life bar, 0 to 1, where it changed.
+    pub life: Vec<(u32, f64)>,
+    /// When the life bar ran out.
+    pub failed_at: Option<u32>,
 }
 
 /// The server's result.
@@ -71,6 +90,81 @@ pub struct Scored {
     /// Hits: how far off on average (ms, + is late) and how much that varies.
     pub mean_ms: f64,
     pub deviation_ms: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<Detail>,
+}
+
+/// Writes a [`Detail`]. It keeps its own score and life, one event at a time:
+/// the session's have already taken in everything a press led to.
+struct Recorder<'a> {
+    chart: &'a TimingData,
+    rate: f64,
+    score: ScoreKeeper,
+    life: LifeMeter,
+    /// Rows with a panel hit, and how far off the last one was (s).
+    hit: Vec<(i32, f64)>,
+    detail: Detail,
+}
+
+impl<'a> Recorder<'a> {
+    fn new(s: &PlayerSession, chart: &'a TimingData, rate: f64) -> Self {
+        let mut detail = Detail::default();
+        detail.life.push((0, s.life.life()));
+        Self {
+            chart,
+            rate,
+            score: s.score.clone(),
+            life: s.life.clone(),
+            hit: Vec::new(),
+            detail,
+        }
+    }
+
+    fn add(&mut self, events: &[JudgeEvent]) {
+        for e in events {
+            self.score.apply(e);
+            self.life.apply(e);
+            let at = real_ms(e.time(), self.rate);
+            let life = (self.life.life() * 1e4).round() / 1e4;
+            if self.detail.life.last().is_none_or(|l| l.1 != life) {
+                self.detail.life.push((at, life));
+            }
+            if self.life.is_failed() {
+                self.detail.failed_at.get_or_insert(at);
+            }
+            match *e {
+                JudgeEvent::Tap { row, offset, .. } => {
+                    self.hit.retain(|h| h.0 != row);
+                    self.hit.push((row, offset));
+                }
+                JudgeEvent::Row { row, judgment, .. } => {
+                    let hit = self.hit.iter().position(|h| h.0 == row);
+                    let offset = hit.map(|i| self.hit.swap_remove(i).1);
+                    let due = real_ms(self.chart.time_at_row(row), self.rate);
+                    let off = offset
+                        .filter(|_| judgment != TapJudgment::Miss)
+                        .map(|o| cents(o * 1000.0 / self.rate));
+                    let combo = self.score.combo();
+                    self.detail.steps.push((due, off, judgment as u8, combo));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn done(mut self) -> Detail {
+        // A missed row is known only after the next one may have been hit.
+        self.detail.steps.sort_by_key(|s| s.0);
+        self.detail
+    }
+}
+
+fn real_ms(t: f64, rate: f64) -> u32 {
+    (t * 1000.0 / rate).max(0.0) as u32
+}
+
+fn cents(x: f64) -> f64 {
+    (x * 100.0).round() / 100.0
 }
 
 /// Judges a play on the chart.
@@ -89,6 +183,9 @@ pub fn score(chart: &HashedChart, play: &Judged) -> Result<Scored, &'static str>
     if steps == 0 {
         return Err("no steps");
     }
+    let mut detail = play
+        .detail
+        .then(|| Recorder::new(&s, &chart.timing, play.rate));
     let mut offsets = Vec::new();
     let mut last = i64::MIN;
     for &(t, column, down) in &play.presses {
@@ -102,8 +199,11 @@ pub fn score(chart: &HashedChart, play: &Judged) -> Result<Scored, &'static str>
         } else {
             s.release(column, t)
         };
+        if let Some(d) = &mut detail {
+            d.add(&events);
+        }
         for e in events {
-            if let stepcraft_gameplay::JudgeEvent::Tap {
+            if let JudgeEvent::Tap {
                 offset, judgment, ..
             } = e
             {
@@ -118,11 +218,13 @@ pub fn score(chart: &HashedChart, play: &Judged) -> Result<Scored, &'static str>
         .iter()
         .map(|n| chart.timing.time_at_row(n.end_row.unwrap_or(n.row)))
         .fold(0.0, f64::max);
-    s.update(end.max(last as f64 / UNITS) + 10.0);
+    let events = s.update(end.max(last as f64 / UNITS) + 10.0);
+    if let Some(d) = &mut detail {
+        d.add(&events);
+    }
     let n = offsets.len().max(1) as f64;
     let mean = offsets.iter().sum::<f64>() / n;
     let var = offsets.iter().map(|o| (o - mean).powi(2)).sum::<f64>() / n;
-    let r2 = |x: f64| (x * 100.0).round() / 100.0;
     let c = s.score.counts();
     Ok(Scored {
         rules: RULES,
@@ -135,9 +237,10 @@ pub fn score(chart: &HashedChart, play: &Judged) -> Result<Scored, &'static str>
         max_combo: s.score.max_combo(),
         full_combo: c.full_combo_of(TapJudgment::Great),
         steps,
-        length_ms: (end * 1000.0 / play.rate).max(0.0) as u32,
-        mean_ms: r2(mean),
-        deviation_ms: r2(var.sqrt()),
+        length_ms: real_ms(end, play.rate),
+        mean_ms: cents(mean),
+        deviation_ms: cents(var.sqrt()),
+        detail: detail.map(Recorder::done),
     })
 }
 

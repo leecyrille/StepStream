@@ -6,8 +6,8 @@ possible, and results that follow a player to another PC. Settings follow too, w
 to export or import.
 
 **State:** the server is at https://stepstreamgame.com (the game's new name is StepStream; Lee,
-Dec 26). Nobody can sign in before the sign-in ways are set up, and the game shows nothing online
-until it is built with the server's address.
+Dec 26), and players can sign in with Google (Dec 28). The game shows nothing online until it is
+built with the server's address. Releases are, and so are the Windows builds of `ci.yml`.
 
 | where | what |
 |---|---|
@@ -24,8 +24,10 @@ settings on several PCs, and one way to back them up. The connect screen, Settin
 the website and the README say so. The words (Lee, Dec 26, who called the first version
 confusing): say what the player gets or does, one idea per sentence, everyday words, one word per
 thing (leaderboard, sync, sign in), what a switch changes and then when you'd want it.
-**Nobody who stays offline is asked about it:** the only sign
-is one row in the wheel's menu, and only in a build with a server.
+**It is asked once, when somebody makes a new profile** (Lee, Dec 28): "Sign in" or "Not now". "Not
+now" is never asked again for that profile. Profiles that were there before, Guest and kiosks aren't
+asked. To sign in later: the profile's editor, "Online", or the wheel's menu. All of this is only in a
+build with a server.
 
 What connecting on a new PC, or after losing this one, brings back:
 
@@ -46,19 +48,45 @@ or an old copy put back, goes on syncing correctly: each result's id is made fro
 (`results::id`), not from the PC.
 
 ## In the game
-Wheel, hold Start, "Online leaderboards" (only with a server). Everything works on a dance pad:
+Wheel, hold Start, "Online leaderboards" (only with a server). The profile editor's "Online" opens the
+same screen for that profile, without a song; Back then goes to the launcher. Everything works on a dance pad:
 Up/Down pick a row, Left/Right change it, Start acts.
-- Rankings of the selected song: level, dance pad or keyboard, arrow speed (any, multipliers
+- Rankings of the selected song: level, dance pad or keyboard/controller, arrow speed (any, multipliers
   only, 1X only), song speed (100% and faster, or below), pages, report a name. A player
   who is further down sees their own place with the neighbours under the page.
 - Player: every profile on this PC, those playing now first, so a parent can set a child's.
-  "Sign in" shows a code to scan or type on a phone, where somebody signs in and says which of
-  the account's names the profile plays as. Then the profile's switches (next section), what
-  others see, "Sync settings", going back to earlier settings, sign out. Names, data
+  "Sign in": see below. Then the profile's switches (next section), what
+  others see, "Sync settings", "Send My Collection", "Tell me when I'm passed", going back to earlier settings, sign out. Names, data
   download and deleting the account are on the website.
+- Song wheel: the player's place on each song's leaderboard (Lee, Dec 28: "we should show your online ranking by
+  default"): on the row, for the level it shows (1 player), and "ONLINE 6th of 41" on the RECORD line. Yellow for
+  the first three. Nothing without a score, off the leaderboards, on a kiosk or before the answer came. The game
+  asks in the background for up to 200 songs around the selection, at most once a second, remembers the answers
+  for 10 minutes and asks again after a play (`online/places.rs`). "My place on the song wheel" turns it off.
+- Song wheel: "Zoe passed you on Useful Engine" when somebody took a place from the player in a top 3 (Lee, Dec 28).
+  The card says which level, the place they had and how far ahead the other one is. It shows for 12 seconds on the
+  wheel, never during a song. Several at once are one card. The hold-Start menu then begins with "Go to Useful
+  Engine, Hard 9", which opens the song as a link from the website does. Each is shown once; the game asks every
+  10 minutes, and the server only sends what is still true. "Tell me when I'm passed" turns it off, for the website
+  too. No emails, not on a kiosk.
 - Results: a tag with the place, and for 1 and 2 players what is missing to the next one.
 - Guests, quick play and the traditional menu have no account. Nothing is sent before a
   profile is connected.
+
+### Signing in
+Lee, Dec 28: "This needs to be easier", and "It should be able to trigger the login from the game".
+1. In the game, "Sign in" opens the website in this PC's browser, with the code in the address, so
+   nobody types it. Only an address on the game's own server is opened. The screen also shows the code to scan
+   or type on a phone, for a PC without a browser or keyboard. A kiosk shows only that.
+2. On the website: continue with Google, unless this browser is signed in already. Somebody new
+   chooses a name, and **"Join the leaderboards" or "Sync only"**, on one page. Somebody known picks who
+   is playing, with one button when there is one player. The page shows the code and the PC's name to compare with
+   the game: a code sent by a stranger would sign in the stranger's game.
+3. The game notices within a few seconds, comes back to the front, and says what now goes online.
+
+The website never fills in a name. It says that others see it and that it doesn't have to be a
+real one, and a name can be changed freely until its player has made the choice in step 2.
+Somebody who signs in on the website first is told there how to go on in the game.
 
 ## Several people, one PC
 Lee, Dec 26: a family shares a PC, and each profile says for itself what goes online ("if you
@@ -66,8 +94,8 @@ don't want the kids scores to go online, you can toggle them off").
 - **An account holds up to 6 players** (`PLAYERS_MAX`, so names can't be hoarded). A player is a
   name with its scores, results and settings, and belongs to one account. Each profile on a PC
   is connected to one player. Nobody else sees which players share an account.
-- **Nothing is sent before a choice.** Right after connecting the game asks: "Join the leaderboards"
-  or "Sync only" (results and settings, seen by nobody else). Songs played before that
+- **Nothing is sent before a choice.** The website asks while signing in, and the game does when it
+  wasn't answered there: "Join the leaderboards" or "Sync only" (results and settings, seen by nobody else). Songs played before that
   are never ranked. Results from before do go to the player's other PCs, if any sync is chosen.
 - **Online on this PC** (the profile's switch, on this PC only): off, and nothing of the profile leaves
   this PC. Plays that still wait to be ranked are dropped. When it is turned on again, results
@@ -145,9 +173,15 @@ Synced data is private and has nothing to do with what others see.
   account id (or of the address) is kept. No email address, real name or IP address is stored.
 - Usernames are unique without regard to case, spaces and lookalike characters. Vulgar,
   political and offensive ones are refused by a filter, and
-  players can report what gets through. A name can change every 30 days.
-- Others see the name and scores. The skill profile only when the player shares it, and it is
+  players can report what gets through. A name can change every 30 days, once it is in use.
+- The leaderboards are also on the website, for anyone (Lee, Dec 28). Others see the name, the scores and
+  how a ranked play went, step by step (`Judged::detail`). The skill profile only when the player shares it, and it is
   deleted when they stop.
+- **"Send My Collection"** (Lee, Dec 28: a leaderboard filter for "Songs in My Collection") comes with joining the
+  leaderboards, because nobody would look for a switch (Lee, the same day); the text beside "Join" says so. The
+  website gets the first 16 digits of each steps hash on this PC, never a file or folder name, again whenever songs
+  are added or removed. Only that player's own filter uses it. The switch turns it off, which deletes the list, and so
+  does leaving the leaderboards. "Sync only" sends nothing. With two PCs, the last one that sent counts.
 - The website has a download of everything, and deleting the account deletes all of it at once.
 - `<config>/online/` holds the sign-in tokens and is left out of `.stepcraft` bundles.
 

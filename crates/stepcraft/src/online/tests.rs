@@ -455,3 +455,179 @@ fn two_pcs_and_a_server() {
     assert!(a.online.account("1X").is_none());
     a.online.finish(&a.store);
 }
+
+#[test]
+fn the_song_list_is_sent_only_when_asked_for() {
+    let mut a = Pc::new(|_| Online::disabled());
+    let (jobs, take) = std::sync::mpsc::channel();
+    a.online.jobs = Some(jobs);
+    a.online.server = Some("http://127.0.0.1:1".into());
+    a.connect("1X", 7, "t");
+    let one = format!("s1:{}", "ab".repeat(32));
+    let two = format!("s1:{}", "cd".repeat(32));
+    let have = [one.as_str(), &two, &one, ""];
+    let sent = || -> Vec<(Key, Value)> {
+        let calls = take.try_iter().filter_map(|j| match j {
+            Job::Call {
+                key: key @ Key::Songs(..),
+                body,
+                ..
+            } => Some((key, body)),
+            _ => None,
+        });
+        calls.collect()
+    };
+    a.online.accounts.profiles.get_mut("1X").unwrap().ranked = Some(false);
+    a.online.follow_songs(1, have.into_iter(), 0.0);
+    assert!(sent().is_empty(), "not with \"Sync only\"");
+    let me = |ranked: bool, has: bool| json!({ "id": 7, "name": "1X", "ranked": ranked, "collection": has });
+    a.online.take_me("1X", &me(true, false));
+    a.online.follow_songs(1, [].into_iter(), 1.0);
+    assert!(sent().is_empty(), "no songs is a drive that is off");
+    a.online.follow_songs(2, have.into_iter(), 2.0);
+    let (key, body) = sent().remove(0);
+    assert_eq!(
+        body,
+        json!({ "charts": ["abababababababab", "cdcdcdcdcdcdcdcd"] })
+    );
+    let ok = Ok(json!({ "ok": true }));
+    let failed = Err(Failure::offline("No connection"));
+    a.online.answered(&mut a.store, key.clone(), failed, 3.0);
+    a.online.follow_songs(2, have.into_iter(), 4.0);
+    assert!(sent().is_empty(), "not again at once");
+    a.online.follow_songs(2, have.into_iter(), 1000.0);
+    assert_eq!(sent().len(), 1);
+    a.online.answered(&mut a.store, key, ok.clone(), 1001.0);
+    a.online.follow_songs(3, have.into_iter(), 1002.0);
+    assert!(sent().is_empty(), "the same songs");
+    a.online.take_me("1X", &me(true, true));
+    a.online.follow_songs(3, have.into_iter(), 1002.0);
+    assert!(sent().is_empty(), "the server still has them");
+    a.online.take_me("1X", &me(true, false));
+    a.online.follow_songs(3, have.into_iter(), 1002.0);
+    let (key, _) = sent().remove(0);
+    a.online.answered(&mut a.store, key, ok.clone(), 1002.0);
+    a.online.set_songs("1X", false);
+    a.online.follow_songs(3, have.into_iter(), 1003.0);
+    let (key, body) = sent().remove(0);
+    assert_eq!(body, json!({ "charts": null }), "taken back");
+    a.online.answered(&mut a.store, key, ok, 1004.0);
+    a.online.follow_songs(4, have.into_iter(), 1005.0);
+    assert!(sent().is_empty());
+}
+
+#[test]
+fn being_passed_is_said_once_and_leads_to_the_song() {
+    let mut a = Pc::new(|_| Online::disabled());
+    a.connect("1X", 7, "t");
+    let one = |by: &str, title: &str, c: &str, at: u64| {
+        json!({ "by": by, "place": 1, "at": at, "steps": format!("s1:{}", c.repeat(64)), "title": title,
+            "difficulty": "Hard", "meter": 9, "mine": 900_000, "theirs": 912_300 })
+    };
+    let me = |passed: Value| json!({ "id": 7, "name": "Lee", "ranked": true, "notices": true, "passed": passed });
+    a.online
+        .take_me("1X", &me(json!([one("Zoe", "Song", "a", 5)])));
+    a.online.show_passed(&["Kid"], 0.0);
+    assert!(a.online.passed_card.is_none(), "not theirs");
+    assert!(
+        a.online.passed_song(&["1X"]).is_none(),
+        "not before the card"
+    );
+    a.online.show_passed(&["1X"], 0.0);
+    let card = a.online.passed_card.take().unwrap();
+    assert_eq!(card.title, "Zoe passed you on Song");
+    assert!(card
+        .detail
+        .starts_with("Hard 9. You were number 1, and Zoe is ahead by 1.23%."));
+    // The server may say it again before it knows.
+    a.online
+        .take_me("1X", &me(json!([one("Zoe", "Song", "a", 5)])));
+    a.online.show_passed(&["1X"], 1.0);
+    assert!(a.online.passed_card.is_none());
+    // Several are one card.
+    a.online.take_me(
+        "1X",
+        &me(json!([
+            one("Bo", "Two", "b", 6),
+            one("Cy", "Three", "c", 7)
+        ])),
+    );
+    a.online.show_passed(&["1X", "Kid"], 2.0);
+    let card = a.online.passed_card.take().unwrap();
+    assert_eq!(card.title, "1X was passed on 2 leaderboards");
+    assert!(card.detail.starts_with("The newest: Cy on Three, Hard 9."));
+    a.online.go_to_passed(&["1X"]);
+    let link = a.online.go_to.take().unwrap();
+    assert_eq!(link.title.as_deref(), Some("Three"));
+    assert_eq!(link.player.as_deref(), Some("Lee"));
+    let next = a.online.passed_song(&["1X"]).unwrap();
+    assert_eq!(next.label(), "Go to Two, Hard 9");
+    a.online.set_notices("1X", false);
+    assert!(a.online.passed_song(&["1X"]).is_none());
+    // Levels go by the names people see.
+    let mut own = one("Zoe", "Ours", "d", 9);
+    own["difficulty"] = "Edit".into();
+    own["level_name"] = "Expert+".into();
+    let mut fifth = one("Zoe", "Fifth", "e", 8);
+    fifth["difficulty"] = "Challenge".into();
+    a.online.take_me("1X", &me(json!([own, fifth])));
+    let names: Vec<String> = a.online.passed.iter().map(|p| p.label()).collect();
+    assert_eq!(names, ["Go to Ours, Expert+ 9", "Go to Fifth, Expert 9"]);
+}
+
+#[test]
+fn places_are_asked_together_and_remembered() {
+    use super::places::{ordinal, Place};
+    let (jobs, take) = std::sync::mpsc::channel();
+    let mut a = Pc::new(|_| Online::disabled());
+    a.online.jobs = Some(jobs);
+    a.online.server = Some("http://127.0.0.1:1".into());
+    a.connect("1X", 7, "t");
+    let asked = || -> Vec<Key> {
+        let calls = take.try_iter().filter_map(|j| match j {
+            Job::Call {
+                key: key @ Key::Places(..),
+                ..
+            } => Some(key),
+            _ => None,
+        });
+        calls.collect()
+    };
+    let all: Vec<String> = ["a", "b", "c"]
+        .iter()
+        .map(|c| format!("s1:{}", c.repeat(64)))
+        .collect();
+    let ask = |o: &mut Online, seen: usize, now: f64| {
+        o.ask_places("1X", false, all.iter().map(String::as_str), seen, now);
+        asked()
+    };
+    a.online.set_places("1X", false);
+    assert!(ask(&mut a.online, 1, 0.0).is_empty(), "turned off");
+    a.online.set_places("1X", true);
+    let key = ask(&mut a.online, 1, 2.0).remove(0);
+    let hex = |i: usize| all[i][3..19].to_string();
+    assert_eq!(
+        key,
+        Key::Places("1X".into(), false, vec![hex(0), hex(1), hex(2)])
+    );
+    assert!(ask(&mut a.online, 3, 5.0).is_empty(), "on its way");
+    let v = json!({ "places": { hex(0): [2, 41] } });
+    a.online.answered(&mut a.store, key, Ok(v), 6.0);
+    let second = Place { rank: 2, total: 41 };
+    assert_eq!(a.online.place("1X", false, &all[0]), Some(second));
+    assert_eq!(a.online.place("1X", true, &all[0]), None, "the other side");
+    assert_eq!(a.online.place("1X", false, &all[1]), None, "no score there");
+    // Old answers show until the new one is here, also when it never comes.
+    let key = ask(&mut a.online, 3, 700.0).remove(0);
+    assert_eq!(a.online.place("1X", false, &all[0]), Some(second));
+    let failed = Err(Failure::offline("No connection"));
+    a.online.answered(&mut a.store, key, failed, 701.0);
+    assert_eq!(a.online.place("1X", false, &all[0]), Some(second));
+    a.online.forget_places();
+    assert_eq!(ask(&mut a.online, 3, 702.0).len(), 1, "after a play");
+    let said: Vec<String> = [1, 2, 3, 4, 11, 12, 13, 21, 102, 113].map(ordinal).into();
+    assert_eq!(
+        said.join(" "),
+        "1st 2nd 3rd 4th 11th 12th 13th 21st 102nd 113th"
+    );
+}

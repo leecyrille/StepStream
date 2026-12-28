@@ -1,9 +1,10 @@
 //! Online rankings, and a profile's connection to them (docs/ONLINE.md).
-//! Opened from the wheel's Start menu.
+//! Opened from the wheel's Start menu, and from the profile editor.
 //!
 //! Left: rows to pick with Up/Down and change with Left/Right, so all of it
 //! works on a dance pad. Right: the ranking of the wheel's song, or how to
-//! connect: a code to scan with a phone, because a pad can't type.
+//! connect: the website opens in this PC's browser, and there is a code to
+//! scan with a phone, because a pad can't type.
 //!
 //! Every profile on the PC has its own switch here, so a parent can keep a
 //! child's scores off the rankings (Lee, Dec 26).
@@ -68,6 +69,12 @@ enum Row {
     UseSaved,
     KeepMine,
     Follow,
+    /// "Somebody passed you" in a top 3.
+    Notices,
+    /// The player's online places on the song wheel.
+    OnWheel,
+    /// The website knows which songs this PC has.
+    Songs,
     GoBack,
     SignOut,
     Rankings,
@@ -89,6 +96,8 @@ pub struct OnlineScreen {
     report: usize,
     sure: bool,
     version: usize,
+    /// Opened from the launcher: Back goes there.
+    launcher: bool,
     account: bool,
     /// Something was turned off while there is something online: the rankings,
     /// or everything (`true`).
@@ -140,6 +149,7 @@ impl OnlineScreen {
             report: 0,
             sure: false,
             version: 0,
+            launcher: false,
             leaving: None,
             sel: Row::Level,
             qr: None,
@@ -157,6 +167,19 @@ impl OnlineScreen {
             s.account = true;
         }
         s.sel = s.first(ctx);
+        s
+    }
+
+    /// One profile's account, without a song. `sign_in`: they said yes already.
+    pub fn account_of(ctx: &mut Ctx, name: &str, sign_in: bool) -> Self {
+        let mut s = Self::new(ctx, None);
+        s.launcher = true;
+        s.who = s.profiles.iter().position(|p| p == name).unwrap_or(0);
+        s.whose(ctx);
+        s.sel = s.first(ctx);
+        if sign_in && s.profile() == name && ctx.online.account(name).is_none() {
+            ctx.online.connect(name);
+        }
         s
     }
 
@@ -204,7 +227,7 @@ impl OnlineScreen {
                 if a.on {
                     v.push(Row::Ranked);
                     if a.ranks() {
-                        v.push(Row::Sharing);
+                        v.extend([Row::Sharing, Row::OnWheel, Row::Notices, Row::Songs]);
                     }
                     if ctx.online.kept_by(me).is_none() {
                         v.push(Row::Follow);
@@ -287,7 +310,15 @@ impl OnlineScreen {
                     ctx.online.versions(self.profile()).len().saturating_sub(1),
                 );
             }
-            Row::Online | Row::Ranked | Row::Sharing | Row::Follow => self.pick(ctx, row),
+            Row::Online
+            | Row::Ranked
+            | Row::Sharing
+            | Row::Follow
+            | Row::Songs
+            | Row::Notices
+            | Row::OnWheel => {
+                self.pick(ctx, row);
+            }
             _ => return,
         }
         if !matches!(row, Row::Places | Row::Report) {
@@ -347,6 +378,18 @@ impl OnlineScreen {
                 let on = ctx.online.account(&me).is_some_and(|a| a.settings.on);
                 ctx.online.set_follow(&me, !on);
             }
+            Row::OnWheel => {
+                let on = ctx.online.shows_places(&me);
+                ctx.online.set_places(&me, !on);
+            }
+            Row::Notices => {
+                let on = ctx.online.account(&me).is_some_and(|a| a.notices);
+                ctx.online.set_notices(&me, !on);
+            }
+            Row::Songs => {
+                let on = ctx.online.account(&me).is_some_and(|a| a.sends_songs());
+                ctx.online.set_songs(&me, !on);
+            }
             Row::UseSaved | Row::KeepMine => {
                 ctx.online.answer(&mut ctx.store, &me, row == Row::UseSaved);
                 self.sel = self.first(ctx);
@@ -379,7 +422,7 @@ impl OnlineScreen {
     pub fn update(&mut self, ctx: &mut Ctx, inputs: &[Input], r: &mut Renderer) -> Next {
         ctx.update_visualizer(r);
         if ctx.pointer.take_right_click() {
-            return Self::back(ctx);
+            return self.back(ctx);
         }
         for i in inputs {
             match self
@@ -387,7 +430,7 @@ impl OnlineScreen {
                 .input(FlowScreen::Wheel, i.player, i.action, i.pressed, i.time)
             {
                 Some(FlowCommand::QuitGame) => return Next::Quit,
-                Some(FlowCommand::Back) => return Self::back(ctx),
+                Some(FlowCommand::Back) => return self.back(ctx),
                 _ => {}
             }
             if !i.pressed {
@@ -444,14 +487,31 @@ impl OnlineScreen {
                 ctx.online.board(&q, ctx.now);
             }
         }
+        Self::open_page(ctx);
         self.follow_code(ctx);
         Next::Stay
     }
 
-    fn back(ctx: &mut Ctx) -> Next {
+    fn back(&self, ctx: &mut Ctx) -> Next {
         ctx.online.link = None;
         ctx.online.note = None;
+        if self.launcher {
+            return Next::Menu;
+        }
         Next::Wheel
+    }
+
+    /// Signing in goes on in the browser, already with the code. A public
+    /// cabinet has only the code.
+    fn open_page(ctx: &mut Ctx) {
+        let kiosk = ctx.kiosk;
+        if let Some(l) = ctx.online.page_to_open() {
+            let done = !kiosk
+                && sdl3::url::open_url(&l.url)
+                    .map_err(|e| log::info!("no browser to sign in with: {e}"))
+                    .is_ok();
+            l.opened = Some(done);
+        }
     }
 
     fn follow_code(&mut self, ctx: &Ctx) {
@@ -549,7 +609,7 @@ impl OnlineScreen {
             }
             Row::Input => {
                 let v = if self.keyboard {
-                    "Keyboard"
+                    "Keyboard/controller"
                 } else {
                     "Dance pad"
                 };
@@ -584,7 +644,7 @@ impl OnlineScreen {
             }
             Row::Connect => {
                 let waiting = ctx.online.link.is_some();
-                let v = if waiting { "New code" } else { "" };
+                let v = if waiting { "Try again" } else { "" };
                 return ("Sign in".into(), v.into(), false);
             }
             Row::RankMe => ("Join the leaderboards", String::new(), false),
@@ -613,6 +673,21 @@ impl OnlineScreen {
             Row::Follow => (
                 "Sync settings",
                 on(account.is_some_and(|a| a.settings.on)),
+                true,
+            ),
+            Row::OnWheel => (
+                "My place on the song wheel",
+                on(ctx.online.shows_places(me)),
+                true,
+            ),
+            Row::Notices => (
+                "Tell me when I'm passed",
+                on(account.is_some_and(|a| a.notices)),
+                true,
+            ),
+            Row::Songs => (
+                "Send My Collection",
+                on(account.is_some_and(|a| a.sends_songs())),
                 true,
             ),
             Row::GoBack => {
@@ -814,6 +889,9 @@ impl OnlineScreen {
             Row::Ranked => ("Show on leaderboards", "On: other players see your name and best scores. Turn it off to keep new scores to yourself, on all your PCs."),
             Row::Sharing => ("Others see", "Choose if other players also see your skill level, how fast you can play, and how many songs and steps you have played."),
             Row::Follow => ("Sync settings", "On: this PC uses the same settings as your other PCs. Turn it off if this PC needs its own."),
+            Row::OnWheel => ("My place on the song wheel", "On: each song shows your place on its leaderboard, if you have a score there."),
+            Row::Notices => ("Tell me when I'm passed", "On: when somebody takes your place in a top 3, the game tells you while you choose a song, never during one. The website shows it too. You never get an email."),
+            Row::Songs => ("Send My Collection", "On: you can filter the leaderboards to the songs you have. The game keeps the list up to date by itself. Nobody else sees it, and it has no file or folder names. Off: the list is deleted from the website."),
             Row::GoBack => ("Earlier settings", "Brings back your settings from the time shown. Use it when a change from another PC isn't what you want."),
             Row::SignOut => ("Sign out", "This PC stops sending your scores and settings. What is already online stays there."),
             _ => return None,
@@ -861,7 +939,7 @@ impl OnlineScreen {
                 say.push(("Signed in as", a.name.clone()));
                 say.push((
                     "Join the leaderboards",
-                    "Other players can see your name and best scores. Your scores and settings also sync between your PCs.".into(),
+                    "Other players can see your name and best scores. Your scores and settings also sync between your PCs. The website learns which songs you have, so you can filter the leaderboards to them. Only you see that list.".into(),
                 ));
                 say.push((
                     "Sync only",
@@ -887,11 +965,16 @@ impl OnlineScreen {
                 }
                 say.push((
                     "How to sign in",
-                    "Press Start to get a code. Scan it with your phone and sign in there. Your family can share one account, and each person gets their own name.".into(),
+                    if ctx.kiosk {
+                        "Press Start to get a code. Scan it with your phone and sign in there."
+                    } else {
+                        "Press Start. The website opens in your browser, and you sign in with Google. You can also use your phone. Your family can share one account, and each person gets their own name."
+                    }
+                    .into(),
                 ));
                 say.push((
                     "What others see",
-                    "Your name and scores, and only if you join the leaderboards.".into(),
+                    "Your name, scores and the timing of your steps, also on the website. Only if you join the leaderboards.".into(),
                 ));
                 say.push((
                     "Back up without an account",
@@ -983,15 +1066,46 @@ impl OnlineScreen {
 
     fn draw_code(&self, ctx: &Ctx, frame: &mut Frame<'_>, r: Rect, l: &crate::online::Link) {
         let f = &ctx.fonts;
-        let y = panel(ctx, frame, r, "SCAN WITH YOUR PHONE", "");
+        let opened = l.opened == Some(true);
+        let title = if opened {
+            "SIGN IN"
+        } else {
+            "SCAN WITH YOUR PHONE"
+        };
+        let mut y = panel(ctx, frame, r, title, "");
         let rest = Rect::new(r.x, y, r.w, r.y + r.h - y);
         if let Some(e) = &l.error {
             return empty(ctx, frame, rest, e);
         }
         let Some((_, qr)) = &self.qr else {
-            return empty(ctx, frame, rest, "Getting a code");
+            return empty(ctx, frame, rest, "One moment");
         };
         let cx = r.x + r.w * 0.5;
+        if opened {
+            let head = "Continue in your browser";
+            text(
+                frame,
+                f.bold,
+                head,
+                cx,
+                y + 26.0,
+                34.0,
+                WHITE,
+                Align::Center,
+            );
+            let or = "Or scan this with your phone:";
+            text(
+                frame,
+                f.medium,
+                or,
+                cx,
+                y + 68.0,
+                24.0,
+                soft(),
+                Align::Center,
+            );
+            y += 84.0;
+        }
         // Whole pixels per module, with the quiet border scanners need.
         let n = qr.size() + 8;
         let px = (440.0 / n as f32).floor();
@@ -1030,7 +1144,11 @@ impl OnlineScreen {
             Align::Center,
         );
         cy += 70.0;
-        let what = "Sign in on your phone and choose your name. This screen then continues.";
+        let what = if opened {
+            "Your browser shows the same code. When you're done there, this screen continues."
+        } else {
+            "Sign in on your phone and choose your name. This screen then continues."
+        };
         text(frame, f.medium, what, cx, cy, 24.0, soft(), Align::Center);
     }
 
@@ -1045,7 +1163,10 @@ impl OnlineScreen {
             (Cap::UpDown, "Choose"),
             (Cap::LeftRight, "Change"),
             (Cap::Text("START"), "Select"),
-            (Cap::Text("BACK"), "Songs"),
+            (
+                Cap::Text("BACK"),
+                if self.launcher { "Profiles" } else { "Songs" },
+            ),
         ] {
             x = ui::key_hint(ctx, frame, &look::HINTS, x, cy, (cap, false, what)) + 40.0;
         }

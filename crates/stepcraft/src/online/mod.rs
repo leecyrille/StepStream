@@ -11,6 +11,8 @@
 
 pub mod account;
 mod net;
+pub mod passed;
+pub mod places;
 pub mod results;
 mod worker;
 
@@ -67,6 +69,8 @@ pub struct Ranked {
     pub previous_best: Option<u32>,
     pub rank: u32,
     pub total: u32,
+    /// The place their best before this play would have now.
+    pub was: Option<u32>,
     /// The next player above: name and score.
     pub above: Option<(String, u32)>,
 }
@@ -107,13 +111,16 @@ pub struct Entry {
 /// What a ranking is up to: `None` while it loads.
 type Loaded = Option<Result<Board, String>>;
 
-/// A profile being connected: the code to open on a phone.
+/// A profile being connected: the page to open in the browser, or by code on
+/// a phone.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Link {
     pub profile: String,
     /// Empty until the server gave one.
     pub code: String,
     pub url: String,
+    /// The page was opened in this PC's browser; `None`: not tried yet.
+    pub opened: Option<bool>,
     secret: String,
     until: f64,
     next_poll: f64,
@@ -159,11 +166,49 @@ pub struct Online {
     senders: HashMap<String, u64>,
     watch: BTreeMap<String, Watch>,
     looked_at: f64,
+    /// The library the list of songs was last made from, and when it may be
+    /// sent again.
+    songs_of: Option<u64>,
+    songs_at: f64,
     /// Said on the Online screen.
     pub note: Option<String>,
     /// Settings or results came in from another PC: screens look again.
     pub changed: bool,
+    /// Somebody signed in, maybe in this PC's browser: back to the game.
+    pub joined: bool,
     count: u32,
+    /// Places the players lost, the newest first, and what the wheel says.
+    passed: Vec<passed::Passed>,
+    pub passed_card: Option<passed::Card>,
+    /// A song to open on the wheel.
+    pub go_to: Option<crate::song_link::Link>,
+    places: places::Places,
+}
+
+/// "1.23%" between two scores.
+fn percent_apart(n: u32) -> String {
+    format!("{:.2}%", f64::from(n) / 10_000.0)
+}
+
+/// The most charts the server takes in a list.
+const MOST_SONGS: usize = 60_000;
+
+/// The first 16 digits of each steps hash: enough to find a chart, and
+/// nothing else about the files.
+fn songs<'a>(steps: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
+    let mut v: Vec<&str> = steps
+        .filter_map(|s| s.strip_prefix("s1:")?.get(..16))
+        .collect();
+    v.sort_unstable();
+    v.dedup();
+    v.truncate(MOST_SONGS);
+    v
+}
+
+fn digest(list: &[&str]) -> String {
+    use sha2::{Digest, Sha256};
+    let hash = Sha256::digest(list.join(","));
+    hash.iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
 impl Online {
@@ -181,9 +226,16 @@ impl Online {
             senders: HashMap::new(),
             watch: BTreeMap::new(),
             looked_at: f64::MIN,
+            songs_of: None,
+            songs_at: f64::MIN,
             note: None,
             changed: false,
+            joined: false,
             count: 0,
+            passed: Vec::new(),
+            passed_card: None,
+            go_to: None,
+            places: Default::default(),
         }
     }
 
@@ -273,6 +325,7 @@ impl Online {
             profile: profile.into(),
             code: String::new(),
             url: String::new(),
+            opened: None,
             secret: String::new(),
             until: f64::MAX,
             next_poll: f64::MAX,
@@ -291,6 +344,15 @@ impl Online {
             None,
             json!({ "label": format!("{pc} ({profile})") }),
         );
+    }
+
+    /// The page to sign in on, once, when there is one to open. Only ever the
+    /// server's own.
+    pub fn page_to_open(&mut self) -> Option<&mut Link> {
+        let home = format!("{}/", self.server.as_deref()?);
+        self.link
+            .as_mut()
+            .filter(|l| l.opened.is_none() && l.url.starts_with(&home))
     }
 
     // ---- what goes online ------------------------------------------------------
@@ -338,14 +400,68 @@ impl Online {
                 on: a.settings.on,
                 ..Default::default()
             };
+            a.songs = Default::default();
         }
         let user = a.user;
         self.job(Job::Drop { user, all });
         self.boards.clear();
+        self.forget_places();
         self.ask_for(profile, "remove", json!(if all { "all" } else { "scores" }));
     }
 
+    /// The website's "Songs in My Collection": whether it gets the list.
+    pub fn set_songs(&mut self, profile: &str, on: bool) {
+        if let Some(a) = self.accounts.profiles.get_mut(profile) {
+            a.songs.off = !on;
+            self.songs_of = None;
+            self.songs_at = f64::MIN;
+            self.save();
+        }
+    }
+
+    /// Keeps the lists of songs on the server right. `steps`: the steps
+    /// hashes of the library, which is number `library`; only read when
+    /// something may have changed.
+    pub fn follow_songs<'a>(
+        &mut self,
+        library: u64,
+        steps: impl Iterator<Item = &'a str>,
+        now: f64,
+    ) {
+        if self.songs_of == Some(library) || now < self.songs_at || !self.on() {
+            return;
+        }
+        let wanted = |a: &Account| a.sends_songs() || (a.on && !a.songs.sent.is_empty());
+        let all = &self.accounts.profiles;
+        let names: Vec<String> = all
+            .iter()
+            .filter(|(n, a)| wanted(a) && self.accounts.syncs(n))
+            .map(|(n, _)| n.clone())
+            .collect();
+        self.songs_of = Some(library);
+        if names.is_empty() {
+            return;
+        }
+        let list = songs(steps);
+        let now_have = digest(&list);
+        for name in names {
+            let a = &self.accounts.profiles[&name];
+            let on = a.sends_songs();
+            // A library that isn't there (a drive that is off) says nothing.
+            if on && list.is_empty() {
+                continue;
+            }
+            let want = if on { now_have.as_str() } else { "" };
+            if a.songs.sent != want {
+                let body = json!({ "charts": on.then_some(&list) });
+                let key = Key::Songs(name.clone(), want.into());
+                self.call(key, "/api/collection", Some(&name), body);
+            }
+        }
+    }
+
     fn changed_mind(&mut self, profile: &str) {
+        self.songs_of = None;
         self.watch.remove(profile);
         self.tell_tokens();
         self.save();
@@ -392,6 +508,7 @@ impl Online {
         }
         self.watch.remove(profile);
         self.boards.clear();
+        self.forget_places();
         self.tell_tokens();
         self.save();
     }
@@ -525,7 +642,7 @@ impl Online {
                 let q = Queued {
                     user,
                     path: "/api/results/add".into(),
-                    body: json!({ "results": [{ "id": id, "data": item }] }),
+                    body: json!({ "results": [{ "id": id, "data": results::sent_as(item) }] }),
                     chart: None,
                 };
                 // Written before the count moves on: after a crash in between
@@ -860,7 +977,9 @@ impl Online {
                     r.rank = number(&v["rank"]);
                     r.total = number(&v["total"]);
                     r.above = above(&v);
+                    r.was = None;
                     self.boards.clear();
+                    self.forget_places();
                 }
                 return;
             }
@@ -870,6 +989,7 @@ impl Online {
                 previous_best: v["previous_best"].as_u64().map(|n| n as u32),
                 rank: number(&v["rank"]),
                 total: number(&v["total"]),
+                was: v["previous_rank"].as_u64().map(|n| n as u32),
                 above: above(&v),
             }),
             Err(f) if f.passing() || f.status == 401 => PlayState::Waiting,
@@ -890,6 +1010,7 @@ impl Online {
                 a.has_scores |= a.user == user;
             }
             self.boards.clear();
+            self.forget_places();
         }
         if let Some(p) = self.plays.get_mut(id) {
             *p = state;
@@ -928,11 +1049,20 @@ impl Online {
                 match result {
                     Ok(v) => match v["token"].as_str() {
                         Some(token) => {
+                            self.joined = l.opened == Some(true);
                             self.link = None;
-                            self.note = None;
                             self.accounts.connect(&profile, token, &v["me"], now_unix());
+                            self.note = self.account(&profile).and_then(|a| a.ranked).map(|r| {
+                                if r {
+                                    "You're signed in. Songs you play from now on go on the leaderboards."
+                                } else {
+                                    "You're signed in. Your scores and settings now sync between your PCs."
+                                }
+                                .into()
+                            });
                             self.watch.remove(&profile);
                             self.boards.clear();
+                            self.forget_places();
                             self.tell_tokens();
                             self.save();
                             self.looked_at = f64::MIN;
@@ -986,6 +1116,9 @@ impl Online {
                 let b = result.map(|v| board(&v)).map_err(|f| f.message);
                 self.boards.insert(q, (now, Some(b)));
             }
+            Key::Places(profile, keyboard, charts) => {
+                self.take_places(profile, keyboard, charts, result.ok().as_ref());
+            }
             Key::Results(profile) => {
                 if let Ok(v) = result {
                     self.take_results(store, &profile, &v);
@@ -1017,6 +1150,19 @@ impl Online {
                 }
                 Ok(_) => self.note = Some("Those settings are no longer saved online.".into()),
                 Err(f) => self.note = Some(f.message),
+            },
+            Key::Songs(profile, sent) => match result {
+                Ok(_) => {
+                    if let Some(a) = self.accounts.profiles.get_mut(&profile) {
+                        a.songs.sent = sent;
+                    }
+                    self.save();
+                }
+                // Try again in a while.
+                Err(_) => {
+                    self.songs_of = None;
+                    self.songs_at = now + ASK_EVERY;
+                }
             },
             Key::Put(profile, data) => {
                 let Some(w) = self.watch.get_mut(&profile) else {
@@ -1056,7 +1202,17 @@ impl Online {
             return;
         }
         let before = a.live();
+        let songs = (a.sends_songs(), a.songs.sent.clone());
         a.take(v);
+        if songs != (a.sends_songs(), a.songs.sent.clone()) {
+            self.songs_of = None;
+        }
+        if a.notices {
+            self.take_passed(profile, &v["passed"]);
+        }
+        let Some(a) = self.accounts.profiles.get(profile) else {
+            return;
+        };
         let (user, live, off) = (a.user, a.live(), a.ranked == Some(false));
         if off {
             // Turned off on another PC or on the website.

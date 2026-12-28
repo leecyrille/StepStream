@@ -23,6 +23,8 @@ pub(super) const HOLD: f64 = 0.5;
 /// A row of the menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Item {
+    /// The song somebody passed the player on.
+    Passed,
     /// Star the selected song, or take the star away.
     Favorite,
     Modifiers,
@@ -54,6 +56,8 @@ pub(super) struct Scene {
     pub online: bool,
     /// Somebody plays as Guest: every song shows, no difficulty range.
     pub guest: bool,
+    /// Somebody passed one of the players on a song.
+    pub passed: bool,
     /// A public cabinet: the owner's favorites and profiles stay out of it.
     pub kiosk: bool,
 }
@@ -61,6 +65,9 @@ pub(super) struct Scene {
 /// The rows that do something in `s`.
 pub(super) fn items(s: Scene) -> Vec<Item> {
     let mut v = Vec::new();
+    if s.passed {
+        v.push(Item::Passed);
+    }
     if s.song {
         if !s.kiosk {
             v.push(Item::Favorite);
@@ -188,6 +195,7 @@ impl WheelScreen {
             traditional: self.session.traditional,
             online: ctx.online.on(),
             guest: self.session.has_guest(),
+            passed: !self.kiosk && ctx.online.passed_song(&self.session.names()).is_some(),
             kiosk: self.kiosk,
         }
     }
@@ -252,6 +260,7 @@ impl WheelScreen {
     pub(super) fn menu_pick(&mut self, ctx: &mut Ctx, item: Item) -> Next {
         self.menu = None;
         match item {
+            Item::Passed => ctx.online.go_to_passed(&self.session.names()),
             Item::Favorite => self.toggle_favorite(ctx),
             Item::Modifiers => return self.options(ctx),
             Item::Practice => return self.practice(ctx),
@@ -557,7 +566,11 @@ impl WheelScreen {
             let fav = self
                 .selected_song()
                 .is_some_and(|s| self.wheel.is_favorite(s));
+            let passed = ctx.online.passed_song(&self.session.names());
+            let passed = passed.map(|p| p.label()).unwrap_or_default();
+            let passed = theme::fit_text(frame, f.semi, &passed, 26.0, rr.w - 48.0);
             let (text, keys): (&str, &[Action]) = match item {
+                Item::Passed => (&passed, &[]),
                 Item::Favorite if fav => ("Remove from favorites", &[Action::Favorite]),
                 Item::Favorite => ("Add to favorites", &[Action::Favorite]),
                 Item::Modifiers => ("Modifiers", &[]),

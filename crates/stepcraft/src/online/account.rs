@@ -39,6 +39,10 @@ pub struct Account {
     pub has_scores: bool,
     /// The skill profile is shown to others too.
     pub share: bool,
+    /// "Somebody passed you" is wanted.
+    pub notices: bool,
+    /// The song wheel doesn't show the player's places online.
+    pub hide_places: bool,
     /// The name was taken away; the player has to pick another on the web.
     pub rename: bool,
     /// Unix seconds of connecting: the first one's shared settings count.
@@ -51,6 +55,18 @@ pub struct Account {
     pub read_to: u64,
     /// Settings follow the player.
     pub settings: Settings,
+    pub songs: Songs,
+}
+
+/// The website may know which songs this PC has, for the player's own filter
+/// there. Joining the leaderboards covers it (Lee, Dec 28: nobody would look
+/// for a switch); this turns it off.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Songs {
+    pub off: bool,
+    /// [`super::digest`] of the list the server has; empty: it has none.
+    pub sent: String,
 }
 
 /// What the server has of a profile's results, from here or from other PCs.
@@ -198,6 +214,11 @@ impl Account {
         self.on && self.ranked == Some(true)
     }
 
+    /// The website gets the list of this PC's songs.
+    pub fn sends_songs(&self) -> bool {
+        self.ranks() && !self.songs.off
+    }
+
     /// What the server says of the account.
     pub fn take(&mut self, me: &Value) {
         if let Some(n) = me["name"].as_str() {
@@ -213,6 +234,12 @@ impl Account {
         if let Some(s) = me["has_scores"].as_bool() {
             self.has_scores = s;
         }
+        if me["collection"] == false {
+            // Deleted on the website.
+            self.songs.sent.clear();
+        }
+        // A server that doesn't say has none.
+        self.notices = me["notices"] == true;
         self.rename = me["rename"] == true;
     }
 }

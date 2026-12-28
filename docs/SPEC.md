@@ -27,7 +27,7 @@ Must have (v1, Windows):
 - Play modes: SOLO, DOUBLES, 2P, 3P, 4P, 2P DOUBLE (see "Play modes").
 - Pause/exit rules (below). Background brightness setting.
 - Modifiers (StepMania 5's set, see "Modifiers"), saved per preset.
-- Online leaderboards, and scores and settings on every PC (optional; docs/ONLINE.md).
+- Online leaderboards, a notice when somebody passes you in a top 3, and scores and settings on every PC (optional; docs/ONLINE.md).
 Not doing: song editor, Roku.
 
 ## Stack
@@ -1219,9 +1219,11 @@ Favourites are gold stars everywhere (`ui::star`): here, on the Favorites group 
 right after the title of every favourited song on the wheel.
 
 ### Online tag
-A connected profile's play shows its place beside the score's tags (`ONLINE #2 OF 41`, with 1
-or 2 players also what is missing to the next place), or SENDING, SENT LATER (no connection)
-or NOT RANKED. See docs/ONLINE.md.
+A connected profile's play shows its place on the leaderboard: with 1 player large beside the
+score ("ONLINE 9th of 41"), with 2 to 4 as a tag (`ONLINE 9TH OF 41`). A tag says how far it
+went up (`UP 6 PLACES`), or with 1 or 2 players what is missing to the next place. Until it is
+known the tag says SENDING, SENT LATER (no connection) or NOT RANKED. The first three places are
+yellow. See docs/ONLINE.md.
 
 ### Up Next
 Tiles left to right: up to four songs (Comfy, Solid, Solid, Spicy), Browse (the song
@@ -2064,7 +2066,7 @@ it". A song's page on the website has the button; the game's side is `src/song_l
 ## Launchers
 Preset (a profile): name, speed mod (xN/CN/MN), min / nominal / max difficulty, when you
 fail, difficulty Fixed / Adaptive, plays with Dance pad / Keyboard, background brightness.
-A new profile only needs a name.
+A new profile only needs a name. With a server, it is then asked once about signing in (docs/ONLINE.md).
 
 ### Two sides
 Lee, Dec 26: "one profile with both modes", and "xbox controllers and gamepads like that

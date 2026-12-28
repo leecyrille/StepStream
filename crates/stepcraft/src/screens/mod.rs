@@ -86,6 +86,8 @@ pub enum Next {
     Training,
     /// Online rankings of a song, or the account without one.
     Online(Option<Box<online::Target>>),
+    /// A profile's online account, from the launcher; `true` starts signing in.
+    OnlineAccount(String, bool),
     /// Somebody woke attract mode.
     Wake,
     Quit,
@@ -162,6 +164,9 @@ impl Screen {
             Next::SettingsTab(t) => Screen::Settings(Box::new(SettingsScreen::new(ctx, Some(t)))),
             Next::Training => Screen::Training(Box::new(TrainingScreen::new(ctx))),
             Next::Online(t) => Screen::Online(Box::new(OnlineScreen::new(ctx, t.map(|t| *t)))),
+            Next::OnlineAccount(name, sign_in) => {
+                Screen::Online(Box::new(OnlineScreen::account_of(ctx, &name, sign_in)))
+            }
             Next::Offset => Screen::Offset(Box::new(OffsetScreen::new(ctx))),
             Next::Wheel | Next::Stay | Next::Wake | Next::Quit => Self::wheel(ctx),
             Next::Play(req) => {
