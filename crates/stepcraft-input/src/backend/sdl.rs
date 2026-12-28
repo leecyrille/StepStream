@@ -32,14 +32,14 @@
 //! [`SdlBackend::set_own_thread`] makes them exact on Windows: SDL reads the
 //! keyboard through Raw Input on a thread of its own, and [`super::poller`]
 //! reads the controllers between frames.
-//! Joystick axes and hats are ignored for now (pads are buttons-only).
-//! TODO: map hats of non-gamepad joysticks once `Control` has a hat variant.
+//! The hat of a joystick SDL doesn't know as a gamepad is four more buttons
+//! (see [`hat_button`]). Joystick axes are ignored (pads are buttons-only).
 
 use std::collections::HashMap;
 
 use sdl3::event::Event;
 use sdl3::gamepad::{Axis, Button, Gamepad};
-use sdl3::joystick::{Joystick, JoystickId};
+use sdl3::joystick::{HatState, Joystick, JoystickId};
 use sdl3::{GamepadSubsystem, JoystickSubsystem, Sdl};
 use stepcraft_config::bindings::{Control, DeviceKey, PadButton};
 
@@ -49,6 +49,7 @@ use super::rawhid::{ForeignDevice, HidMessage, HidSource, RawHidCore, Sink};
 use super::{looks_like_xinput, HeldControls, InputBackend};
 use crate::event::{RawEvent, Stamp};
 use crate::known::known_device;
+use crate::names::{hat_button, HatWay};
 use crate::registry::{BackendId, DescriptorKind, DeviceDescriptor, DeviceRegistry};
 use crate::time::Timestamp;
 
@@ -205,6 +206,12 @@ impl SdlBackend {
                 button_idx,
                 timestamp,
             } => self.joy_button(*which, *button_idx, false, *timestamp),
+            Event::JoyHatMotion {
+                which,
+                hat_idx,
+                state,
+                timestamp,
+            } => self.joy_hat(*which, *hat_idx, *state, *timestamp),
             Event::GamepadButtonDown {
                 which,
                 button,
@@ -365,6 +372,27 @@ impl SdlBackend {
             pressed,
             ns,
         );
+        true
+    }
+
+    fn joy_hat(&mut self, id: JoystickId, idx: u8, state: HatState, ns: u64) -> bool {
+        use HatState::*;
+        let Some(Opened::Joystick(_)) = self.open.get(&id.raw()) else {
+            return false;
+        };
+        let device = self.registry.by_backend_id(id.raw().into());
+        if device.is_none_or(|d| d.known().is_some()) {
+            return false;
+        }
+        for (way, on) in [
+            (HatWay::Left, matches!(state, Left | LeftUp | LeftDown)),
+            (HatWay::Down, matches!(state, Down | LeftDown | RightDown)),
+            (HatWay::Up, matches!(state, Up | LeftUp | RightUp)),
+            (HatWay::Right, matches!(state, Right | RightUp | RightDown)),
+        ] {
+            let button = Control::Button(hat_button(idx, way));
+            self.emit(id.raw().into(), button, on, ns);
+        }
         true
     }
 

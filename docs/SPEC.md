@@ -95,8 +95,25 @@ Every device has a stable key; bindings attach to that key, never a joystick ind
   xinput_isolation.rs` tests it. Devices of this kind are called "XInput" in the UI.
 - Keyboard: key code, fixed, saved per player.
 Rules: each action (Left, Down, Up, Right, Start, Back) holds an unlimited list of
-bindings, stored per mapping slot P1-P4. SOLO: any bound device drives P1. Other
+bindings, stored per mapping slot P1-P4. SOLO: any device drives P1 (below). Other
 modes: see "Play modes" (doubles uses two mapping slots per player).
+**One player, any controller** (Lee, Dec 28: "if you go 1 player, any controller or keyboard will
+work"). Every pad, controller and the keyboard play as P1, whatever player they are otherwise:
+- The keyboard or a gamepad that can't play with its bindings (it lacks an arrow or Start, in any
+  slot) also has the default ones for what it lacks. A control taken out in Settings stays out as
+  long as the device can still play.
+- A pad bound by USB port (one of two identical ones) works in any port, like its twin.
+- Doubles: the same in the menus. In a song the mapping slot says left or right pad, so the arrows
+  of P3 and P4 do nothing, but every device's Start and Back work.
+- Results still go to the side of the device with most of the presses ("Two sides").
+**New controller** (`crates/stepcraft/src/newpad.rs`): a pad or joystick with no bindings, and that
+SDL doesn't know as a gamepad, only has numbered buttons. The first press on it in a menu (not in
+Settings or a kiosk) opens a card that asks for Left, Down, Up, Right, Start and Back. A button is
+taken once. After 15 s without a press it goes on without Start or Back, or gives up where an arrow
+is missing. Back on another controller, Esc or a right click stops it, and it doesn't ask about
+that device again until the next start. The bindings go to the first player without a pad. Then "Is it a dance
+pad?" sets the device's role. The hat of such a joystick counts as buttons 1001 to 1004 (Left, Down,
+Up, Right).
 Menu and game mappings are separate; an unmapped menu action falls back to the game
 mapping; by default both are the same.
 Defaults: gamepads D-pad plus X=Left, A=Down, B=Right, Y=Up, Start=Start (Menu),
