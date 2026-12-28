@@ -185,9 +185,19 @@ pub struct ChartSummary {
     /// chart could be rated ([`stepcraft_chart::rating`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rating_x10: Option<i32>,
+    /// The level's own name ([`stepcraft_chart::Chart::own_name`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_name: Option<String>,
 }
 
 impl ChartSummary {
+    /// The level's name as players see it: its own, else the slot's.
+    pub fn name(&self) -> &str {
+        self.own_name
+            .as_deref()
+            .unwrap_or_else(|| self.difficulty.label())
+    }
+
     /// The level fit labels use: StepStream's Overall rating, else the pack
     /// meter.
     pub fn level(&self) -> f64 {
@@ -260,6 +270,7 @@ impl SongSummary {
                         meter: c.meter,
                         rating_x10: stepcraft_chart::rating::rate(song, c)
                             .map(|r| (r.overall * 10.0).round() as i32),
+                        own_name: c.own_name().map(Into::into),
                     })
                 })
                 .collect(),
@@ -1498,6 +1509,7 @@ mod tests {
             difficulty: Difficulty::Medium,
             meter,
             rating_x10: None,
+            own_name: None,
         }
     }
 
@@ -1622,6 +1634,7 @@ mod tests {
                 difficulty: Difficulty::Hard,
                 meter: 8,
                 rating_x10: None,
+                own_name: None,
             },
             ChartSummary {
                 index: 1,
@@ -1629,6 +1642,7 @@ mod tests {
                 difficulty: Difficulty::Edit,
                 meter: 8,
                 rating_x10: None,
+                own_name: None,
             },
             ChartSummary {
                 index: 2,
@@ -1636,6 +1650,7 @@ mod tests {
                 difficulty: Difficulty::Hard,
                 meter: 8,
                 rating_x10: None,
+                own_name: None,
             },
         ];
         assert_eq!(
@@ -1668,6 +1683,7 @@ mod tests {
             difficulty: Difficulty::Hard,
             meter: 8,
             rating_x10: None,
+            own_name: None,
         });
         Library {
             songs: vec![

@@ -6,6 +6,12 @@ Take none of a recent song's ideas for the next one.
 
 - **Sinister Steps** (Hard and Challenge written with this skill, December 2026): creeping, the same arrow twice and then a step away; a down-up-down shuffle on beat 3 where the
   hats double; stomps on one pair of arrows, twice, then a run. Left+right is kept for the landings and the slam. One long hold on both arrows starts and ends it.
+- **Expert+ 11 to 13** (December 2026, written with this skill; nobody has played them, the numbers are the game's rating):
+  - **Trial by Arrow 13** (12.7): one foot nails its arrow while the other walks round it (`LDLU LRLD`), the gallop `X.XX`, and volleys of jumps that walk round the pad with one arrow staying.
+  - **Beowulf's Last Fight 12** (11.7): the break rhythm `XX.X X.X.`, sweeps across the pad (`LDUR UDLD`) for the sword and the dragon, shield stomps to one side and the other, jumps half a beat late in the beer hall. The parts without a beat are the ones of its Expert+ 10.
+  - **Boots of the Damned 11** (10.5): marching triplets of steps, `XXX.`, that start again on the same foot, stomp and stomp, a slow gallop `X..X`, two hands at the slam.
+  - **Fast Dark Socks 11** (10.9): rolls of three arrows against the beat (`LDU RDU`), later with a jump on every third step.
+  - **Useful Engine 11** (10.7): the only one that is mostly plain streams: two arrows go round like a wheel, then one foot shifts. Jump hits in 3-3-2.
 
 The other thirteen songs of the StepStream Song Pack were made by a script before this skill existed. They share 5 to 20% of their phrases with each other; official charts share 0 to 2%. Write them anew when you touch them.
 
@@ -20,3 +26,9 @@ The other thirteen songs of the StepStream Song Pack were made by a script befor
 | A couple of spots I got pinched bad | A step right after a jump on one of its arrows | Not under 0.2 s |
 | The nine footer has a huge difficulty spike | One long run of 16ths in an otherwise even chart | On Challenge, 16th runs stay around 9 notes from 130 BPM up, unless the whole song is about streams |
 | I don't want them all with the same patterns | Charts made by one script | Ideas drawn per song, and `repeats.py` before a song is done |
+
+## What we learned while writing
+
+- **Streams make charts alike.** With the feet taking turns there are only a few hundred different eight-step phrases in an unbroken 16th stream. The first version of the five charts above shared 15 to 30% of their phrases; official charts rated 11 and up share 0.4% in the middle and 5% at most in 97 of 100 pairs. Give every song its own rhythm and its own way through a stream, keep plain streams for one song, and look at the pairs with `repeats.py` before a song is done.
+- Taking notes out to make charts different cost up to a whole rating point. What brings a chart to 12 or 13 is how full its busiest tenth is, so put the runs back in the song's own patterns.
+- The tempo sets the ceiling: full 16th streams end near 11 at 130 to 140 BPM and near 12.7 at 175.

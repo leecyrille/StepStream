@@ -164,7 +164,7 @@ pub struct PlayerOptions {
     pub fail: Option<stepcraft_config::FailSetting>,
     /// FAST / SLOW on each step (`None` = as in Settings).
     pub fast_slow: Option<bool>,
-    /// Background brightness 0-1 (`None` = the preset default, 50%).
+    /// Background brightness 0-1 (`None` = the preset default, 45%).
     pub brightness: Option<f32>,
     /// The meter the player last picked with Up/Down: later songs start on
     /// the chart closest to it (`None` = 4, like the 1X preset).

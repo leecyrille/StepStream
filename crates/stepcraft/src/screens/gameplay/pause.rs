@@ -697,7 +697,7 @@ impl GameplayScreen {
         let Some(c) = charts.iter().find(|c| c.index == levels[sel]) else {
             return [false; 2];
         };
-        let name = c.difficulty.as_str().to_uppercase();
+        let name = c.name().to_uppercase();
         Self::row_name(ctx, frame, r, &name, difficulty_color(c.difficulty));
         // StepStream's rating first and bright, the pack's number dimmer.
         let (mut rx, cy) = (r.x + r.w - 52.0, r.y + r.h * 0.5);

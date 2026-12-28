@@ -123,6 +123,16 @@ impl Difficulty {
             Difficulty::Edit => "Edit",
         }
     }
+
+    /// The name players see. Only Challenge has another one, "Expert" (Lee,
+    /// Dec 28: "I think expert is better"). Files, saved scores, the play log
+    /// and the leaderboard keep [`Self::as_str`].
+    pub fn label(self) -> &'static str {
+        match self {
+            Difficulty::Challenge => "Expert",
+            d => d.as_str(),
+        }
+    }
 }
 
 impl fmt::Display for Difficulty {
@@ -229,6 +239,16 @@ impl Chart {
     /// The timing for this chart: its own, or the song's.
     pub fn timing<'a>(&'a self, song: &'a Song) -> &'a TimingData {
         self.timing.as_ref().unwrap_or(&song.timing)
+    }
+
+    /// The level's own name (`#CHARTNAME`), shown in place of "Edit" for a
+    /// level in the Edit slot (Lee, Dec 28: "What the heck is edit 10?") when
+    /// it is short enough to stand where "BEGINNER" does.
+    pub fn own_name(&self) -> Option<&str> {
+        let name = self.chart_name.trim();
+        let fits = (1..=12).contains(&name.chars().count());
+        let says_something = fits && !name.eq_ignore_ascii_case("edit");
+        (self.difficulty == Difficulty::Edit && says_something).then_some(name)
     }
 }
 
@@ -658,6 +678,25 @@ mod tests {
 #NOTES:\r\n     dance-double:\r\n     :\r\n     Maniac:\r\n     11:\r\n     :\r\n\
 10000001\r\n,\r\n00011000\r\n// trailing comment\r\n\
 #NOTES:\r\n     dance-single:\r\n     smaniac:\r\n     Hard:\r\n     :\r\n     :\r\n1000\r\n;";
+
+    #[test]
+    fn a_level_in_the_edit_slot_has_its_own_name() {
+        let own = |slot: &str, name: &str| {
+            let text = format!(
+                "#TITLE:T;\n#BPMS:0=120;\n#NOTEDATA:;\n#CHARTNAME:{name};\n#STEPSTYPE:dance-single;\n\
+                 #DIFFICULTY:{slot};\n#METER:10;\n#NOTES:\n1000\n0000\n0000\n0000\n;\n"
+            );
+            let song = parse_ssc(&text).unwrap();
+            song.charts[0].own_name().map(str::to_string)
+        };
+        assert_eq!(own("Edit", " Expert+ ").as_deref(), Some("Expert+"));
+        assert_eq!(own("Edit", ""), None);
+        assert_eq!(own("Edit", "EDIT"), None);
+        assert_eq!(own("Edit", "A name with no room for it"), None);
+        assert_eq!(own("Challenge", "Expert+"), None);
+        assert_eq!(Difficulty::Challenge.label(), "Expert");
+        assert_eq!(Difficulty::Challenge.as_str(), "Challenge");
+    }
 
     #[test]
     fn parses_sm_metadata_and_charts() {
