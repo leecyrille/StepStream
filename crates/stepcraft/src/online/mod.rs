@@ -10,6 +10,7 @@
 //! for the network and nothing is lost without one.
 
 pub mod account;
+pub mod lists;
 mod net;
 pub mod passed;
 pub mod places;
@@ -83,8 +84,12 @@ pub struct Query {
     /// `any`, `x` or `1x`.
     pub speed: &'static str,
     pub slow: bool,
+    /// Only the profile's friends and themselves.
+    pub friends: bool,
     /// Asked as this profile's account.
     pub profile: String,
+    /// The song's title: easy levels of two songs can have the same steps.
+    pub title: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -93,6 +98,10 @@ pub struct Board {
     /// The player and their neighbours, when they aren't in the top.
     pub near: Vec<Entry>,
     pub total: u32,
+    /// How many of them are friends.
+    pub friends: u32,
+    /// The song's levels, as far as the server knows them.
+    pub levels: Vec<lists::Level>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -106,6 +115,9 @@ pub struct Entry {
     /// The song's speed, when it wasn't normal.
     pub rate: Option<f64>,
     pub me: bool,
+    pub friend: bool,
+    /// The number of its result's page on the website.
+    pub play: u64,
 }
 
 /// What a ranking is up to: `None` while it loads.
@@ -161,6 +173,9 @@ pub struct Online {
     events: Option<Receiver<Event>>,
     pub link: Option<Link>,
     boards: HashMap<Query, (f64, Loaded)>,
+    lists: HashMap<lists::ListQuery, (f64, Option<Result<lists::Page, String>>)>,
+    /// Changes when a list came in or went.
+    pub lists_seen: u32,
     plays: HashMap<String, PlayState>,
     /// The player each of those plays is by.
     senders: HashMap<String, u64>,
@@ -222,6 +237,8 @@ impl Online {
             events: None,
             link: None,
             boards: HashMap::new(),
+            lists: HashMap::new(),
+            lists_seen: 0,
             plays: HashMap::new(),
             senders: HashMap::new(),
             watch: BTreeMap::new(),
@@ -276,6 +293,11 @@ impl Online {
     pub fn address(&self) -> &str {
         let s = self.server.as_deref().unwrap_or_default();
         s.split_once("://").map_or(s, |(_, rest)| rest)
+    }
+
+    /// The server's address in full, for its pages.
+    pub fn site(&self) -> &str {
+        self.server.as_deref().unwrap_or_default()
     }
 
     pub fn account(&self, profile: &str) -> Option<&Account> {
@@ -405,6 +427,8 @@ impl Online {
         let user = a.user;
         self.job(Job::Drop { user, all });
         self.boards.clear();
+        self.lists.clear();
+        self.lists_seen += 1;
         self.forget_places();
         self.ask_for(profile, "remove", json!(if all { "all" } else { "scores" }));
     }
@@ -508,6 +532,8 @@ impl Online {
         }
         self.watch.remove(profile);
         self.boards.clear();
+        self.lists.clear();
+        self.lists_seen += 1;
         self.forget_places();
         self.tell_tokens();
         self.save();
@@ -671,13 +697,15 @@ impl Online {
         self.boards.insert(q.clone(), (now, shown));
         self.call(
             Key::Board(q.clone()),
-            "/api/board",
+            "/api/level",
             Some(&q.profile),
             json!({
                 "steps": q.steps,
                 "input": if q.keyboard { "keyboard" } else { "pad" },
                 "speed": q.speed,
                 "slow": q.slow,
+                "who": if q.friends { "friends" } else { "all" },
+                "title": q.title,
             }),
         );
     }
@@ -979,6 +1007,8 @@ impl Online {
                     r.above = above(&v);
                     r.was = None;
                     self.boards.clear();
+                    self.lists.clear();
+                    self.lists_seen += 1;
                     self.forget_places();
                 }
                 return;
@@ -1010,6 +1040,8 @@ impl Online {
                 a.has_scores |= a.user == user;
             }
             self.boards.clear();
+            self.lists.clear();
+            self.lists_seen += 1;
             self.forget_places();
         }
         if let Some(p) = self.plays.get_mut(id) {
@@ -1062,6 +1094,8 @@ impl Online {
                             });
                             self.watch.remove(&profile);
                             self.boards.clear();
+                            self.lists.clear();
+                            self.lists_seen += 1;
                             self.forget_places();
                             self.tell_tokens();
                             self.save();
@@ -1116,6 +1150,12 @@ impl Online {
                 let b = result.map(|v| board(&v)).map_err(|f| f.message);
                 self.boards.insert(q, (now, Some(b)));
             }
+            Key::List(q) => {
+                let p = result.map(|v| lists::page(&v)).map_err(|f| f.message);
+                self.lists.insert(q, (now, Some(p)));
+                self.lists_seen += 1;
+            }
+            Key::Friend(name, on) => self.friend_set(&name, on, result.err().map(|f| f.message)),
             Key::Places(profile, keyboard, charts) => {
                 self.take_places(profile, keyboard, charts, result.ok().as_ref());
             }
@@ -1420,6 +1460,8 @@ fn board(v: &Value) -> Board {
                     speed: s("speed"),
                     rate: e["rate"].as_f64(),
                     me: e["me"] == true,
+                    friend: e["friend"] == true,
+                    play: e["play"].as_u64().unwrap_or(0),
                 }
             })
             .collect()
@@ -1428,6 +1470,13 @@ fn board(v: &Value) -> Board {
         top: list("top"),
         near: list("near"),
         total: number(&v["total"]),
+        friends: number(&v["friends"]),
+        levels: v["levels"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(lists::level)
+            .collect(),
     }
 }
 

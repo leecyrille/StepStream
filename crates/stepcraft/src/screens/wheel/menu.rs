@@ -18,7 +18,7 @@ use crate::theme::{self, pal, H, W};
 use crate::ui::{self, hit, Cap, Dir};
 
 /// Start held this long opens the menu, seconds.
-pub(super) const HOLD: f64 = 0.5;
+pub(in crate::screens) const HOLD: f64 = 0.5;
 
 /// A row of the menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,7 +102,7 @@ pub(super) fn step(items: &[Item], sel: Item, delta: isize) -> Item {
 
 /// A key of the on-screen keyboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Key {
+pub(in crate::screens) enum Key {
     Char(char),
     Space,
     Delete,
@@ -112,12 +112,15 @@ pub(super) enum Key {
 
 const COLS: usize = 10;
 const ROWS: usize = 4;
+/// How high the keys are together, with the space around them.
+pub(in crate::screens) const KEYS_H: f32 = 20.0 + ROWS as f32 * CELL + 14.0;
+const CELL: f32 = 66.0;
 const LETTERS: &[u8; 36] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
 /// The on-screen keyboard's cursor: 10 x 4 keys, letters, digits, then
 /// SPACE, DELETE, CLEAR and DONE.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(super) struct KeyGrid {
+pub(in crate::screens) struct KeyGrid {
     col: usize,
     row: usize,
 }
@@ -284,7 +287,7 @@ impl WheelScreen {
                         style: stepcraft_gameplay::ChartStyle::for_mode(self.session.mode),
                     }))
                 });
-                return Next::Online(target);
+                return crate::screens::leaderboards::opens(ctx, target);
             }
             Item::Profile => {
                 self.remember(ctx);
@@ -642,10 +645,7 @@ impl WheelScreen {
         let Some(grid) = self.keys else {
             return;
         };
-        let f = &ctx.fonts;
-        const CELL: f32 = 66.0;
-        let h = 20.0 + ROWS as f32 * CELL + 14.0;
-        let r = Rect::new(PANEL_X, H - 100.0 - h, PANEL_W, h);
+        let r = Rect::new(PANEL_X, H - 100.0 - KEYS_H, PANEL_W, KEYS_H);
         ui::card(
             frame,
             r,
@@ -654,45 +654,58 @@ impl WheelScreen {
             pal().accent,
             3.0,
         );
-        let cw = (r.w - 32.0) / COLS as f32;
-        for row in 0..ROWS {
-            for col in 0..COLS {
-                let key = KeyGrid::key_at(col, row);
-                let kr = Rect::new(
-                    r.x + 16.0 + col as f32 * cw + 3.0,
-                    r.y + 20.0 + row as f32 * CELL,
-                    cw - 6.0,
-                    CELL - 6.0,
-                );
-                if grid.col == col && grid.row == row {
-                    frame.round_rect(kr, 10.0, pal().accent);
-                } else if hit(ctx.pointer.pos, kr) {
-                    frame.round_rect(kr, 10.0, pal().card_selected);
-                } else {
-                    frame.round_rect(kr, 10.0, pal().tile);
-                }
-                let mut buf = [0u8; 4];
-                let (t, px): (&str, f32) = match key {
-                    Key::Char(c) => (c.encode_utf8(&mut buf), 28.0),
-                    Key::Space => ("SPACE", 15.0),
-                    Key::Delete => ("DEL", 15.0),
-                    Key::Clear => ("CLEAR", 15.0),
-                    Key::Done => ("DONE", 15.0),
-                };
-                ui::label(
-                    frame,
-                    f.xbold,
-                    t,
-                    kr.x + kr.w * 0.5,
-                    kr.y + kr.h * 0.5,
-                    px,
-                    pal().text,
-                    Align::Center,
-                );
-                hits.keys.push((kr, key));
+        hits.keys.extend(draw_keys(ctx, frame, r, grid));
+    }
+}
+
+/// The on-screen keyboard's keys in `r`, and where each of them is.
+pub(in crate::screens) fn draw_keys(
+    ctx: &Ctx,
+    frame: &mut Frame<'_>,
+    r: Rect,
+    grid: KeyGrid,
+) -> Vec<(Rect, Key)> {
+    let f = &ctx.fonts;
+    let mut hits = Vec::new();
+    let cw = (r.w - 32.0) / COLS as f32;
+    for row in 0..ROWS {
+        for col in 0..COLS {
+            let key = KeyGrid::key_at(col, row);
+            let kr = Rect::new(
+                r.x + 16.0 + col as f32 * cw + 3.0,
+                r.y + 20.0 + row as f32 * CELL,
+                cw - 6.0,
+                CELL - 6.0,
+            );
+            if grid.col == col && grid.row == row {
+                frame.round_rect(kr, 10.0, pal().accent);
+            } else if hit(ctx.pointer.pos, kr) {
+                frame.round_rect(kr, 10.0, pal().card_selected);
+            } else {
+                frame.round_rect(kr, 10.0, pal().tile);
             }
+            let mut buf = [0u8; 4];
+            let (t, px): (&str, f32) = match key {
+                Key::Char(c) => (c.encode_utf8(&mut buf), 28.0),
+                Key::Space => ("SPACE", 15.0),
+                Key::Delete => ("DEL", 15.0),
+                Key::Clear => ("CLEAR", 15.0),
+                Key::Done => ("DONE", 15.0),
+            };
+            ui::label(
+                frame,
+                f.xbold,
+                t,
+                kr.x + kr.w * 0.5,
+                kr.y + kr.h * 0.5,
+                px,
+                pal().text,
+                Align::Center,
+            );
+            hits.push((kr, key));
         }
     }
+    hits
 }
 
 #[cfg(test)]

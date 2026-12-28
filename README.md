@@ -182,8 +182,6 @@ Each profile on your PC has its own switch for this.
 | Steam Deck, Bazzite, Fedora | [StepStream-linux-x64.flatpak](https://github.com/leecyrille/StepStream/releases/latest/download/StepStream-linux-x64.flatpak) |
 | Any other | the command below, or `StepStream-linux-x64.zip` / `StepStream-linux-arm64.zip` from the [latest release](https://github.com/leecyrille/StepStream/releases/latest) |
 
-The .deb and .flatpak files come with every release after 20261227_2126. Until then, use the command.
-
 This one command works on all of them. It finds out what it runs on and installs the right version:
 ```
 wget -qO- https://stepstreamgame.com/install.sh | bash
@@ -258,6 +256,10 @@ about 105 to 113 there until the video was switched off, which happens by itself
 At 60 Hz a 720p video held 60.
 
 #### Next to OutFox, ITGmania and StepMania on the same Pi
+
+**We are repeating this test with a normal song, so these numbers will change.** This one used a chart full of mines as a
+worst case and each game's default settings, and a video from Batocera's screensaver may have been playing behind the
+games. It doesn't mean StepStream is the fastest everywhere: on a small office PC, OutFox was faster.
 
 All four games on the same **Raspberry Pi 4 with 4 GB of RAM, overclocked to 2.1 GHz** (graphics 750 MHz), with the same settings:
 

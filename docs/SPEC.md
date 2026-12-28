@@ -202,7 +202,7 @@ favorites, Modifiers, Practice a section (these three only on a song; see "Pract
 section"), Show all songs / only songs in my range,
 Difficulty range (Left/Right shift it by one, the list follows), Search, Random song (not
 on the group list), Player profiles (see "Player profile screen"), Online leaderboards (only with a server, see
-docs/ONLINE.md). Filter and range are left out while searching and in the traditional
+docs/ONLINE.md "Online leaderboards screen"). Filter and range are left out while searching and in the traditional
 menu. Each row names its keyboard and XInput shortcut from the live bindings. A "KEEP
 HOLDING FOR THE MENU" bar shows after 0.2 s; a shorter press still plays (Start acts on
 release). Player 1 only in multiplayer. Mouse: click the HOLD START hint, then a row; with
@@ -2096,7 +2096,8 @@ it". A song's page on the website has the button; the game's side is `src/song_l
   page if we know it.
 - **Taking the links:** every start of a game somebody plays with the usual config folder makes
   it the program for `stepstream://` links, so a moved or updated game keeps working. Windows:
-  `HKEY_CURRENT_USER\Software\Classes\stepstream`. Linux with a desktop:
+  `HKEY_CURRENT_USER\Software\Classes\stepstream` (its `FriendlyAppName` makes browsers ask "Open
+  StepStream?"). Linux with a desktop:
   `~/.local/share/applications/stepstream-link.desktop` and `xdg-mime`; a .deb registers the installed
   program, never the updated copy it hands over to. The .deb and the Flatpak also come with
   `com.stepstreamgame.StepStream.Link.desktop`, so links work before the first start; it is the only way in a
