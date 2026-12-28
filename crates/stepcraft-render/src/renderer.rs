@@ -97,6 +97,12 @@ pub struct FrameStats {
     pub instances: u32,
     /// Draw calls.
     pub draw_calls: u32,
+    /// Letters made for this frame.
+    pub letters: u32,
+    /// Time spent handing it the new letters and quads.
+    pub upload: Duration,
+    /// Time spent waiting for the screen to take another frame.
+    pub wait: Duration,
     /// Whether the frame reached the screen (false if the surface was lost/outdated).
     pub presented: bool,
 }
@@ -1325,7 +1331,8 @@ impl Renderer {
         // Newly rasterized glyphs.
         if !self.text.glyphs.pending.is_empty() {
             if let Some(Some(atlas)) = self.textures.first() {
-                for g in self.text.glyphs.pending.drain(..) {
+                let pending = std::mem::take(&mut self.text.glyphs.pending);
+                for g in text::join_uploads(pending) {
                     self.queue.write_texture(
                         wgpu::TexelCopyTextureInfo {
                             texture: &atlas._texture,
@@ -1552,15 +1559,20 @@ impl Renderer {
             };
             simplify::simplify(&mut self.draw, &look);
         }
+        let letters = self.text.glyphs.pending.len() as u32;
+        let start = Instant::now();
         self.upload();
         let mut stats = FrameStats {
             instances: self.draw.instances.len() as u32,
+            letters,
+            upload: start.elapsed(),
             ..Default::default()
         };
         let whole = |s: [u32; 2]| Rect::new(0.0, 0.0, s[0] as f32, s[1] as f32);
 
         // Window.
         let mut frame_tex = None;
+        let start = Instant::now();
         if let Some(s) = &self.surface {
             if s.config.width > 0 && s.config.height > 0 {
                 match s.surface.get_current_texture() {
@@ -1573,6 +1585,7 @@ impl Renderer {
                 }
             }
         }
+        stats.wait = start.elapsed();
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {

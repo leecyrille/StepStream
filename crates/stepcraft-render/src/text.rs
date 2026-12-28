@@ -148,6 +148,29 @@ pub(crate) struct PendingUpload {
     pub rgba: Vec<u8>,
 }
 
+/// `pending` with neighbours in one row of the atlas joined, so a screen's
+/// new letters are a few dozen uploads instead of hundreds.
+pub(crate) fn join_uploads(mut pending: Vec<PendingUpload>) -> Vec<PendingUpload> {
+    pending.sort_by_key(|p| (p.y, p.x));
+    let mut out = Vec::new();
+    for row in pending.chunk_by(|a, b| a.y == b.y && a.x + a.w == b.x) {
+        // Rows are as high as their highest glyph, so what is under the
+        // others is free.
+        let w = row.iter().map(|p| p.w).sum::<u32>();
+        let h = row.iter().map(|p| p.h).max().unwrap_or(0);
+        let mut rgba = vec![0u8; (w * h * 4) as usize];
+        for p in row {
+            for (y, line) in p.rgba.chunks_exact((p.w * 4) as usize).enumerate() {
+                let start = (y * w as usize + (p.x - row[0].x) as usize) * 4;
+                rgba[start..start + line.len()].copy_from_slice(line);
+            }
+        }
+        let (x, y) = (row[0].x, row[0].y);
+        out.push(PendingUpload { x, y, w, h, rgba });
+    }
+    out
+}
+
 /// Glyph bitmaps cached in the shared atlas.
 pub(crate) struct GlyphCache {
     map: HashMap<(u16, u16, u16, Option<Soft>), Option<Glyph>>,
@@ -966,6 +989,46 @@ mod tests {
                 "px {px}"
             );
         }
+    }
+
+    #[test]
+    fn joined_uploads_put_every_glyph_where_it_was() {
+        const SIZE: usize = 128;
+        let mut packer = ShelfPacker::new(SIZE as u32, SIZE as u32, 0);
+        let mut pending = Vec::new();
+        for i in 0..40u32 {
+            let (w, h) = (5 + i * 7 % 11, 6 + i * 5 % 13);
+            let r = packer.pack(w, h).unwrap();
+            // Some are in the atlas already.
+            if i % 9 != 4 {
+                pending.push(PendingUpload {
+                    x: r.x,
+                    y: r.y,
+                    w,
+                    h,
+                    rgba: vec![i as u8 + 1; (w * h * 4) as usize],
+                });
+            }
+        }
+        // What was there before must stay, except where a new glyph's row is.
+        let draw = |uploads: &[PendingUpload]| {
+            let mut atlas = vec![0u8; SIZE * SIZE];
+            for u in uploads {
+                for y in 0..u.h {
+                    for x in 0..u.w {
+                        let v = u.rgba[((y * u.w + x) * 4) as usize];
+                        let at = &mut atlas[(u.y + y) as usize * SIZE + (u.x + x) as usize];
+                        assert_eq!(*at, 0, "two uploads in one place");
+                        *at = v;
+                    }
+                }
+            }
+            atlas
+        };
+        let (before, apart) = (pending.len(), draw(&pending));
+        let joined = join_uploads(pending);
+        assert!(joined.len() * 2 < before, "{} of {before}", joined.len());
+        assert!(draw(&joined) == apart);
     }
 
     /// After a flush, a new glyph's margin must not show the old glyphs that

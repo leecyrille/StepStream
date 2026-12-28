@@ -6,6 +6,7 @@
 use stepcraft_gameplay::{TapJudgment, TimingWindows};
 use stepcraft_render::{Align, Color, Frame, Rect};
 
+use super::pictures::Picture;
 use super::{money, windows_from, GameplayScreen, Player, BAR, LIFE_SAMPLE};
 use crate::app::Ctx;
 use crate::playlog::StepLog;
@@ -573,6 +574,7 @@ impl GameplayScreen {
         frame.rect(br, self.meta.row_color.map_or(pal().card, theme::rgb8));
         match self.banner {
             Some((t, size)) => ui::banner_sprite(frame, t, size, br, 1.0, false),
+            None if self.pictures.waits_for(Picture::Banner) => {}
             None => {
                 let t = theme::fit_text(frame, f.heavy, &s.title, 24.0, br.w - 24.0);
                 let fg = self.meta.text_color.map_or(pal().text, theme::rgb8);

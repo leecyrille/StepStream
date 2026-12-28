@@ -30,6 +30,7 @@ mod online;
 mod panel;
 pub(super) use panel::{ComboRun, Graphs, Plot};
 mod pause;
+mod pictures;
 mod practice;
 pub use practice::PracticeRequest;
 mod replay;
@@ -53,6 +54,7 @@ use crate::rescore::{under_all, Played};
 use crate::theme::{self, judgment_color, pal, plain, player_color, style, H, W};
 use crate::ui;
 use crate::visualizer;
+use pictures::{Picture, Pictures};
 
 /// Seconds of silence before the song's time 0 (at least).
 const LEAD_IN: f64 = 2.0;
@@ -481,6 +483,8 @@ pub struct GameplayScreen {
     /// Song background image (tone-mapped), when the setting allows images.
     /// None: the visualizer.
     bg: Option<TextureId>,
+    /// `bg` and `banner` on their way.
+    pictures: Pictures,
     /// The song's background video, when it has one and the setting and
     /// quality tier allow it (drawn over `bg` once frames arrive).
     video: Option<crate::video::VideoPlayer>,
@@ -896,6 +900,13 @@ impl GameplayScreen {
         // Per player: `Some` plays by itself, how far off the beat.
         auto: impl Fn(usize) -> Option<Option<(f64, f64)>>,
     ) -> Result<Self> {
+        // How long each part holds up the screen, for the log.
+        let begun = std::time::Instant::now();
+        let mut spent = Vec::new();
+        let mut lap = |what: &str| {
+            let ms = begun.elapsed().as_secs_f64() * 1000.0;
+            spent.push(format!("{what} {ms:.1}"));
+        };
         let meta = ctx
             .library
             .songs
@@ -922,6 +933,7 @@ impl GameplayScreen {
         let correction = crate::timing::correct(&ctx.timing, &meta, &mut song);
         let originals = replay::Originals::new(&meta, correction.map(|c| c.0));
         let song_fix_ms = correction.map_or(0.0, |c| c.1);
+        lap("song file");
         let session = ctx.session.clone().unwrap_or_else(|| {
             crate::app::Session::new(
                 PlayMode::Solo,
@@ -1040,6 +1052,7 @@ impl GameplayScreen {
             });
             players[f].log_chart(None, index, seed);
         }
+        lap("steps");
         let last_time = players
             .iter()
             .flat_map(|p| p.notes.iter().map(|n| n.end_time))
@@ -1077,39 +1090,27 @@ impl GameplayScreen {
                 let list = stepcraft_config::assets::list_backgrounds(ctx.store.dir());
                 pick_by_name(&list, &meta.summary.title).cloned()
             });
-        let bg =
-            song_bg.as_ref().filter(|_| use_image).and_then(|p| {
-                match crate::background::load(p, preset.background_brightness) {
-                    Ok(img) => Some(renderer.create_texture(&img)),
-                    Err(e) => {
-                        log::warn!("background: {e:#}");
-                        None
-                    }
-                }
-            });
+        // Decoding these can take half a second on a Raspberry Pi, so
+        // threads do it while the loading screen is up.
+        let mut pictures = Pictures::default();
+        if let Some(p) = song_bg.filter(|_| use_image) {
+            pictures.load(
+                Picture::Background,
+                p,
+                Decode::Background {
+                    max_side: crate::background::MAX_SIDE,
+                    brightness: preset.background_brightness,
+                },
+            );
+        }
         // Banner for the song box (1P panel, 2P centre column).
-        let banner =
-            meta.banner
-                .as_deref()
-                .filter(|_| fields <= 2)
-                .and_then(|p| {
-                    match decode_file(
-                        p,
-                        Decode::Fit {
-                            max_w: 840,
-                            max_h: 270,
-                        },
-                    ) {
-                        Ok(img) => {
-                            let size = [img.width, img.height];
-                            Some((renderer.create_texture(&img), size))
-                        }
-                        Err(e) => {
-                            log::debug!("gameplay banner: {e:#}");
-                            None
-                        }
-                    }
-                });
+        if let Some(p) = meta.banner.clone().filter(|_| fields <= 2) {
+            let decode = Decode::Fit {
+                max_w: 840,
+                max_h: 270,
+            };
+            pictures.load(Picture::Banner, p, decode);
+        }
 
         let state = State::Loading(ctx.audio.load_song_at_rate(&music, music_rate));
         renderer.make_room_for_letters();
@@ -1135,6 +1136,8 @@ impl GameplayScreen {
             .judgment
             .as_deref()
             .and_then(|name| JudgeSheet::load(ctx, renderer, name));
+        lap("the rest");
+        log::debug!("song opened, ms so far after each: {}", spent.join(", "));
         Ok(GameplayScreen {
             song: None,
             judge_sheet,
@@ -1163,11 +1166,12 @@ impl GameplayScreen {
             hud,
             state,
             flow,
-            bg,
+            bg: None,
+            pictures,
             video,
             video_source,
             bg_brightness: preset.background_brightness,
-            banner,
+            banner: None,
             mine_sound: false,
             song_time: start,
             music_rate,
@@ -2122,7 +2126,7 @@ impl GameplayScreen {
     pub fn update(&mut self, ctx: &mut Ctx, inputs: &[Input], r: &mut Renderer) -> Next {
         // The visualizer is the fallback: no image, and no video frame yet.
         let video_frame = self.video.as_ref().and_then(|v| v.texture()).is_some();
-        if self.bg.is_none() && !video_frame {
+        if self.bg.is_none() && !video_frame && !self.pictures.waits_for(Picture::Background) {
             if self.simfile.preset_cues.is_empty() {
                 ctx.update_visualizer(r);
             } else {
@@ -2326,10 +2330,11 @@ impl GameplayScreen {
 
     fn step_body(&mut self, ctx: &mut Ctx, inputs: &[Input], r: &mut Renderer) -> Next {
         // Loading → play with lead-in.
+        self.take_picture(r);
         if let State::Loading(h) = &mut self.state {
-            // Not before the letters are ready, or they'd hold up its first
-            // frames.
-            let ready = !self.warming.get();
+            // Not before the letters and pictures are ready, or they'd hold
+            // up its first frames.
+            let ready = !self.warming.get() && self.pictures.done();
             if let Some(res) = ready.then(|| h.try_take()).flatten() {
                 let start = self.start_time();
                 match res {
@@ -2693,6 +2698,17 @@ impl GameplayScreen {
         }
     }
 
+    /// Uploads a picture that was loading, at most one a frame.
+    fn take_picture(&mut self, r: &mut Renderer) {
+        match self.pictures.next() {
+            Some((Picture::Background, img)) => self.bg = Some(r.create_texture(&img)),
+            Some((Picture::Banner, img)) => {
+                self.banner = Some((r.create_texture(&img), [img.width, img.height]));
+            }
+            None => {}
+        }
+    }
+
     pub fn leave(&mut self, ctx: &mut Ctx, renderer: &mut Renderer) {
         ctx.audio.stop();
         self.busiest.hide(ctx);
@@ -2807,6 +2823,8 @@ impl GameplayScreen {
             _ if ctx.args.no_background => {}
             // Brightness is already baked in by the tone map.
             (Some(t), _) => frame.background(t, 1.0),
+            // Black until the song's picture is there.
+            _ if self.pictures.waits_for(Picture::Background) => {}
             (None, Some((tex, size))) => {
                 // Near a fail the visualizer turns red and brighter; a
                 // combo break drains it grey for a moment.
@@ -3772,6 +3790,7 @@ impl GameplayScreen {
         );
         match self.banner {
             Some((t, size)) => ui::banner_sprite(frame, t, size, br, 1.0, false),
+            None if self.pictures.waits_for(Picture::Banner) => {}
             None => {
                 let t =
                     theme::fit_text(frame, f.heavy, &self.meta.summary.title, 26.0, br.w - 24.0);

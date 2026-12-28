@@ -16,7 +16,7 @@ pub use stepcraft_render::ToneMap;
 pub(crate) use stepcraft_render::{linear_to_srgb, srgb_to_linear};
 
 /// Largest side a background is kept at (it is drawn on a 1920x1080 canvas).
-const MAX_SIDE: u32 = 1920;
+pub const MAX_SIDE: u32 = 1920;
 
 /// Loads an image file (PNG, JPEG, BMP, GIF, WebP), downscales it to fit
 /// 1920 px, applies the darkening tone map and returns renderer-ready RGBA.
