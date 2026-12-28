@@ -39,6 +39,7 @@ pub mod launchers;
 pub mod lights;
 pub mod mods;
 pub mod moments;
+pub mod netpath;
 pub mod profile;
 pub mod settings;
 pub mod sides;

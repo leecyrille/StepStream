@@ -27,6 +27,7 @@
 //! ```
 
 pub mod attract;
+pub mod folders;
 pub mod gameplay;
 pub mod menu;
 pub mod modifiers;

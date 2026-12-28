@@ -1,6 +1,6 @@
 //! Command line.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use clap::{Args, Parser, Subcommand};
@@ -152,6 +152,16 @@ pub enum Command {
         /// Also replace this machine's offsets, resolution, quality and song folders.
         #[arg(long)]
         override_machine: bool,
+    },
+    /// Say what the game sees on the network: the computers that share
+    /// folders; with a computer (`nas`) its shared folders; with a folder
+    /// (`smb://nas/songs`) whether it opens and what is in it.
+    Network {
+        address: Option<String>,
+        /// Sign in with this name and keep it for the next start. The
+        /// password is read from standard input.
+        #[arg(long, value_name = "NAME", requires = "address")]
+        sign_in: Option<String>,
     },
     /// Run the MCP server on stdin/stdout (game-control tools are unavailable).
     Mcp,
@@ -478,6 +488,10 @@ pub fn run() -> Result<()> {
             );
             Ok(())
         }
+        Some(Command::Network { address, sign_in }) => {
+            let store = open_store(cli.play.config_dir.as_ref())?;
+            network(store.dir(), address.as_deref(), sign_in)
+        }
         Some(Command::Mcp) => {
             let store = open_store(cli.play.config_dir.as_ref())?;
             eprintln!(
@@ -774,4 +788,52 @@ pub fn run() -> Result<()> {
 
 fn parse_mods(s: &str) -> Result<stepcraft_config::Modifiers, String> {
     stepcraft_config::Modifiers::parse_list(s)
+}
+
+/// `stepcraft network`: the picker's network work without the picker.
+fn network(config: &Path, address: Option<&str>, name: Option<String>) -> Result<()> {
+    use crate::net;
+    use stepcraft_config::netpath::Address;
+
+    let Some(text) = address else {
+        for d in net::drives().into_iter().filter(|d| d.network) {
+            println!("{}  ({})", d.label, d.dir.display());
+        }
+        let found = net::find::computers();
+        for c in &found {
+            println!("{}  {}", c.name, c.ip);
+        }
+        if found.is_empty() {
+            println!("No computers answered");
+        }
+        return Ok(());
+    };
+    let at = Address::parse(text)
+        .or_else(|| Address::parse(&format!("//{text}")))
+        .with_context(|| format!("{text} isn't a network address"))?;
+    let say = |f: net::Fail| match f {
+        net::Fail::NoComputer | net::Fail::Slow => anyhow::anyhow!(f.say(&at.server)),
+        f => anyhow::anyhow!(f.say(&at.text())),
+    };
+    if let Some(name) = name {
+        eprintln!("Password:");
+        let mut password = String::new();
+        std::io::stdin().read_line(&mut password)?;
+        let password = password.trim_end_matches(['\r', '\n']).to_string();
+        net::sign_in(config, &at, Some(&net::SignIn { name, password })).map_err(say)?;
+        println!("Signed in");
+    }
+    if at.share.is_empty() {
+        for s in net::shares(config, &at.server).map_err(say)? {
+            println!("{}  {}", at.join(&s.name).text(), s.comment);
+        }
+        return Ok(());
+    }
+    let dir = at.local();
+    net::open(config, &dir).map_err(say)?;
+    println!("Opened as {}", dir.display());
+    for d in crate::library::sorted_subdirs(&dir) {
+        println!("{}", d.file_name().unwrap_or_default().to_string_lossy());
+    }
+    Ok(())
 }
