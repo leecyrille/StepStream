@@ -93,6 +93,47 @@ pub fn draw_warning(meter: &FpsMeter, target: f32, fonts: &Fonts, frame: &mut Fr
     );
 }
 
+/// `--frame-log`: when every frame started, for benchmarks that need frame
+/// times (1% lows) without a tool that reads them from outside.
+#[derive(Debug)]
+pub struct FrameLog {
+    file: std::fs::File,
+    first: Option<f64>,
+    written: f64,
+    lines: String,
+}
+
+impl FrameLog {
+    /// `None` (and a warning in the log) if the file can't be made.
+    pub fn create(path: &std::path::Path) -> Option<FrameLog> {
+        match std::fs::File::create(path) {
+            Ok(file) => Some(FrameLog {
+                file,
+                first: None,
+                written: 0.0,
+                lines: String::new(),
+            }),
+            Err(e) => {
+                log::warn!("frame log {}: {e}", path.display());
+                None
+            }
+        }
+    }
+
+    /// Call once per frame with the frame's start time (seconds).
+    pub fn frame(&mut self, now: f64) {
+        use std::fmt::Write as _;
+        use std::io::Write as _;
+        let t = now - *self.first.get_or_insert(now);
+        let _ = writeln!(self.lines, "{:.3}", t * 1000.0);
+        if t - self.written >= 1.0 {
+            self.written = t;
+            let _ = self.file.write_all(self.lines.as_bytes());
+            self.lines.clear();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -119,5 +160,17 @@ mod tests {
         assert!(m.warning);
         run(&mut m, 60.0, 2.0);
         assert!(!m.warning);
+    }
+
+    #[test]
+    fn frame_log_writes_times_since_the_first_frame() {
+        let path = std::env::temp_dir().join(format!("stepcraft-frames-{}", std::process::id()));
+        let mut log = FrameLog::create(&path).unwrap();
+        for now in [10.0, 10.5, 11.25] {
+            log.frame(now);
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(text, "0.000\n500.000\n1250.000\n");
     }
 }

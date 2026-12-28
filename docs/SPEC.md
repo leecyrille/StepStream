@@ -1488,6 +1488,8 @@ display's own resolution (Lee, Dec 2026: "keep everything crisp"):
 - Note skins are baked for the display (128 px per note at 1080p, 192 at 1440p, 256 at
   4K), and again if the window grows. The letter atlas is 4096 px instead of 2048
   above 1.25x.
+- `--frame-log PATH` (hidden, for benchmarks) writes when every frame started, in
+  milliseconds since the first, one per line. Average and 1% lows come from it.
 - `--screenshot-path` pictures are what is on the screen, pixel for pixel. Recordings
   and clips stay 1920x1080.
 - Except on Linux on the Low tier, and on a Raspberry Pi 4 or older on any tier, full screen on a display bigger than
