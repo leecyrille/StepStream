@@ -2703,6 +2703,12 @@ updater says "No release is built for this system" there. Code: `crates/stepcraf
   background and installs it at the next start; `notify` only says it is out
   (Settings > Updates "Download" fetches it); `off` never looks. Turning it off
   deletes a downloaded update that hasn't been installed.
+- A new install asks once, on its first menu: "Update StepStream automatically?", with "Update
+  automatically" picked and "Only tell me" (`notify`) beside it. Back leaves updates on. Nothing
+  downloads while the question is open. New means that the config folder had no settings yet: the file
+  `<config>/updates/ask` says so until there is an answer. Kiosks and scripted runs never ask.
+  `packaging/install.sh --no-updates` writes `mode = "off"` before the first start, for cabinets, and
+  then nobody is asked.
 - Checks: 5 s after start, then every 12 hours while the game runs, and never more
   often than every 12 hours across restarts (`<config>/updates/state.json` keeps
   the last check). One unauthenticated request to
@@ -2716,7 +2722,12 @@ updater says "No release is built for this system" there. Code: `crates/stepcraf
   match is thrown away. A good one is unpacked into `<config>/updates/<version>`
   (the zip's top `STEPcraft/` folder dropped, Unix permissions kept). The install
   isn't touched yet; a corner line says "StepStream X downloaded: it installs at
-  the next start". Downloads never pause or slow a song.
+  the next start" (with `notify`: "StepStream X is out: see Settings > Updates"). Downloads never pause
+  or slow a song. A download that broke off, because the game was closed, starts again at the next start.
+- Before a new version counts as downloaded it has to run here: `stepcraft --version` must end well within
+  60 s. If it doesn't (a system too old for it, something that blocks it), it is thrown away, Settings
+  says "it doesn't start on this computer", and that version isn't downloaded again (`refused` in
+  `updates/state.json`). The game that works stays.
 - Install, at the next start before anything loads (or from Settings > Updates
   "Restart to install X"): every staged file replaces the one in the folder the
   game runs from. A file in the way is first renamed `<name>.old` (Windows allows
@@ -2741,6 +2752,23 @@ updater says "No release is built for this system" there. Code: `crates/stepcraf
 - Settings > Updates (Unlocked): the mode, the version with a button (Check now /
   Download X / Restart to install X) and a status line. Locked kiosks update at
   their next start.
+
+### Settings survive updates
+An update never touches the config folder, so what can lose a setting is a new version that reads the old
+files differently. The rules, for every change to a settings struct:
+- Never remove or rename a setting or one of its choices without carrying the old value over (a serde `alias`,
+  or a step in `updates.rs`). `tests/known-settings.txt` lists every setting and choice there has been,
+  and the test `no_setting_goes_away` fails when one is missing. It adds new ones to the list by itself.
+- `tests/old-releases/` holds settings saved by real old releases with nothing left at its default
+  (resolution, keys, pad buttons and all). `settings_of_old_releases_survive` checks every value.
+  Add a folder when a release changes the files in a new way.
+- A new default for something players already have saved, or a new control, is given once per config folder
+  (`updates.json`, `stepcraft-config/src/updates.rs`). A new control only takes keys and buttons that do nothing
+  yet, and one the player removed stays removed.
+- When a value doesn't fit after all (a file from a newer version, say), only that value goes back to its default
+  (`stepcraft-config/src/salvage.rs`). The files are first copied to `backups/<time>-before-repair/`, the log names
+  what was left out, and the corner says so. A file that isn't TOML at all is still an error that names
+  the line, and nothing is written. An edit by hand while the game runs is reported and not repaired.
 
 Labels: a release is called `YYYYMMDD_HHMM`, the date and time it was made in
 America/Edmonton, in the release title, the game, the READMEs and the notes' file

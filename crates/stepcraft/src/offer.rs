@@ -1,6 +1,6 @@
 //! A question over the menus with two answers: what the game suggests, and
-//! no. The visualizer benchmark (`visualizer/offer.rs`) and little memory
-//! (`memory.rs`) ask with it.
+//! no. The visualizer benchmark (`visualizer/offer.rs`), little memory
+//! (`memory.rs`) and automatic updates (`update.rs`) ask with it.
 
 use stepcraft_config::bindings::Action;
 use stepcraft_render::{Align, Frame, Rect};

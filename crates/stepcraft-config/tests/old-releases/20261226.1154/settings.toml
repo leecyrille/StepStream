@@ -1,0 +1,169 @@
+[video]
+fullscreen = false
+vsync = false
+accuracy_position = "below"
+fast_slow = true
+fast_slow_size = 103
+fast_slow_height = 53
+fast_slow_spread = 103
+song_background = "videos_or_images"
+visualizer = "built_in"
+visualizer_presets = "all"
+visualizer_shuffle = false
+visualizer_preset_seconds = 33
+target_fps = "90"
+visualizer_resolution = "1080p"
+visualizer_heavy = "skip"
+fps_warning = false
+auto_detail = false
+
+[gameplay]
+timing = "ddr"
+most_played_n = 33
+recent_n = 33
+double_tap_ms = 303
+hold_start_exit_ms = 2003
+hold_back_exit_ms = 2003
+debounce_release_ms = 23
+noteskin = "cyber"
+
+[gameplay.judge_windows]
+marvelous_ms = 4.5
+perfect_ms = 4.5
+great_ms = 4.5
+good_ms = 4.5
+boo_ms = 4.5
+hold_ms = 4.5
+roll_ms = 4.5
+
+[launcher]
+default_mode = "three_player"
+hidden_modes = [
+    "solo",
+    "doubles",
+]
+show_guest = false
+kiosk_idle_seconds = 63
+menu_style = "traditional"
+default_speed_p1 = "M500"
+default_speed_p2 = "M500"
+default_speed_p3 = "M500"
+default_speed_p4 = "M500"
+
+[input]
+spin_devices = []
+raw_hid = true
+own_thread = false
+devices = []
+
+[theme.colors]
+background = "#13E263"
+menu_background = "#130563"
+panel = "#13BF63"
+panel_raised = "#13F063"
+card = "#13B863"
+card_selected = "#13F763"
+field = "#13BF63"
+field_button = "#13F063"
+line = "#13B863"
+border = "#13C663"
+border_strong = "#13F763"
+keycap = "#13C663"
+chip = "#13B863"
+text = "#13B863"
+text_dim = "#13D463"
+muted = "#13BF63"
+label = "#13BF63"
+faint = "#13BF63"
+accent = "#13C663"
+selection = "#13DB63"
+accent2 = "#13CD63"
+highlight = "#13DB63"
+highlight_mid = "#13F763"
+highlight_end = "#13F763"
+outline = "#13CD63"
+row = "#13B163"
+tile = "#13B863"
+tile_active = "#13E963"
+border_active = "#13F763"
+backdrop_line = "#13F763"
+backdrop_line2 = "#13FE63"
+judgment_marvelous = "#131A63"
+judgment_perfect = "#130C63"
+judgment_great = "#13FE63"
+judgment_good = "#13F763"
+judgment_boo = "#13F063"
+judgment_miss = "#13F763"
+hold_ok = "#13CD63"
+hold_ng = "#13CD63"
+life_normal = "#13E963"
+life_hot = "#13D463"
+life_danger = "#13E963"
+life_failed = "#13E963"
+grade_aaaa = "#13E263"
+grade_aaa = "#13DB63"
+grade_aa = "#13D463"
+grade_a = "#13CD63"
+grade_b = "#13CD63"
+grade_c = "#13CD63"
+grade_d = "#13CD63"
+grade_f = "#13CD63"
+difficulty_beginner = "#132163"
+difficulty_easy = "#130563"
+difficulty_medium = "#131363"
+difficulty_hard = "#130563"
+difficulty_challenge = "#132863"
+difficulty_edit = "#130563"
+
+[theme.players]
+p1 = "#13B163"
+p2 = "#13B163"
+p3 = "#13B163"
+p4 = "#13B163"
+
+[theme.fonts]
+
+[mcp]
+http_enabled = true
+http_port = 47803
+
+[update]
+mode = "notify"
+
+[optimizer]
+video = "av1"
+images_webp = false
+audio_opus = false
+
+[machine.linux.video]
+resolution = "3840x2160"
+quality = "low"
+
+[machine.linux.audio]
+device = "USB Audio 2"
+buffer_size = 3
+global_offset_ms = 4.5
+visual_offset_ms = 4.5
+menu_sound_volume = 83
+launcher_music_volume = 43
+results_music_volume = 53
+results_music_start_s = 19.5
+coach_voice = "less"
+
+[machine.linux.library]
+song_roots = [
+    "/music/Pack 2",
+    "Songs",
+]
+noteskin_dirs = ["/x/2"]
+hide_songs_without_audio = false
+merge_pack_volumes = false
+
+[machine.linux.lights]
+enabled = true
+ahead_ms = 53
+drivers = []
+
+[machine.linux.visualizer_app]
+remember = true
+sources = ["/x/2"]

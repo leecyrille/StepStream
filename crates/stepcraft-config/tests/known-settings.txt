@@ -1,0 +1,196 @@
+settings.audio.attract_volume
+settings.audio.buffer_size
+settings.audio.coach_voice
+settings.audio.coach_voice = "full"
+settings.audio.coach_voice = "less"
+settings.audio.coach_voice = "off"
+settings.audio.device
+settings.audio.global_offset_ms
+settings.audio.launcher_music_volume
+settings.audio.menu_sound_volume
+settings.audio.results_music_start_s
+settings.audio.results_music_volume
+settings.audio.visual_offset_ms
+settings.gameplay.debounce_release_ms
+settings.gameplay.double_tap_ms
+settings.gameplay.hold_back_exit_ms
+settings.gameplay.hold_start_exit_ms
+settings.gameplay.judge_windows.boo_ms
+settings.gameplay.judge_windows.good_ms
+settings.gameplay.judge_windows.great_ms
+settings.gameplay.judge_windows.hold_ms
+settings.gameplay.judge_windows.marvelous_ms
+settings.gameplay.judge_windows.perfect_ms
+settings.gameplay.judge_windows.roll_ms
+settings.gameplay.most_played_n
+settings.gameplay.noteskin
+settings.gameplay.noteskin_p2
+settings.gameplay.noteskin_p3
+settings.gameplay.noteskin_p4
+settings.gameplay.recent_n
+settings.gameplay.timing
+settings.gameplay.timing = "ddr"
+settings.gameplay.timing = "itg"
+settings.gameplay.timing = "stepmania"
+settings.input.devices
+settings.input.own_thread
+settings.input.raw_hid
+settings.input.spin_devices
+settings.launcher.attract_idle_seconds
+settings.launcher.default_mode
+settings.launcher.default_mode = "doubles"
+settings.launcher.default_mode = "four_player"
+settings.launcher.default_mode = "solo"
+settings.launcher.default_mode = "three_player"
+settings.launcher.default_mode = "two_player"
+settings.launcher.default_mode = "two_player_double"
+settings.launcher.default_preset
+settings.launcher.default_speed_p1
+settings.launcher.default_speed_p2
+settings.launcher.default_speed_p3
+settings.launcher.default_speed_p4
+settings.launcher.hidden_modes
+settings.launcher.hidden_modes = "doubles"
+settings.launcher.hidden_modes = "four_player"
+settings.launcher.hidden_modes = "solo"
+settings.launcher.hidden_modes = "three_player"
+settings.launcher.hidden_modes = "two_player"
+settings.launcher.hidden_modes = "two_player_double"
+settings.launcher.kiosk_idle_seconds
+settings.launcher.menu_style
+settings.launcher.menu_style = "modern"
+settings.launcher.menu_style = "traditional"
+settings.launcher.show_guest
+settings.library.hide_songs_without_audio
+settings.library.merge_pack_volumes
+settings.library.noteskin_dirs
+settings.library.song_roots
+settings.lights.ahead_ms
+settings.lights.drivers
+settings.lights.enabled
+settings.mcp.http_enabled
+settings.mcp.http_port
+settings.optimizer.audio_opus
+settings.optimizer.images_webp
+settings.optimizer.video
+settings.optimizer.video = "av1"
+settings.optimizer.video = "h264"
+settings.optimizer.video = "keep"
+settings.optimizer.video = "strip"
+settings.theme.colors.accent
+settings.theme.colors.accent2
+settings.theme.colors.backdrop_line
+settings.theme.colors.backdrop_line2
+settings.theme.colors.background
+settings.theme.colors.border
+settings.theme.colors.border_active
+settings.theme.colors.border_strong
+settings.theme.colors.card
+settings.theme.colors.card_selected
+settings.theme.colors.chip
+settings.theme.colors.difficulty_beginner
+settings.theme.colors.difficulty_challenge
+settings.theme.colors.difficulty_easy
+settings.theme.colors.difficulty_edit
+settings.theme.colors.difficulty_hard
+settings.theme.colors.difficulty_medium
+settings.theme.colors.faint
+settings.theme.colors.field
+settings.theme.colors.field_button
+settings.theme.colors.grade_a
+settings.theme.colors.grade_aa
+settings.theme.colors.grade_aaa
+settings.theme.colors.grade_aaaa
+settings.theme.colors.grade_b
+settings.theme.colors.grade_c
+settings.theme.colors.grade_d
+settings.theme.colors.grade_f
+settings.theme.colors.highlight
+settings.theme.colors.highlight_end
+settings.theme.colors.highlight_mid
+settings.theme.colors.hold_ng
+settings.theme.colors.hold_ok
+settings.theme.colors.judgment_boo
+settings.theme.colors.judgment_good
+settings.theme.colors.judgment_great
+settings.theme.colors.judgment_marvelous
+settings.theme.colors.judgment_miss
+settings.theme.colors.judgment_perfect
+settings.theme.colors.keycap
+settings.theme.colors.label
+settings.theme.colors.life_danger
+settings.theme.colors.life_failed
+settings.theme.colors.life_hot
+settings.theme.colors.life_normal
+settings.theme.colors.line
+settings.theme.colors.menu_background
+settings.theme.colors.muted
+settings.theme.colors.outline
+settings.theme.colors.panel
+settings.theme.colors.panel_raised
+settings.theme.colors.row
+settings.theme.colors.selection
+settings.theme.colors.text
+settings.theme.colors.text_dim
+settings.theme.colors.tile
+settings.theme.colors.tile_active
+settings.theme.fonts.body
+settings.theme.fonts.heading
+settings.theme.fonts.numbers
+settings.theme.judgment
+settings.theme.players.p1
+settings.theme.players.p2
+settings.theme.players.p3
+settings.theme.players.p4
+settings.update.mode
+settings.update.mode = "auto"
+settings.update.mode = "notify"
+settings.update.mode = "off"
+settings.video.accuracy_position
+settings.video.accuracy_position = "above"
+settings.video.accuracy_position = "below"
+settings.video.accuracy_position = "hidden"
+settings.video.auto_detail
+settings.video.fast_slow
+settings.video.fast_slow_height
+settings.video.fast_slow_size
+settings.video.fast_slow_spread
+settings.video.fps_warning
+settings.video.fullscreen
+settings.video.quality
+settings.video.quality = "high"
+settings.video.quality = "low"
+settings.video.resolution
+settings.video.song_background
+settings.video.song_background = "videos_or_images"
+settings.video.song_background = "videos_or_visualizer"
+settings.video.song_background = "visualizer_only"
+settings.video.target_fps
+settings.video.target_fps = "120"
+settings.video.target_fps = "144"
+settings.video.target_fps = "60"
+settings.video.target_fps = "75"
+settings.video.target_fps = "90"
+settings.video.target_fps = "display"
+settings.video.visualizer
+settings.video.visualizer = "built_in"
+settings.video.visualizer = "projectm"
+settings.video.visualizer_heavy
+settings.video.visualizer_heavy = "auto"
+settings.video.visualizer_heavy = "keep"
+settings.video.visualizer_heavy = "skip"
+settings.video.visualizer_preset_seconds
+settings.video.visualizer_presets
+settings.video.visualizer_presets = "all"
+settings.video.visualizer_presets = "curated"
+settings.video.visualizer_resolution
+settings.video.visualizer_resolution = "1080p"
+settings.video.visualizer_resolution = "1440p"
+settings.video.visualizer_resolution = "2160p"
+settings.video.visualizer_resolution = "540p"
+settings.video.visualizer_resolution = "720p"
+settings.video.visualizer_resolution = "auto"
+settings.video.visualizer_shuffle
+settings.video.vsync
+settings.visualizer_app.remember
+settings.visualizer_app.sources

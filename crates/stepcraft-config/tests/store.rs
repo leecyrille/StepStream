@@ -4,7 +4,7 @@ use stepcraft_config::bindings::{
 };
 use stepcraft_config::{
     ConfigChange, ConfigError, ConfigFile, ConfigStore, Launcher, PlayMode, Score, ScoreKey,
-    SpeedMod,
+    SpeedMod, ValueKind,
 };
 
 fn open(dir: &std::path::Path) -> ConfigStore {
@@ -345,19 +345,227 @@ fn guest_comes_with_the_game() {
     assert_eq!(open(dir.path()).launchers(), store.launchers());
 }
 
+/// The files in the only folder of `backups`.
+fn backup(dir: &std::path::Path) -> std::path::PathBuf {
+    let mut all = std::fs::read_dir(dir.join("backups")).unwrap();
+    let folder = all.next().unwrap().unwrap().path();
+    assert!(all.next().is_none(), "one backup is enough");
+    folder
+}
+
 #[test]
 fn bad_file_is_reported_not_clobbered() {
     let dir = tempfile::tempdir().unwrap();
     open(dir.path());
     let p = dir.path().join("launchers.toml");
-    std::fs::write(
-        &p,
-        "[[launcher]]\nname = \"X\"\nspeed_mod = \"C450\"\nmin = 9\nnominal = 8\nmax = 10\n",
-    )
-    .unwrap();
+    std::fs::write(&p, "[[launcher]\nname = ").unwrap();
     let err = ConfigStore::open_with_platform(dir.path(), "windows").unwrap_err();
     assert!(matches!(err, ConfigError::Parse { .. }), "{err}");
-    assert!(std::fs::read_to_string(&p).unwrap().contains("nominal = 8"));
+    assert_eq!(std::fs::read_to_string(&p).unwrap(), "[[launcher]\nname = ");
+}
+
+/// An update must never keep the game from starting, or cost a player more
+/// than what the new version really can't use.
+#[test]
+fn values_of_another_version_are_left_out_and_backed_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = open(dir.path());
+    store
+        .set("settings.video.resolution", json!("2560x1440"))
+        .unwrap();
+    store
+        .set("settings.video.fullscreen", json!(false))
+        .unwrap();
+    let file = |f: &str| dir.path().join(f);
+    let settings = std::fs::read_to_string(file("settings.toml")).unwrap();
+    let other = settings.replace("[video]\n", "[video]\nfrom_elsewhere = 3\n");
+    std::fs::write(file("settings.toml"), &other).unwrap();
+    let preset = |name: &str, nominal: u32| {
+        format!(
+            "[[launcher]]\nname = \"{name}\"\nspeed_mod = \"C450\"\nmin = 3\nnominal = {nominal}\nmax = 9\n"
+        )
+    };
+    std::fs::write(
+        file("launchers.toml"),
+        preset("Sam", 5) + &preset("Odd", 1) + &preset("Lee", 7),
+    )
+    .unwrap();
+
+    let store = open(dir.path());
+    assert_eq!(store.machine().video.resolution.to_string(), "2560x1440");
+    assert!(!store.settings().video.fullscreen);
+    let names: Vec<_> = store.launchers().own().map(|l| l.name.as_str()).collect();
+    assert_eq!(names, ["Sam", "Lee"]);
+    let left_out = store.left_out();
+    assert_eq!(left_out.len(), 2, "{left_out:?}");
+    assert!(left_out[0].starts_with("settings.toml: video.from_elsewhere"));
+    assert!(left_out[1].contains("\"Odd\""), "{left_out:?}");
+    let saved = backup(dir.path());
+    let kept = std::fs::read_to_string(saved.join("settings.toml")).unwrap();
+    assert_eq!(kept, other);
+    let kept = std::fs::read_to_string(saved.join("launchers.toml")).unwrap();
+    assert!(kept.contains("Odd"));
+
+    // Only once: the files are clean now.
+    assert!(open(dir.path()).left_out().is_empty());
+    backup(dir.path());
+}
+
+#[test]
+fn a_hand_edit_while_running_is_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = open(dir.path());
+    let p = store.path(ConfigFile::Settings);
+    let text = std::fs::read_to_string(&p).unwrap() + "\n[typo]\nx = 1\n";
+    std::fs::write(&p, &text).unwrap();
+    assert!(store.reload_if_changed().is_err());
+    assert_eq!(std::fs::read_to_string(&p).unwrap(), text);
+}
+
+/// Files that real releases wrote, with nothing left at its default: made by
+/// their own settings API (docs/SPEC.md "Settings survive updates").
+#[test]
+fn settings_of_old_releases_survive() {
+    let old = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/old-releases");
+    let read = |p: &std::path::Path| -> toml::Table {
+        toml::from_str(&std::fs::read_to_string(p).unwrap()).unwrap()
+    };
+    /// Everything in `a` that isn't the same in `b`.
+    fn lost(at: &str, a: &toml::Value, b: Option<&toml::Value>, out: &mut Vec<String>) {
+        match (a, b) {
+            (toml::Value::Table(a), Some(toml::Value::Table(b))) => {
+                for (k, v) in a {
+                    lost(&format!("{at}.{k}"), v, b.get(k), out);
+                }
+            }
+            (a, Some(b)) if a == b => {}
+            (a, b) => out.push(format!("{at}: {a} is now {b:?}")),
+        }
+    }
+    let mut releases = 0;
+    for release in std::fs::read_dir(old).unwrap() {
+        let release = release.unwrap().path();
+        let dir = tempfile::tempdir().unwrap();
+        for f in std::fs::read_dir(&release).unwrap() {
+            let f = f.unwrap();
+            std::fs::copy(f.path(), dir.path().join(f.file_name())).unwrap();
+        }
+        let store = ConfigStore::open_with_platform(dir.path(), "linux").unwrap();
+        assert!(store.left_out().is_empty(), "{:?}", store.left_out());
+        assert!(!store.update_question(), "only new installs are asked");
+        let mut out = Vec::new();
+        for f in ["settings.toml", "launchers.toml"] {
+            let (a, b) = (read(&release.join(f)), read(&dir.path().join(f)));
+            lost(f, &a.into(), Some(&b.into()), &mut out);
+        }
+        // Every control does what it did, and nothing else.
+        let key = |b: &toml::Value| {
+            (
+                b["player"].to_string(),
+                b["layer"].to_string(),
+                b["binding"].to_string(),
+            )
+        };
+        let list = |d: &std::path::Path| {
+            read(&d.join("bindings.toml"))["bindings"]
+                .as_array()
+                .unwrap()
+                .clone()
+        };
+        let (a, b) = (list(&release), list(dir.path()));
+        for x in &a {
+            if !b.contains(x) {
+                out.push(format!("control gone: {x}"));
+            }
+        }
+        for x in b.iter().filter(|x| !a.contains(x)) {
+            if a.iter().any(|y| key(x) == key(y)) {
+                out.push(format!("second action on a control: {x}"));
+            }
+        }
+        assert!(out.is_empty(), "{}: {out:#?}", release.display());
+        releases += 1;
+    }
+    assert!(releases >= 3);
+}
+
+/// Every setting and choice there has been. The game updates itself, so one
+/// that goes away or gets another name loses what players had set.
+#[test]
+fn no_setting_goes_away() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut now = std::collections::BTreeSet::new();
+    for s in open(dir.path()).list() {
+        if !s.path.starts_with("settings.") || s.path.starts_with("settings.machine.") {
+            continue;
+        }
+        now.insert(s.path.clone());
+        if let ValueKind::Choice { values } | ValueKind::ChoiceList { values } = &s.kind {
+            now.extend(values.iter().map(|v| format!("{} = {v}", s.path)));
+        }
+    }
+    let file = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/known-settings.txt");
+    let known: std::collections::BTreeSet<String> = std::fs::read_to_string(file)
+        .unwrap_or_default()
+        .lines()
+        .map(String::from)
+        .collect();
+    let gone: Vec<_> = known.difference(&now).collect();
+    assert!(
+        gone.is_empty(),
+        "carry these over in updates.rs before they go: {gone:#?}"
+    );
+    if known != now {
+        let all: Vec<_> = now.into_iter().collect();
+        std::fs::write(file, all.join("\n") + "\n").unwrap();
+        panic!("there are new settings: commit {file}, which has them now");
+    }
+}
+
+#[test]
+fn removed_controls_stay_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = open(dir.path());
+    for b in store.bindings().bindings.clone() {
+        if matches!(b.action, Action::Search | Action::Favorite) {
+            store.binding_remove(&b).unwrap();
+        }
+    }
+    let store = open(dir.path());
+    let has = |a| store.bindings().bindings.iter().any(|b| b.action == a);
+    assert!(!has(Action::Search) && !has(Action::Favorite));
+    // A folder from before those actions gets them, once.
+    std::fs::remove_file(dir.path().join("updates.json")).unwrap();
+    let store = open(dir.path());
+    let has = |a| store.bindings().bindings.iter().any(|b| b.action == a);
+    assert!(has(Action::Search) && has(Action::Favorite));
+}
+
+#[test]
+fn a_new_install_is_asked_about_updates_once() {
+    use stepcraft_config::UpdateMode;
+    let dir = tempfile::tempdir().unwrap();
+    let mode = |s: &ConfigStore| s.settings().update.mode;
+    // On until somebody says no, also when nobody answers.
+    let store = open(dir.path());
+    assert!(store.update_question() && mode(&store) == UpdateMode::Auto);
+    let mut store = open(dir.path());
+    assert!(store.update_question(), "still open");
+    store.answer_update_question(false).unwrap();
+    assert!(!store.update_question());
+    let mut store = open(dir.path());
+    assert!(!store.update_question() && mode(&store) == UpdateMode::Notify);
+    store.set("settings.update.mode", json!("auto")).unwrap();
+    assert_eq!(mode(&open(dir.path())), UpdateMode::Auto);
+    // The installer's --no-updates writes only this.
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("settings.toml"),
+        "[update]\nmode = \"off\"\n",
+    )
+    .unwrap();
+    let store = open(dir.path());
+    assert!(!store.update_question() && mode(&store) == UpdateMode::Off);
 }
 
 #[test]

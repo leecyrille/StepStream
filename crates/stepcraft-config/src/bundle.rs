@@ -467,6 +467,7 @@ impl ConfigStore {
             for x in b.iter().cloned() {
                 bindings.add(x.player, x.layer, x.action, x.binding);
             }
+            crate::updates::complete(&mut bindings);
         }
 
         // Profile.

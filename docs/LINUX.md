@@ -87,7 +87,9 @@ StepStream to start one by hand, or the everyday version without settings.
 - **Pads and arcade encoders** work without extra setup when Linux sees them as a game controller or a
   keyboard, which nearly all do. A trackball or spinner needs one more step, which Settings > Controls explains.
 - **Updates:** StepStream downloads new versions by itself and starts them the next time you open it, also
-  when it came as a .deb or .flatpak. New songs come only with a new download.
+  when it came as a .deb or .flatpak. Your settings, controls and scores stay as they are. It asks about
+  this the first time it starts, and Settings > Updates changes it later. For a cabinet that should stay as
+  it is, add `--no-updates` to the command. New songs come only with a new download.
 - **Song videos** need FFmpeg: `sudo apt install ffmpeg`.
 - **Removing it:** remove StepStream in the software store, or run `sudo apt remove stepstream`. Your scores and
   settings stay in `~/.config/stepcraft` until you delete that folder.

@@ -31,8 +31,9 @@ Updates
 -------
 StepStream checks GitHub for a new release when it starts and every 12 hours,
 downloads it in the background, checks it against the release's checksums and
-installs it the next time it starts. Your settings, scores and songs are never
-touched. Settings > Updates turns this into "Tell me only" or "Off".
+installs it the next time it starts. Your settings, controls, scores and songs
+stay as they are. The game asks about this the first time it starts, and
+Settings > Updates turns it into "Tell me only" or "Off" at any time.
 
 Optional extras
 ---------------
