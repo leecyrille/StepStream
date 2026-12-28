@@ -2670,6 +2670,11 @@ pub fn run(args: PlayArgs) -> Result<()> {
                 f64::from(fps_frames) / (frame_start - fps_since),
                 std::mem::take(&mut spent).show(1e6 / f64::from(fps_frames.max(1)))
             );
+            if log::log_enabled!(log::Level::Debug) {
+                if let Some(report) = renderer.memory_report() {
+                    log::debug!("graphics memory: {report}");
+                }
+            }
             fps_frames = 0;
             fps_since = frame_start;
         }

@@ -376,7 +376,11 @@ impl Renderer {
             label: Some("stepcraft"),
             required_features: if direct { mappable } else { Default::default() },
             required_limits: limits.clone(),
-            memory_hints: memory_hints(info.device_type),
+            // Memory comes from the driver in blocks of 4 to 64 MB. The usual
+            // 64 to 256 MB left 160 of 224 MB empty (Dec 2026), and one more
+            // block in the middle of a song was a frame of 127 ms on a
+            // Raspberry Pi 4, which needs about 1 ms for each MB.
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
             ..Default::default()
         }))
         .map_err(|e| RenderError::Device(e.to_string()))?;
@@ -664,6 +668,29 @@ impl Renderer {
             let start = Instant::now();
             s.next = s.acquire(&self.device).map(|t| (t, start.elapsed()));
         }
+    }
+
+    /// Graphics memory for the log: what is used of the blocks taken from the
+    /// driver, and the biggest pieces. The display's own pictures aren't in it.
+    pub fn memory_report(&self) -> Option<String> {
+        let mut report = self.device.generate_allocator_report()?;
+        report
+            .allocations
+            .sort_by_key(|a| std::cmp::Reverse(a.size));
+        let mb = |bytes: u64| bytes as f64 / f64::from(1 << 20);
+        let biggest: Vec<_> = report
+            .allocations
+            .iter()
+            .take(8)
+            .map(|a| format!("{} {:.1}", a.name, mb(a.size)))
+            .collect();
+        Some(format!(
+            "{:.0} of {:.0} MB in {} blocks ({})",
+            mb(report.total_allocated_bytes),
+            mb(report.total_reserved_bytes),
+            report.blocks.len(),
+            biggest.join(", ")
+        ))
     }
 
     /// Current settings.
@@ -1905,17 +1932,6 @@ fn present_mode(vsync: bool) -> wgpu::PresentMode {
         wgpu::PresentMode::AutoVsync
     } else {
         wgpu::PresentMode::AutoNoVsync
-    }
-}
-
-/// How much memory to take from the driver at a time. The usual 64 to 256 MB
-/// suit a graphics card. A Raspberry Pi 4 needs about 1 ms for each MB, so one
-/// more block in the middle of a song was a frame of 127 ms (Dec 2026), and it
-/// shares that memory with everything else.
-fn memory_hints(gpu: wgpu::DeviceType) -> wgpu::MemoryHints {
-    match gpu {
-        wgpu::DeviceType::DiscreteGpu => wgpu::MemoryHints::Performance,
-        _ => wgpu::MemoryHints::MemoryUsage,
     }
 }
 

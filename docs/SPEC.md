@@ -1983,8 +1983,9 @@ answers GPU timer queries with 0, so the quality plan would think every preset i
 
 Graphics memory (Dec 28): the graphics library takes memory from the driver in blocks, and a Pi 4 needs about 1 ms
 for each MB. A picture as big as the screen, made at the first 100 combo, took a block of 128 MB there: one frame of 127 ms.
-So nothing big may be made during a song, and on everything but a graphics card the blocks are small
-(`renderer.rs`, `memory_hints`: 4 to 64 MB instead of 64 to 256).
+So nothing big may be made during a song, and the blocks are small (`renderer.rs`, `MemoryHints::MemoryUsage`: 4 to
+64 MB instead of 64 to 256), on graphics cards too: the big ones held 224 MB for the 63 MB a song uses. The log shows
+both numbers every 5 seconds with `RUST_LOG=info,stepcraft=debug`.
 
 The start of a song (Dec 28): the loading screen gets the glowing letters of the song's screen ready, because blurring
 them takes a while. It spends at most 5 ms a frame on that (`Frame::warm_text`), and the song starts once they are
