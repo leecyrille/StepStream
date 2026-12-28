@@ -106,6 +106,8 @@ pub struct FrameStats {
     pub upload: Duration,
     /// Time spent waiting for the screen to take another frame.
     pub wait: Duration,
+    /// How much of it came before the frame ([`Renderer::wait_for_display`]).
+    pub waited_before: Duration,
     /// Whether the frame reached the screen (false if the surface was lost/outdated).
     pub presented: bool,
 }
@@ -142,7 +144,35 @@ enum Capture {
 
 struct SurfaceState {
     surface: wgpu::Surface<'static>,
+    /// The next frame's picture and how long it took to get, from
+    /// [`Renderer::wait_for_display`].
+    next: Option<(wgpu::SurfaceTexture, Duration)>,
     config: wgpu::SurfaceConfiguration,
+}
+
+impl SurfaceState {
+    /// Applies `config`.
+    fn configure(&mut self, device: &wgpu::Device) {
+        // One of the old size or mode can't be shown any more.
+        self.next = None;
+        self.surface.configure(device, &self.config);
+    }
+
+    /// The picture to draw the next frame into, once the display takes it.
+    fn acquire(&mut self, device: &wgpu::Device) -> Option<wgpu::SurfaceTexture> {
+        if self.config.width == 0 || self.config.height == 0 {
+            return None;
+        }
+        match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(t)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(t) => return Some(t),
+            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                self.configure(device);
+            }
+            other => log::debug!("skipping frame: {other:?}"),
+        }
+        None
+    }
 }
 
 struct Offscreen {
@@ -549,6 +579,7 @@ impl Renderer {
             surface.configure(&r.device, &surface_config);
             r.surface = Some(SurfaceState {
                 surface,
+                next: None,
                 config: surface_config,
             });
         }
@@ -599,7 +630,7 @@ impl Renderer {
         if let Some(s) = self.surface.as_mut() {
             s.config.width = width;
             s.config.height = height;
-            s.surface.configure(&self.device, &s.config);
+            s.configure(&self.device);
         }
         self.fit_atlas();
         // Dragging a window's edge asks for every letter at many sizes.
@@ -624,8 +655,22 @@ impl Renderer {
         if let Some(s) = self.surface.as_mut() {
             s.config.present_mode = present_mode(vsync);
             if s.config.width > 0 && s.config.height > 0 {
-                s.surface.configure(&self.device, &s.config);
+                s.configure(&self.device);
             }
+        }
+    }
+
+    /// With vsync, waits until the display takes another frame. Call it
+    /// before reading the input and the clock for that frame: otherwise the
+    /// wait comes after them, in [`Frame::end`](crate::Frame::end), and what
+    /// is shown is older by as much.
+    pub fn wait_for_display(&mut self) {
+        if !self.config.vsync {
+            return;
+        }
+        if let Some(s) = self.surface.as_mut().filter(|s| s.next.is_none()) {
+            let start = Instant::now();
+            s.next = s.acquire(&self.device).map(|t| (t, start.elapsed()));
         }
     }
 
@@ -1636,19 +1681,15 @@ impl Renderer {
         // Window.
         let mut frame_tex = None;
         let start = Instant::now();
-        if let Some(s) = &self.surface {
-            if s.config.width > 0 && s.config.height > 0 {
-                match s.surface.get_current_texture() {
-                    wgpu::CurrentSurfaceTexture::Success(t)
-                    | wgpu::CurrentSurfaceTexture::Suboptimal(t) => frame_tex = Some(t),
-                    wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                        s.surface.configure(&self.device, &s.config);
-                    }
-                    other => log::debug!("skipping frame: {other:?}"),
-                }
-            }
+        if let Some(s) = &mut self.surface {
+            let (t, before) = match s.next.take() {
+                Some((t, wait)) => (Some(t), wait),
+                None => (s.acquire(&self.device), Duration::ZERO),
+            };
+            frame_tex = t;
+            stats.wait = before + start.elapsed();
+            stats.waited_before = before;
         }
-        stats.wait = start.elapsed();
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {

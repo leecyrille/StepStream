@@ -1897,6 +1897,9 @@ pub fn run(args: PlayArgs) -> Result<()> {
     let mut attract_clock = crate::screens::attract::Clock::new(last_frame);
 
     'main: loop {
+        // First of all, so that the frame shows what is pressed and where the
+        // music is as late as possible.
+        renderer.wait_for_display();
         // ---- events -------------------------------------------------------------
         let now_s = sdl_seconds();
         let mut ptr = Pointer::default();
@@ -2609,7 +2612,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
             let before_end = Instant::now();
             match frame.end() {
                 Ok(stats) => {
-                    let end = before_end.elapsed();
+                    let end = before_end.elapsed() + stats.waited_before;
                     let parts = crate::fps::Parts([
                         before_change - before_update,
                         before_rest - before_change,

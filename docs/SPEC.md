@@ -1697,6 +1697,9 @@ frame used to fill the screen 2.7 times, all of it blended.
 Lee, Dec 2026: "we really need a lock on the 60FPS", at the display's own rate up to 120 and beyond.
 `crates/stepcraft/src/pace.rs`, `settings.video.auto_detail` (Settings > Display > Hold the frame
 rate, on by default). The target is `target_fps`, at most the display's rate with vsync on.
+- With vsync, a frame starts with the wait for the display (`Renderer::wait_for_display`), and only then reads the
+  pads and the clock. The wait used to come after them, so a frame showed the notes and presses of up to one frame
+  earlier (7 ms at 144 Hz, 17 ms at 60 Hz). Judgments use the time of the press and don't depend on this.
 - Keep awake (ARM Linux only): a thread in the kernel's idle class spins while a song plays or someone
   uses the menus (20 s after the last input), so the processor's clock doesn't drop between
   frames. From the start on a Raspberry Pi 4 or older, elsewhere once a song runs slow. Not with
