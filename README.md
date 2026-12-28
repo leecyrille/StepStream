@@ -249,6 +249,8 @@ At 60 Hz a 720p video held 60.
 
 #### Next to OutFox, ITGmania and StepMania on the same Pi
 
+All four games on one **Raspberry Pi 4 with 4 GB of RAM**, overclocked:
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts/pi4-compare-dark.svg">
   <img src="docs/charts/pi4-compare-light.svg" alt="Bar chart of average frame rates on a Raspberry Pi 4 with no frame limit. The same numbers are in the table below." width="100%">
@@ -266,7 +268,7 @@ Average fps in a song with no frame limit, still picture / visualizer or video:
 
 </details>
 
-We measured this ourselves in December 2026 on the overclocked Pi 4 described above, so read it with these in mind:
+We measured this ourselves in December 2026 on the overclocked 4 GB Pi 4 described above, so read it with these in mind:
 
 - **Worst case on purpose:** every run used the same song and a chart full of mines, which costs the most to draw. On
   an ordinary chart at 720p, OutFox held 60 fps on a 60 Hz display.
