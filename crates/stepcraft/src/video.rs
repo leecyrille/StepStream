@@ -161,6 +161,44 @@ impl VideoClock {
         // A hair of slack so exact frame times don't round down.
         Some(((t - self.begin).max(0.0) * self.fps + 1e-6).floor() as u64)
     }
+
+    /// Song time from which frame `i` is shown.
+    fn due(&self, i: u64) -> f64 {
+        self.begin + i as f64 / self.fps
+    }
+}
+
+/// How fast the song clock moves from one of the game's frames to the next.
+#[derive(Debug, Default)]
+struct Pace {
+    last: Option<f64>,
+    step: f64,
+}
+
+impl Pace {
+    /// Call it in each frame.
+    fn tick(&mut self, t: f64) {
+        let step = self.last.replace(t).map_or(0.0, |last| t - last);
+        // Not a pause, a jump or a stall.
+        if step > 0.0 && step < 0.1 {
+            self.step = if self.step > 0.0 {
+                self.step + (step - self.step) * 0.1
+            } else {
+                step
+            };
+        }
+    }
+
+    /// Frames of the game until something `ahead` seconds from now, this one
+    /// included (at least 1).
+    fn frames(&self, ahead: f64) -> u32 {
+        if self.step <= 0.0 {
+            return 1;
+        }
+        // The clock isn't exact: what is due a hair after a frame counts as
+        // due in it.
+        (ahead / self.step - 0.1).ceil().clamp(1.0, 1000.0) as u32
+    }
 }
 
 /// FFmpeg's arguments to decode `source` from `seek` seconds as looping raw
@@ -303,6 +341,7 @@ pub struct VideoPlayer {
     /// A decoded frame for later than now.
     pending: Option<(u64, Upload)>,
     shown: Option<u64>,
+    pace: Pace,
     colors: Option<VideoColors>,
     screen: Option<VideoScreen>,
     visible: bool,
@@ -438,6 +477,7 @@ impl VideoPlayer {
             clock,
             pending: None,
             shown: None,
+            pace: Pace::default(),
             colors: None,
             screen: None,
             visible: false,
@@ -479,8 +519,10 @@ impl VideoPlayer {
             }
         }
         // A little for the next one in each frame of the game.
-        if let (Some((_, frame)), Some(screen)) = (&self.pending, &mut self.screen) {
-            renderer.prepare_video(frame, screen);
+        self.pace.tick(t);
+        if let (Some((i, frame)), Some(screen)) = (&self.pending, &mut self.screen) {
+            let left = self.pace.frames(self.clock.due(*i) - t);
+            renderer.prepare_video(frame, screen, left);
         }
         self.visible = self.shown.is_some();
     }
@@ -627,6 +669,36 @@ mod tests {
         // Half rate: the file advances half as fast as the song.
         let (_, seek) = VideoClock::plan(&src(0.0, 0.5), 10.0, 30.0);
         assert!((seek - 5.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn work_for_a_frame_is_done_when_it_is_due() {
+        let clock = VideoClock {
+            begin: 2.0,
+            visible_from: f64::NEG_INFINITY,
+            fps: 30.0,
+        };
+        for hz in [40.0, 60.0, 75.0, 90.0, 144.0, 300.0] {
+            let mut pace = Pace::default();
+            for n in 0..2000 {
+                // A clock that is up to 0.3 ms off.
+                let at = |n: i32| 2.0 + f64::from(n) / hz + f64::from(n * 7 % 5 - 2) * 0.000_15;
+                let t = at(n);
+                pace.tick(t);
+                let next = clock.frame_at(t).unwrap() + 1;
+                let really = (1..)
+                    .find(|k| at(n + k) >= clock.due(next) - 0.001)
+                    .unwrap() as u32;
+                let left = pace.frames(clock.due(next) - t);
+                if n > 1 {
+                    assert!(left.abs_diff(really) <= 1, "{hz} Hz, {n}: {left} {really}");
+                }
+                if n > 50 && hz == 60.0 {
+                    assert!(left <= 2, "{n}: {left}");
+                }
+            }
+        }
+        assert_eq!(Pace::default().frames(1.0), 1);
     }
 
     #[test]

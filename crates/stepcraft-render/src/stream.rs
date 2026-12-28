@@ -43,22 +43,17 @@ pub struct FrameStream {
 
 /// A frame ready for the GPU, to show whenever it is due
 /// ([`crate::Renderer::show_video`]) or to drop.
-pub struct Upload {
-    ready: Option<Ready>,
+pub struct Upload(pub(crate) Arc<Lent>);
+
+/// A frame whose buffer goes back to its stream once nobody has it any more.
+pub(crate) struct Lent {
+    pub frame: Ready,
     stream: FrameStream,
 }
 
-impl Upload {
-    pub(crate) fn ready(&self) -> Option<&Ready> {
-        self.ready.as_ref()
-    }
-}
-
-impl Drop for Upload {
+impl Drop for Lent {
     fn drop(&mut self) {
-        if let Some(r) = self.ready.take() {
-            self.stream.recycle(r.buffer);
-        }
+        self.stream.recycle(&self.frame.buffer);
     }
 }
 
@@ -91,7 +86,7 @@ impl FrameStream {
             _ => None,
         };
         if let Some(old) = old {
-            self.recycle(old.buffer);
+            self.recycle(&old.buffer);
         }
         true
     }
@@ -106,10 +101,14 @@ impl FrameStream {
             let _ = self.device.poll(wgpu::PollType::Poll);
             None
         })?;
-        Some(Upload {
-            ready: Some(ready),
+        Some(Upload(Arc::new(self.lend(ready))))
+    }
+
+    fn lend(&self, frame: Ready) -> Lent {
+        Lent {
+            frame,
             stream: self.clone(),
-        })
+        }
     }
 
     /// Writes a frame of these `planes` into a free buffer.
@@ -190,12 +189,14 @@ impl FrameStream {
     }
 
     /// The newest frame, if one came since the last call.
-    pub(crate) fn take(&self) -> Option<Ready> {
-        self.state.lock().ok()?.ready.take()
+    pub(crate) fn take(&self) -> Option<Lent> {
+        let ready = self.state.lock().ok()?.ready.take()?;
+        Some(self.lend(ready))
     }
 
-    /// Hands a buffer back once the GPU is done with it.
-    pub(crate) fn recycle(&self, buffer: wgpu::Buffer) {
+    /// Hands a buffer back once the GPU is done with it. The commands that
+    /// read it must have been submitted.
+    fn recycle(&self, buffer: &wgpu::Buffer) {
         let (stream, b) = (self.clone(), buffer.clone());
         buffer.map_async(wgpu::MapMode::Write, .., move |r| {
             if r.is_err() {

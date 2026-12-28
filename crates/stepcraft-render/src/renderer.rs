@@ -1,6 +1,7 @@
 //! The wgpu renderer: device setup, textures, the frame API and screenshots.
 
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use raw_window_handle::{
@@ -148,6 +149,48 @@ struct SurfaceState {
     /// [`Renderer::wait_for_display`].
     next: Option<(wgpu::SurfaceTexture, Duration)>,
     config: wgpu::SurfaceConfiguration,
+    renewal: Renewal,
+}
+
+/// When to make the window's pictures anew because the driver calls them
+/// suboptimal.
+///
+/// A Wayland desktop says so once a window fills the screen: pictures of
+/// another layout could go to the display as they are. Until then it draws
+/// each of them a second time, which took a third of a Raspberry Pi 4's
+/// graphics chip (Dec 2026). A driver that is never satisfied is left alone.
+#[derive(Debug, Default)]
+struct Renewal {
+    last: Option<Instant>,
+    /// Renewals that didn't help, in a row.
+    vain: u32,
+}
+
+impl Renewal {
+    /// It takes the desktop a few frames to say what it thinks of new ones.
+    const SETTLE: Duration = Duration::from_secs(1);
+    const TRIES: u32 = 2;
+
+    fn settled(&self, now: Instant) -> bool {
+        self.last.is_none_or(|l| now - l >= Self::SETTLE)
+    }
+
+    /// Got a picture. True: make them anew.
+    fn wanted(&mut self, suboptimal: bool, now: Instant) -> bool {
+        if !self.settled(now) {
+            return false;
+        }
+        if !suboptimal {
+            self.vain = 0;
+            return false;
+        }
+        if self.vain >= Self::TRIES {
+            return false;
+        }
+        self.vain += 1;
+        self.last = Some(now);
+        true
+    }
 }
 
 impl SurfaceState {
@@ -155,6 +198,7 @@ impl SurfaceState {
     fn configure(&mut self, device: &wgpu::Device) {
         // One of the old size or mode can't be shown any more.
         self.next = None;
+        self.renewal = Renewal::default();
         self.surface.configure(device, &self.config);
     }
 
@@ -163,13 +207,25 @@ impl SurfaceState {
         if self.config.width == 0 || self.config.height == 0 {
             return None;
         }
-        match self.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(t)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(t) => return Some(t),
-            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                self.configure(device);
+        for _ in 0..2 {
+            let (t, suboptimal) = match self.surface.get_current_texture() {
+                wgpu::CurrentSurfaceTexture::Success(t) => (t, false),
+                wgpu::CurrentSurfaceTexture::Suboptimal(t) => (t, true),
+                wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                    self.configure(device);
+                    return None;
+                }
+                other => {
+                    log::debug!("skipping frame: {other:?}");
+                    return None;
+                }
+            };
+            if !self.renewal.wanted(suboptimal, Instant::now()) {
+                return Some(t);
             }
-            other => log::debug!("skipping frame: {other:?}"),
+            log::info!("the display would rather have other pictures: making them anew");
+            drop(t);
+            self.surface.configure(device, &self.config);
         }
         None
     }
@@ -277,6 +333,12 @@ pub struct Renderer {
     sampler_mip: wgpu::Sampler,
     textures: Vec<Option<GpuTexture>>,
     instances: crate::instances::InstanceBuffers,
+    /// Commands for the next frame that come before it, and the pictures of
+    /// other threads that they read. They go to the GPU together with the
+    /// frame: handing over a few commands costs as much time as handing over
+    /// all of them.
+    early: Option<wgpu::CommandEncoder>,
+    lent: Vec<Arc<crate::stream::Lent>>,
     /// What the uniform buffers hold, written again only when it changes.
     written: ([f32; 4], Option<[f32; ToneMap::UNIFORM_LEN]>),
     draw: DrawList,
@@ -307,7 +369,7 @@ impl Renderer {
             .display_handle()
             .map_err(|e| RenderError::Surface(e.to_string()))?
             .as_raw();
-        let window = std::sync::Arc::new(window);
+        let window = Arc::new(window);
         let (gpu, surface) = connect(&config, Some(display), |instance| {
             let surface = instance.create_surface(window.clone());
             surface.map(Some)
@@ -524,6 +586,8 @@ impl Renderer {
             sampler_mip,
             textures: Vec::new(),
             instances,
+            early: None,
+            lent: Vec::new(),
             written: ([0.0; 4], None),
             draw: DrawList::default(),
             shapes: ShapeTable::placeholder(),
@@ -547,14 +611,7 @@ impl Renderer {
 
         if let Some(surface) = surface {
             let caps = surface.get_capabilities(&r.adapter);
-            // Prefer a non-sRGB format: colours are authored in sRGB and blended as-is,
-            // like StepMania; sRGB targets would wash them out.
-            let format = caps
-                .formats
-                .iter()
-                .copied()
-                .find(|f| !f.has_srgb_suffix())
-                .or_else(|| caps.formats.first().copied())
+            let format = window_format(&caps.formats)
                 .ok_or_else(|| RenderError::Surface("surface reports no formats".into()))?;
             let alpha_mode = caps
                 .alpha_modes
@@ -577,6 +634,7 @@ impl Renderer {
                 surface,
                 next: None,
                 config: surface_config,
+                renewal: Renewal::default(),
             });
         }
         r.fit_atlas();
@@ -988,9 +1046,10 @@ impl Renderer {
         texture: &mut Option<TextureId>,
     ) -> Option<[u32; 2]> {
         let f = stream.take()?;
-        self.copy_ready(&f, texture)?;
-        stream.recycle(f.buffer);
-        Some(f.size)
+        self.copy_ready(&f.frame, texture)?;
+        let size = f.frame.size;
+        self.lent.push(Arc::new(f));
+        Some(size)
     }
 
     /// A place to show a video's frames of `size` (even width and height)
@@ -1034,35 +1093,32 @@ impl Renderer {
 
     /// Does a part of the work of [`show_video`](Self::show_video) for the
     /// frame to show next, so that it isn't all done in one frame of the
-    /// game. Call it once for each of those.
-    pub fn prepare_video(&mut self, frame: &crate::Upload, screen: &mut VideoScreen) {
-        self.video_steps(frame, screen, 1);
+    /// game. Call it once for each of those, with how many there are `left`
+    /// until the video's frame is due, this one included.
+    pub fn prepare_video(&mut self, frame: &crate::Upload, screen: &mut VideoScreen, left: u32) {
+        let steps = screen.steps_left(&frame.0.frame).div_ceil(left.max(1));
+        self.video_steps(frame, screen, steps);
     }
 
     /// Makes `frame` (of [`crate::FrameStream::upload_video`]) the picture of
     /// `screen`.
     pub fn show_video(&mut self, frame: &crate::Upload, screen: &mut VideoScreen) {
         self.video_steps(frame, screen, u32::MAX);
-        if let Some(f) = frame.ready() {
-            screen.flip(f);
-        }
+        screen.flip(&frame.0.frame);
     }
 
     fn video_steps(&mut self, frame: &crate::Upload, screen: &mut VideoScreen, most: u32) {
-        let Some(f) = frame.ready().filter(|f| !screen.is_ready(f)) else {
+        let f = &frame.0.frame;
+        if screen.is_ready(f) {
             return;
-        };
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("video"),
-            });
+        }
+        let encoder = self.early.get_or_insert_with(|| encoder(&self.device));
         let mut steps = 0;
-        while steps < most && screen.step(f, &self.yuv, &mut encoder) {
+        while steps < most && screen.step(f, &self.yuv, encoder) {
             steps += 1;
         }
         if steps > 0 {
-            self.queue.submit(Some(encoder.finish()));
+            self.lent.push(Arc::clone(&frame.0));
         }
     }
 
@@ -1088,13 +1144,8 @@ impl Renderer {
             *texture = Some(t);
         }
         let gpu = self.textures.get(texture.as_ref()?.0 as usize)?.as_ref()?;
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("frame stream"),
-            });
-        crate::stream::rgba(f.size).copy(&mut encoder, &f.buffer, 0, &gpu._texture);
-        self.queue.submit(Some(encoder.finish()));
+        let encoder = self.early.get_or_insert_with(|| encoder(&self.device));
+        crate::stream::rgba(f.size).copy(encoder, &f.buffer, 0, &gpu._texture);
         Some(())
     }
 
@@ -1709,11 +1760,7 @@ impl Renderer {
             stats.wait = before + start.elapsed();
             stats.waited_before = before;
         }
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("frame"),
-            });
+        let mut encoder = self.early.take().unwrap_or_else(|| encoder(&self.device));
         let c = self.config.clear_color;
         let clear = wgpu::Color {
             r: c.r as f64,
@@ -1826,6 +1873,7 @@ impl Renderer {
 
         self.queue.submit(Some(encoder.finish()));
         self.instances.submitted();
+        self.lent.clear();
         if let Some(t) = frame_tex {
             self.queue.present(t);
             stats.presented = true;
@@ -1925,6 +1973,27 @@ fn good_enough(gpu: wgpu::DeviceType, low_power: bool) -> bool {
         wgpu::DeviceType::IntegratedGpu => cfg!(not(windows)),
         _ => false,
     }
+}
+
+/// The pixels of the window's pictures.
+///
+/// Not sRGB: colours are authored in sRGB and blended as-is, like StepMania;
+/// sRGB targets would wash them out. And 8 bits per colour, like everything
+/// that is drawn: a Raspberry Pi 4 lists 10 bits first, and its chip then
+/// works with twice as many bits per pixel, on pictures that its display
+/// may not take as they are.
+fn window_format(all: &[wgpu::TextureFormat]) -> Option<wgpu::TextureFormat> {
+    use wgpu::TextureFormat::{Bgra8Unorm, Rgba8Unorm};
+    let mut plain = all.iter().filter(|f| !f.has_srgb_suffix());
+    let eight = |f: &&wgpu::TextureFormat| matches!(f, Bgra8Unorm | Rgba8Unorm);
+    let found = plain.clone().find(eight).or_else(|| plain.next());
+    found.or_else(|| all.first()).copied()
+}
+
+fn encoder(device: &wgpu::Device) -> wgpu::CommandEncoder {
+    device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("frame"),
+    })
 }
 
 fn present_mode(vsync: bool) -> wgpu::PresentMode {
@@ -2535,5 +2604,46 @@ impl Frame<'_> {
         // A layer left open is composited on top.
         self.end_tone_layer();
         self.r.render()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn eight_bits_per_colour_come_first() {
+        use wgpu::TextureFormat::*;
+        let pick = |all: &[wgpu::TextureFormat]| window_format(all);
+        assert_eq!(
+            pick(&[Rgb10a2Unorm, Bgra8UnormSrgb, Bgra8Unorm]),
+            Some(Bgra8Unorm)
+        );
+        assert_eq!(pick(&[Bgra8UnormSrgb, Rgb10a2Unorm]), Some(Rgb10a2Unorm));
+        assert_eq!(pick(&[Bgra8UnormSrgb]), Some(Bgra8UnormSrgb));
+        assert_eq!(pick(&[]), None);
+    }
+
+    #[test]
+    fn a_driver_that_is_never_satisfied_is_left_alone() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let count = |r: &mut Renewal, from: u64, to: u64, bad: bool| {
+            (from..to)
+                .step_by(16)
+                .filter(|&ms| r.wanted(bad, at(ms)))
+                .count()
+        };
+        // Always suboptimal: two tries.
+        let mut r = Renewal::default();
+        assert_eq!(count(&mut r, 0, 20_000, true), 2);
+        // A window that becomes full screen, small and full screen again.
+        let mut r = Renewal::default();
+        for n in 0..5 {
+            let t = n * 10_000;
+            assert_eq!(count(&mut r, t, t + 2000, false), 0);
+            assert_eq!(count(&mut r, t + 2000, t + 2300, true), 1);
+            assert_eq!(count(&mut r, t + 2300, t + 10_000, false), 0);
+        }
     }
 }
