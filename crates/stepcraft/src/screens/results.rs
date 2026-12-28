@@ -51,11 +51,12 @@ use super::upnext::{self, Fit, Pick};
 use super::wheel::pct;
 use super::Next;
 use crate::app::{Ctx, Input};
+use crate::hints::Press;
 use crate::images::{decode_file, Decode, ImageLoader, Job};
 use crate::library::SongMeta;
 use crate::playlog::StepLog;
 use crate::theme::{self, judgment_color, pal, player_color, H, W};
-use crate::ui::{self, hit, Dir};
+use crate::ui::{self, hit, Cap, Dir};
 use crate::visualizer;
 
 /// Autoplay returns to the wheel after this long.
@@ -909,12 +910,7 @@ impl ResultsScreen {
                 continue;
             }
             match i.action {
-                Action::Back if self.nonstop => {
-                    log::info!("nonstop: run ended by Back");
-                    ctx.nonstop = None;
-                    return Next::Wheel;
-                }
-                Action::Back => return Next::Wheel,
+                Action::Back => return self.back(ctx),
                 Action::Favorite if p1 => self.toggle_fav(ctx),
                 Action::Left if p1 => self.move_sel(-1),
                 Action::Right if p1 => self.move_sel(1),
@@ -985,6 +981,15 @@ impl ResultsScreen {
         Next::Stay
     }
 
+    /// To the song wheel; a Nonstop run is over.
+    fn back(&self, ctx: &mut Ctx) -> Next {
+        if self.nonstop {
+            log::info!("nonstop: run ended by Back");
+            ctx.nonstop = None;
+        }
+        Next::Wheel
+    }
+
     /// Adds or removes the song just played from the favourites.
     fn toggle_fav(&mut self, ctx: &mut Ctx) {
         if ctx.kiosk {
@@ -1007,7 +1012,7 @@ impl ResultsScreen {
 
     fn update_mouse(&mut self, ctx: &mut Ctx) -> Next {
         if ctx.pointer.take_right_click() {
-            return Next::Wheel;
+            return self.back(ctx);
         }
         let Some(c) = ctx.pointer.take_click() else {
             return Next::Stay;
@@ -1016,16 +1021,6 @@ impl ResultsScreen {
         if self.fav_rect.get().is_some_and(|r| r.contains(c)) {
             self.toggle_fav(ctx);
             return Next::Stay;
-        }
-        let (start, back) = self.footer_buttons();
-        if back.contains(c) {
-            return Next::Wheel;
-        }
-        if start.contains(c) {
-            if !self.show_next() {
-                return Next::Wheel;
-            }
-            return self.activate(ctx);
         }
         if let Some(t) = self.tile_rects().iter().position(|r| r.contains(c)) {
             if t == self.sel {
@@ -1254,15 +1249,6 @@ impl ResultsScreen {
                 r
             })
             .collect()
-    }
-
-    /// START / BACK hints (clickable), measured for the canvas.
-    fn footer_buttons(&self) -> (Rect, Rect) {
-        let cy = H - 28.0;
-        (
-            Rect::new(32.0, cy - 16.0, 330.0, 32.0),
-            Rect::new(self.back_x(), cy - 16.0, 190.0, 32.0),
-        )
     }
 
     /// Where the BACK hint starts (after START and, with Up Next, the
@@ -2739,6 +2725,7 @@ impl ResultsScreen {
             let extra = if adj { 14.0 } else { 0.0 };
             let mut end = draw_level(frame, f, cr, pad, level, extra, tw + 6.0);
             if adj {
+                self.level_hint(ctx, p, cr);
                 end -= 9.0;
                 let ax = end;
                 ui::tri(frame, [ax, cy - 5.0], 7.0, Dir::Up, pal().text);
@@ -2833,6 +2820,20 @@ impl ResultsScreen {
         }
     }
 
+    /// Player `p`'s chip on the highlighted tile: its upper half is their ▲,
+    /// the lower one their ▼.
+    fn level_hint(&self, ctx: &Ctx, p: usize, cr: Rect) {
+        let h = cr.h * 0.5;
+        ctx.hints.set_player(p as u8 + 1);
+        for (y, h, a) in [
+            (cr.y - 4.0, h + 4.0, Action::Up),
+            (cr.y + h, h + 4.0, Action::Down),
+        ] {
+            ctx.hints.add(Rect::new(cr.x, y, cr.w, h), Press::Tap(a));
+        }
+        ctx.hints.set_player(1);
+    }
+
     /// A player's chip on the Try again tile: their tag (multiplayer), the
     /// difficulty's name where it fits, and the level.
     fn draw_retry_chip(
@@ -2871,6 +2872,7 @@ impl ResultsScreen {
         };
         let mut end = draw_level(frame, f, cr, pad, level, extra, tw);
         if adj {
+            self.level_hint(ctx, p, cr);
             let ax = end - 8.0;
             ui::tri(frame, [ax, cy - 5.0], 7.0, Dir::Up, pal().text);
             ui::tri(frame, [ax, cy + 5.0], 7.0, Dir::Down, pal().text);
@@ -2923,6 +2925,9 @@ impl ResultsScreen {
         // START (filled) + what it does.
         let sw = frame.measure_text(f.xbold, "START", px)[0] + 24.0;
         let sr = Rect::new(x, cy - 15.0, sw, 30.0);
+        let label = self.start_label(ctx);
+        let end = x + sw + 10.0 + frame.measure_text(f.body, &label, px)[0];
+        ui::hint_area(ctx, frame, Cap::Text("START"), sr, end);
         frame.round_rect(sr, 9.0, pal().accent);
         ui::label(
             frame,
@@ -2935,23 +2940,16 @@ impl ResultsScreen {
             Align::Center,
         );
         x += sw + 10.0;
-        ui::label(
-            frame,
-            f.body,
-            &self.start_label(ctx),
-            x,
-            cy,
-            px,
-            pal().text,
-            Align::Left,
-        );
+        ui::label(frame, f.body, &label, x, cy, px, pal().text, Align::Left);
         if self.show_next() {
             let mut hx = 32.0 + 330.0 + 40.0;
-            for (dirs, word) in [
-                ([Dir::Left, Dir::Right], "Song"),
-                ([Dir::Up, Dir::Down], "Difficulty"),
+            for (cap, dirs, word) in [
+                (Cap::LeftRight, [Dir::Left, Dir::Right], "Song"),
+                (Cap::UpDown, [Dir::Up, Dir::Down], "Difficulty"),
             ] {
                 let kr = Rect::new(hx, cy - 15.0, 58.0, 30.0);
+                let end = kr.x + 68.0 + frame.measure_text(f.body, word, px)[0];
+                ui::hint_area(ctx, frame, cap, kr, end);
                 frame.round_border(kr, 9.0, 2.0, Color::hex(0x3A3A44));
                 ui::tri(frame, [kr.x + 18.0, cy], 12.0, dirs[0], pal().text);
                 ui::tri(frame, [kr.x + 40.0, cy], 12.0, dirs[1], pal().text);
@@ -2975,6 +2973,13 @@ impl ResultsScreen {
         let bx = self.back_x();
         let bw = frame.measure_text(f.xbold, "BACK", px)[0] + 20.0;
         let br = Rect::new(bx, cy - 15.0, bw, 30.0);
+        let back = if self.nonstop {
+            "End run"
+        } else {
+            "Song wheel"
+        };
+        let mut hints_end = bx + bw + 10.0 + frame.measure_text(f.body, back, px)[0];
+        ui::hint_area(ctx, frame, Cap::Text("BACK"), br, hints_end);
         frame.round_border(br, 9.0, 2.0, LAVENDER);
         ui::label(
             frame,
@@ -2986,11 +2991,6 @@ impl ResultsScreen {
             pal().text,
             Align::Center,
         );
-        let back = if self.nonstop {
-            "End run"
-        } else {
-            "Song wheel"
-        };
         ui::label(
             frame,
             f.body,
@@ -3002,12 +3002,13 @@ impl ResultsScreen {
             Align::Left,
         );
         // Favorite: the FAVORITE tile on a pad, a key elsewhere.
-        let mut hints_end = bx + bw + 10.0 + frame.measure_text(f.body, back, px)[0];
         let cap = super::wheel::shortcut(ctx, &[Action::Favorite]);
         if !cap.is_empty() && !ctx.kiosk {
             let fav = if self.fav { "Unfavorite" } else { "Favorite" };
             let kw = frame.measure_text(f.xbold, &cap, px)[0] + 20.0;
             let kr = Rect::new(hints_end + 40.0, cy - 15.0, kw, 30.0);
+            hints_end = kr.x + kw + 10.0 + frame.measure_text(f.body, fav, px)[0];
+            ui::hint_press(ctx, frame, Press::Tap(Action::Favorite), kr, hints_end);
             frame.round_border(kr, 9.0, 2.0, Color::hex(0x3A3A44));
             ui::label(
                 frame,
@@ -3029,7 +3030,6 @@ impl ResultsScreen {
                 pal().text,
                 Align::Left,
             );
-            hints_end = kr.x + kw + 10.0 + frame.measure_text(f.body, fav, px)[0];
         }
         // The rest of the row is the status text's: smaller, then cut, when
         // it's long (several tired players), never over the hints.

@@ -13,6 +13,7 @@
 use serde_json::{json, Map};
 use stepcraft_config::bindings::Action;
 use stepcraft_config::FailSetting;
+use stepcraft_gameplay::flow::{FlowCommand, Screen as FlowScreen};
 use stepcraft_gameplay::mods::transform_notes;
 use stepcraft_gameplay::wheel::charts_by_meter;
 use stepcraft_gameplay::{ChartStyle, JudgmentCounts};
@@ -24,9 +25,11 @@ use super::{
 };
 use crate::app::Ctx;
 use crate::busiest;
+use crate::hints::Press;
+use crate::screens::Next;
 use crate::speed;
 use crate::theme::{difficulty_color, pal, player_color, H, W};
-use crate::ui::{self, Dir};
+use crate::ui::{self, Cap, Dir};
 
 /// Height of one row, and of the hint under the rows.
 const ROW: f32 = 64.0;
@@ -35,6 +38,9 @@ const HINT: f32 = 48.0;
 const TAG_W: f32 = 56.0;
 /// Room for "FAST / SLOW" left of the players' places on that line.
 const NAME_W: f32 = 190.0;
+
+/// How much of a row's end its ◀ or ▶ takes.
+const ARROW_W: f32 = 52.0;
 
 const FAST_SLOW: &str = "FAST / SLOW";
 
@@ -52,6 +58,27 @@ pub(super) enum Row {
     Section,
     Length,
     Clap,
+}
+
+/// A row on the pause card, for the mouse.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Hit {
+    rect: Rect,
+    /// Whose (0-based); a shared one is the first player's who has it.
+    player: usize,
+    row: Row,
+}
+
+impl Hit {
+    /// What a click at `p` does to a row's value: its ◀ and ▶ are at the
+    /// ends, and anywhere else is the next one.
+    fn side(&self, p: [f32; 2]) -> Action {
+        if p[0] < self.rect.x + ARROW_W {
+            Action::Left
+        } else {
+            Action::Right
+        }
+    }
 }
 
 impl Row {
@@ -246,6 +273,47 @@ impl GameplayScreen {
             }
             None => {}
         }
+    }
+
+    /// The mouse on the pause card. Paused for want of steps, any click goes
+    /// on, as any button does.
+    pub(super) fn update_pause_mouse(&mut self, ctx: &mut Ctx) -> Next {
+        if !self.paused() {
+            return Next::Stay;
+        }
+        if ctx.pointer.take_right_click() {
+            return self.command(ctx, FlowCommand::ExitToWheel);
+        }
+        let Some((at, again)) = ctx.pointer.take_press() else {
+            return Next::Stay;
+        };
+        if self.flow_screen() == FlowScreen::Idle {
+            return self.command(ctx, FlowCommand::Unpause);
+        }
+        let hit = self
+            .pause_hits
+            .borrow()
+            .iter()
+            .find(|h| h.rect.contains(at))
+            .copied();
+        let Some(hit) = hit else {
+            return Next::Stay;
+        };
+        let rows = self.rows_of(hit.player, &self.levels());
+        let Some(place) = rows.iter().position(|r| *r == hit.row) else {
+            return Next::Stay;
+        };
+        // Held, only the ends go on.
+        let end = at[0] < hit.rect.x + ARROW_W || at[0] >= hit.rect.x + hit.rect.w - ARROW_W;
+        if again && !(end && matches!(hit.row, Row::Level | Row::Speed)) {
+            return Next::Stay;
+        }
+        self.players[hit.player].pick.cursor = Some(place);
+        if hit.row == Row::Practice {
+            return self.command(ctx, FlowCommand::Unpause);
+        }
+        self.pause_arrow(hit.player, hit.side(at), ctx.now);
+        Next::Stay
     }
 
     /// Player `p`'s newly picked chart, if they changed it.
@@ -549,7 +617,17 @@ impl GameplayScreen {
                 let (tag, pc) = (format!("P{}", p + 1), player_color(p + 1));
                 ui::label(frame, f.heavy, &tag, x, cy, 26.0, pc, Align::Left);
             }
-            frame.round_rect(r, 12.0, pal().text.with_alpha(0.07));
+            let hot = ui::hit(ctx.pointer.pos, r);
+            let light = if hot { 0.16 } else { 0.07 };
+            frame.round_rect(r, 12.0, pal().text.with_alpha(light));
+            let has = |p: &usize| self.rows_of(*p, &levels).contains(&row);
+            if let Some(player) = owner.or_else(|| (0..self.players.len()).find(has)) {
+                self.pause_hits.borrow_mut().push(Hit {
+                    rect: r,
+                    player,
+                    row,
+                });
+            }
             if let Some(p) = on {
                 let color = if alone {
                     pal().accent
@@ -571,7 +649,7 @@ impl GameplayScreen {
                 _ => Self::draw_practice_row(ctx, frame, r),
             };
             // Start is what works on the practice row.
-            if on.is_some() && row != Row::Practice {
+            if (on.is_some() || hot) && row != Row::Practice {
                 for (dir, cx, more) in [
                     (Dir::Left, r.x + 26.0, more[0]),
                     (Dir::Right, r.x + r.w - 26.0, more[1]),
@@ -761,6 +839,12 @@ impl GameplayScreen {
         for (dirs, text) in parts {
             let kw = cap_w(dirs);
             let cap = Rect::new(hx, cy - 17.0, kw, 34.0);
+            let end = hx + kw + 10.0 + frame.measure_text(f.semi, text, px)[0];
+            match dirs {
+                [Dir::Left, _] => ui::hint_area(ctx, frame, Cap::LeftRight, cap, end),
+                [Dir::Up, _] => ui::hint_area(ctx, frame, Cap::UpDown, cap, end),
+                _ => ui::hint_press(ctx, frame, Press::Tap(Action::Down), cap, end),
+            }
             frame.round_border(cap, 10.0, 2.0, pal().keycap);
             for (i, d) in dirs.iter().enumerate() {
                 let cx = hx + 9.0 + 26.0 * (i as f32 + 0.5);

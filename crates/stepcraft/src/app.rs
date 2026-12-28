@@ -40,6 +40,8 @@ pub struct Input {
     pub time: f64,
     /// How long before the start of this frame it happened, seconds.
     pub age: f64,
+    /// A click on a key hint ([`crate::hints`]), so no foot is on an arrow.
+    pub mouse: bool,
 }
 
 /// Where the wheel was, so it comes back to the same song, range and filter.
@@ -422,6 +424,8 @@ pub struct Ctx {
     /// returns to it instead of quitting.
     pub has_launcher: bool,
     pub pointer: Pointer,
+    /// The key hints drawn this frame, which a click presses.
+    pub hints: crate::hints::Hints,
     /// Keys typed this frame while text input is on.
     pub text: Vec<TextKey>,
     /// Text input is on: the keyboard types instead of driving actions.
@@ -549,6 +553,7 @@ impl Ctx {
             unlocked: false,
             has_launcher: false,
             pointer: Pointer::default(),
+            hints: crate::hints::Hints::default(),
             text: Vec::new(),
             text_active: false,
             raw: Vec::new(),
@@ -1652,6 +1657,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
     let text_util = video.text_input();
     let mut motions: Vec<MouseMotion> = Vec::new();
     let mut raw_events: Vec<RawEvent> = Vec::new();
+    let mut hint_clicks = crate::hints::Clicks::default();
     let mut pointer_script: Vec<(f64, PointerOp)> = ctx
         .args
         .pointer
@@ -2023,6 +2029,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
                 pressed: a.pressed,
                 time: t,
                 age: (frame_start - t).max(0.0),
+                mouse: false,
             }
         }));
 
@@ -2038,6 +2045,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
                 pressed,
                 time: t0 + t,
                 age: (elapsed - t).max(0.0),
+                mouse: false,
             });
         }
 
@@ -2162,6 +2170,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
         }
 
         // ---- update ---------------------------------------------------------------
+        let quit = hint_clicks.update(&ctx.hints, &mut ctx.pointer, &mut inputs, ctx.now);
         if screen.menu_sounds() && !ctx.text_active {
             menu_sounds(&mut ctx, &inputs);
         }
@@ -2196,6 +2205,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
                 kiosk_idle = crate::kiosk::Idle::Here;
                 Next::Menu
             }
+            _ if quit && !ctx.kiosk => Next::Quit,
             Next::Quit if ctx.kiosk && matches!(screen, Screen::Menu(_)) => Next::Stay,
             Next::Quit if ctx.kiosk => Next::Menu,
             n => n,
@@ -2331,6 +2341,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
         }
         {
             let mut frame = renderer.begin_frame();
+            ctx.hints.clear();
             screen.draw(&ctx, &mut frame);
             if let Some(scan) = ctx.scan.as_ref().filter(|_| screen.takes_library()) {
                 crate::scan::draw_indicator(scan, &ctx.fonts, ctx.now, &mut frame);
@@ -2360,6 +2371,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
                 .as_ref()
                 .filter(|_| screen.takes_library() && !matches!(screen, Screen::Settings(_)))
             {
+                ctx.hints.clear();
                 crate::visualizer::offer::draw_offer(
                     &ctx.fonts,
                     ctx.pointer.pos,

@@ -20,6 +20,7 @@ use super::menu::look::{self, YELLOW};
 use super::profile::{empty, panel, soft, thousands, FOOT_H, HEAD_H, MARGIN, PAD, SHADE};
 use super::Next;
 use crate::app::{Ctx, Input};
+use crate::hints::Press;
 use crate::library::SongMeta;
 use crate::online::{Entry, Query};
 use crate::theme::{self, pal, H, W};
@@ -710,7 +711,11 @@ impl OnlineScreen {
             text(frame, f.medium, &value, right, cy, 23.0, c, Align::Right);
             if turns && sel {
                 let w = frame.measure_text(f.medium, &value, 23.0)[0];
-                ui::tri(frame, [right - w - 22.0, cy], 20.0, Dir::Left, WHITE);
+                let x = right - w - 22.0;
+                ui::tri(frame, [x, cy], 20.0, Dir::Left, WHITE);
+                // The rest of the row is the next one.
+                let less = Rect::new(x - 26.0, b.y, 44.0, b.h);
+                ctx.hints.add(less, Press::Tap(Action::Left));
             }
             hits.push((b, row));
         }
@@ -1119,7 +1124,6 @@ impl OnlineScreen {
     }
 
     fn draw_footer(&self, ctx: &Ctx, frame: &mut Frame<'_>) {
-        let f = &ctx.fonts;
         frame.rect(
             Rect::new(0.0, H - FOOT_H, W, FOOT_H),
             look::NEAR_BLACK.with_alpha(SHADE),
@@ -1135,9 +1139,7 @@ impl OnlineScreen {
                 if self.launcher { "Profiles" } else { "Songs" },
             ),
         ] {
-            x += ui::keycap(frame, f, x, cy, cap, false, 68.0) + 12.0;
-            text(frame, f.body, what, x, cy, 22.0, WHITE, Align::Left);
-            x += frame.measure_text(f.body, what, 22.0)[0] + 40.0;
+            x = ui::key_hint(ctx, frame, &look::HINTS, x, cy, (cap, false, what)) + 40.0;
         }
     }
 }

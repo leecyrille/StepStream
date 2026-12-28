@@ -16,8 +16,9 @@ use stepcraft_render::{Align, Color, Frame, Rect, Sprite};
 
 use super::Next;
 use crate::app::{Ctx, Input};
+use crate::hints::Press;
 use crate::theme::{pal, H, W};
-use crate::ui::{self, hit, Cap};
+use crate::ui::{self, hit, Cap, HintStyle};
 
 const TILE_W: f32 = 250.0;
 const TILE_H: f32 = 300.0;
@@ -255,10 +256,17 @@ impl StyleScreen {
         if ctx.unlocked {
             items.push((Cap::UpDown, false, "Settings"));
         }
-        for (cap, filled, text) in items {
-            x += ui::keycap(frame, f, x, cy, cap, filled, 68.0) + 10.0;
-            ui::label(frame, f.body, text, x, cy, 19.0, pal().muted, Align::Left);
-            x += frame.measure_text(f.body, text, 19.0)[0] + 40.0;
+        let look = HintStyle::small(pal().muted);
+        for item in items {
+            let left = x;
+            x = ui::key_hint(ctx, frame, &look, x, cy, item);
+            if item.2 == "Settings" {
+                // The arrows move there, the word goes there.
+                let words = Rect::new(left + 88.0, cy - 20.0, x - left - 88.0, 40.0);
+                let to = [W * 0.5, self.settings_button().y + 30.0];
+                ctx.hints.add(words, Press::Click(to));
+            }
+            x += 40.0;
         }
         ui::label(
             frame,
