@@ -1757,8 +1757,7 @@ drawing cost that slows other games down. The art is our own, drawn from geometr
   StepMania skin keeps its own mine, and gets ours when it has none.
 - **Explosion**, with every skin: fire and a ring that grow to about two notes over the
   receptor and fade in 0.45 s, drawn under the arrows so it never hides the next step. The
-  bomb disappears the
-  moment it goes off; one that isn't stepped on scrolls by.
+  bomb disappears the moment it goes off; one that isn't stepped on scrolls by.
 - **Bombs in a row** on one panel are one explosion that burns on. It doesn't start again
   from its white flash, so holding a panel through many bombs doesn't flicker.
 - **Cost**: a bomb is one quad, like an arrow, of the same size as before. Its glow is one of 6
