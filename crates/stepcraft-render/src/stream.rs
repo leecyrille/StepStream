@@ -8,6 +8,8 @@
 
 use std::sync::{Arc, Mutex};
 
+use crate::yuv::{planes, Plane};
+
 /// Upload buffers in use at most, for a stream of which only the newest
 /// frame counts (one being written, one waiting, one the GPU is copying).
 const BUFFERS: usize = 3;
@@ -15,8 +17,6 @@ const BUFFERS: usize = 3;
 pub(crate) struct Ready {
     pub buffer: wgpu::Buffer,
     pub size: [u32; 2],
-    /// Bytes per row in the buffer.
-    pub row: u32,
 }
 
 #[derive(Default)]
@@ -38,7 +38,7 @@ pub struct FrameStream {
 }
 
 /// A frame ready for the GPU, to show whenever it is due
-/// ([`crate::Renderer::show_upload`]) or to drop.
+/// ([`crate::Renderer::show_video`]) or to drop.
 pub struct Upload {
     ready: Option<Ready>,
     stream: FrameStream,
@@ -58,8 +58,9 @@ impl Drop for Upload {
     }
 }
 
-fn row_bytes(width: u32) -> u32 {
-    (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
+/// A frame of RGBA8 pixels.
+pub(crate) fn rgba(size: [u32; 2]) -> Plane {
+    Plane { size, bytes: 4 }
 }
 
 impl FrameStream {
@@ -77,7 +78,7 @@ impl FrameStream {
     /// each) in place of one not shown yet. Returns false if it had to be
     /// dropped because every buffer is still in use. Call from any thread.
     pub fn push(&self, size: [u32; 2], data: &[u8]) -> bool {
-        let Some(new) = self.fill(size, data) else {
+        let Some(new) = self.fill(size, &[rgba(size)], data) else {
             return false;
         };
         let bytes = new.buffer.size();
@@ -91,10 +92,11 @@ impl FrameStream {
         true
     }
 
-    /// The same for a frame to be shown later: `None` while every buffer is
-    /// in use. Call from any thread.
-    pub fn upload(&self, size: [u32; 2], data: &[u8]) -> Option<Upload> {
-        let ready = self.fill(size, data).or_else(|| {
+    /// Copies a video frame to be shown later: YUV 4:2:0, one plane after
+    /// the other (FFmpeg's `yuv420p`), of even width and height. `None` while
+    /// every buffer is in use. Call from any thread.
+    pub fn upload_video(&self, size: [u32; 2], data: &[u8]) -> Option<Upload> {
+        let ready = self.fill(size, &planes(size), data).or_else(|| {
             // Buffers come back when somebody asks, and the drawing thread
             // may be waiting for this very frame.
             let _ = self.device.poll(wgpu::PollType::Poll);
@@ -106,14 +108,13 @@ impl FrameStream {
         })
     }
 
-    /// Writes a frame into a free buffer.
-    fn fill(&self, size: [u32; 2], data: &[u8]) -> Option<Ready> {
-        let [w, h] = size;
-        let (line, row) = (w as usize * 4, row_bytes(w));
-        if w == 0 || h == 0 || data.len() < line * h as usize {
+    /// Writes a frame of these `planes` into a free buffer.
+    fn fill(&self, size: [u32; 2], planes: &[Plane], data: &[u8]) -> Option<Ready> {
+        let need: usize = planes.iter().map(|p| p.line() * p.size[1] as usize).sum();
+        if need == 0 || data.len() < need {
             return None;
         }
-        let bytes = u64::from(row) * u64::from(h);
+        let bytes = planes.iter().map(Plane::room).sum();
         let buffer = {
             let mut s = self.state.lock().ok()?;
             if s.bytes != bytes {
@@ -138,13 +139,21 @@ impl FrameStream {
             }
         };
         match buffer.get_mapped_range_mut(..) {
-            Ok(mut to) if row as usize == line => {
-                to.slice(..).copy_from_slice(&data[..line * h as usize]);
-            }
             Ok(mut to) => {
-                for (y, src) in data.chunks_exact(line).take(h as usize).enumerate() {
-                    let at = y * row as usize;
-                    to.slice(at..at + line).copy_from_slice(src);
+                let (mut from, mut at) = (data, 0);
+                for p in planes {
+                    let (line, row) = (p.line(), p.row() as usize);
+                    let (now, rest) = from.split_at(line * p.size[1] as usize);
+                    if row == line {
+                        to.slice(at..at + now.len()).copy_from_slice(now);
+                    } else {
+                        for (y, src) in now.chunks_exact(line).enumerate() {
+                            let at = at + y * row;
+                            to.slice(at..at + line).copy_from_slice(src);
+                        }
+                    }
+                    from = rest;
+                    at += p.room() as usize;
                 }
             }
             Err(e) => {
@@ -154,7 +163,7 @@ impl FrameStream {
             }
         }
         buffer.unmap();
-        Some(Ready { buffer, size, row })
+        Some(Ready { buffer, size })
     }
 
     /// The newest frame, if one came since the last call.

@@ -16,6 +16,7 @@ use crate::simplify;
 use crate::sprite::{BatchKind, Blend, DrawList, Instance, Shader, Sprite, TextureId};
 use crate::text::{self, FontId, TextStyle, TextSystem};
 use crate::tonemap::ToneMap;
+use crate::yuv::{VideoColors, VideoScreen, YuvPipeline};
 
 /// Which graphics API to use.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -230,6 +231,7 @@ pub struct Renderer {
     /// Training's pictures ([`crate::Scene`]), made on first use.
     scene_gpu: Option<SceneGpu>,
     scene: crate::Scene,
+    yuv: YuvPipeline,
     sampler: wgpu::Sampler,
     /// Trilinear sampler for textures with mip levels.
     sampler_mip: wgpu::Sampler,
@@ -435,6 +437,7 @@ impl Renderer {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
+        let yuv = YuvPipeline::new(&device);
         let sampler_mip = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("trilinear"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -471,6 +474,7 @@ impl Renderer {
             toned_size: None,
             scene_gpu: None,
             scene: crate::Scene::default(),
+            yuv,
             sampler,
             sampler_mip,
             textures: Vec::new(),
@@ -739,7 +743,24 @@ impl Renderer {
                 },
             );
         }
-        let sampler = if levels.len() > 1 {
+        let opaque = is_opaque(&image.data);
+        self.add_texture(
+            texture,
+            [image.width, image.height],
+            levels.len() as u32,
+            opaque,
+        )
+    }
+
+    /// Gives a texture (single level, or mip levels to blend) an id.
+    fn add_texture(
+        &mut self,
+        texture: wgpu::Texture,
+        size: [u32; 2],
+        levels: u32,
+        opaque: bool,
+    ) -> TextureId {
+        let sampler = if levels > 1 {
             &self.sampler_mip
         } else {
             &self.sampler
@@ -762,9 +783,9 @@ impl Renderer {
         let tex = GpuTexture {
             _texture: texture,
             bind_group,
-            size: [image.width, image.height],
-            levels: levels.len() as u32,
-            opaque: is_opaque(&image.data),
+            size,
+            levels,
+            opaque,
         };
         if let Some(i) = self.textures.iter().position(Option::is_none) {
             self.textures[i] = Some(tex);
@@ -881,14 +902,50 @@ impl Renderer {
         Some(f.size)
     }
 
-    /// Copies `frame` into `texture` (made on the first frame and again when
-    /// the size changes).
-    pub fn show_upload(&mut self, frame: &crate::Upload, texture: &mut Option<TextureId>) {
-        if let Some(f) = frame.ready() {
-            self.copy_ready(f, texture);
+    /// A place to show a video's frames of `size` (even width and height)
+    /// in `colors`: black until the first one.
+    pub fn create_video(&mut self, size: [u32; 2], colors: &VideoColors) -> VideoScreen {
+        let picture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("video picture"),
+            size: wgpu::Extent3d {
+                width: size[0],
+                height: size[1],
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let texture = self.add_texture(picture.clone(), size, 1, true);
+        VideoScreen::new(
+            (&self.device, &self.queue),
+            &self.yuv,
+            &self.sampler,
+            colors,
+            (texture, &picture, size),
+        )
+    }
+
+    /// Makes `frame` (of [`crate::FrameStream::upload_video`]) the picture of
+    /// `screen`.
+    pub fn show_video(&mut self, frame: &crate::Upload, screen: &VideoScreen) {
+        let Some(f) = frame.ready() else { return };
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("video"),
+            });
+        if screen.show(f, &self.yuv, &mut encoder) {
+            self.queue.submit(Some(encoder.finish()));
         }
     }
 
+    /// Copies `f` into `texture` (made on the first frame and again when the
+    /// size changes).
     fn copy_ready(
         &mut self,
         f: &crate::stream::Ready,
@@ -914,22 +971,7 @@ impl Renderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("frame stream"),
             });
-        encoder.copy_buffer_to_texture(
-            wgpu::TexelCopyBufferInfo {
-                buffer: &f.buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(f.row),
-                    rows_per_image: Some(f.size[1]),
-                },
-            },
-            gpu._texture.as_image_copy(),
-            wgpu::Extent3d {
-                width: f.size[0],
-                height: f.size[1],
-                depth_or_array_layers: 1,
-            },
-        );
+        crate::stream::rgba(f.size).copy(&mut encoder, &f.buffer, 0, &gpu._texture);
         self.queue.submit(Some(encoder.finish()));
         Some(())
     }

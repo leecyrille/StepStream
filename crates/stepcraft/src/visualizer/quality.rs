@@ -436,6 +436,13 @@ impl Measured {
         *e = 0.5 * *e + 0.5 * ms;
     }
 
+    /// Whether `rel` was measured live at `res`.
+    pub fn knows(&self, rel: &str, res: Res) -> bool {
+        self.presets
+            .get(&rel.to_lowercase())
+            .is_some_and(|m| m.contains_key(&res))
+    }
+
     /// The live costs as the cost model wants them.
     pub fn live(&self) -> HashMap<(String, Res), f32> {
         self.presets
