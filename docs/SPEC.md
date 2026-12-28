@@ -1829,6 +1829,11 @@ cabinets, so installing should be "whatever is easiest for each". User steps: do
   .deb). It checks the release's checksum, and says in plain words what is wrong on a 32-bit or too old system.
   `--kiosk 1|2|all|off` starts a kiosk at login through `~/.config/autostart`.
 - `linux.yml` installs both packages, starts the game from them and removes the .deb again.
+- Tried by hand on Dec 28 in virtual machines: Ubuntu 26.04 (App Center opens a double-clicked .deb, says
+  "Potentially unsafe" and wants Install twice, then the password; the menu entry; the command with `wget`, as Ubuntu
+  has no curl; the kiosk after an automatic login) and the command on Batocera 43.1. A real update of an
+  installed .deb, and the cleanup after a newer package, in the build container. Not tried: Linux Mint, Debian, Raspberry Pi OS, Steam Deck,
+  Bazzite, Fedora.
 
 **Tested on a Raspberry Pi 4** (4 GB, Batocera 43.1, Dec 2026; CPU overclocked to 2.1 GHz and
 GPU to 750 MHz, so a stock Pi is slower; passively cooled in a FLIRC case). Vulkan (V3DV) through sway.
@@ -2027,7 +2032,10 @@ it". A song's page on the website has the button; the game's side is `src/song_l
 - **Taking the links:** every start of a game somebody plays with the usual config folder makes
   it the program for `stepstream://` links, so a moved or updated game keeps working. Windows:
   `HKEY_CURRENT_USER\Software\Classes\stepstream`. Linux with a desktop:
-  `~/.local/share/applications/stepstream-link.desktop` and `xdg-mime`. Not on Batocera (no
+  `~/.local/share/applications/stepstream-link.desktop` and `xdg-mime`; a .deb registers the installed
+  program, never the updated copy it hands over to. The .deb and the Flatpak also come with
+  `com.stepstreamgame.StepStream.Link.desktop`, so links work before the first start; it is the only way in a
+  Flatpak. Not on Batocera (no
   desktop, no browser), in a kiosk (which ignores links too), in scripted runs or in a
   developer's own build.
 

@@ -29,6 +29,18 @@ pub fn handed_over_from() -> Option<PathBuf> {
     marked(Path::new(&std::env::var_os(DIR_ENV)?))
 }
 
+/// The installed program, also when an updated copy of it is running: what the
+/// system should start.
+pub fn program() -> Option<PathBuf> {
+    let name = std::env::current_exe().ok()?.file_name()?.to_owned();
+    Some(dir().or_else(handed_over_from)?.join(name))
+}
+
+/// Inside a Flatpak the system can't see this program under its own path.
+pub fn is_flatpak() -> bool {
+    Path::new("/.flatpak-info").is_file()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

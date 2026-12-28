@@ -142,7 +142,8 @@ jobs:
           stepstream --version
           grep -- "--kiosk --pads=1" ~/.config/autostart/stepstream-kiosk.desktop
           rm ~/.config/autostart/stepstream-kiosk.desktop
-          desktop-file-validate /usr/share/applications/com.stepstreamgame.StepStream.desktop
+          desktop-file-validate /usr/share/applications/com.stepstreamgame.StepStream*.desktop
+          test "$(gio mime x-scheme-handler/stepstream | grep -c StepStream.Link.desktop)" -gt 0
           appstreamcli validate --no-net /usr/share/metainfo/com.stepstreamgame.StepStream.metainfo.xml || true
           export STEPCRAFT_HOME="$RUNNER_TEMP/deb-home"
           xvfb-run -a -s "-screen 0 1280x720x24" stepstream --windowed \
@@ -159,6 +160,8 @@ jobs:
           app=com.stepstreamgame.StepStream
           # What the game's updater downloads with.
           flatpak run --command=sh $app -c "command -v curl || command -v wget"
+          # Links from the website.
+          grep -r -- "--open @@u %u @@" ~/.local/share/flatpak/exports/share/applications/
           # Song folders on the network.
           flatpak run --command=sh $app -c "command -v gio" || echo "::warning::no gio in the Flatpak runtime"
           shot="$HOME/flatpak.png"

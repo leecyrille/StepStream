@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=StepStream
+Comment=Opens a leaderboard song in StepStream
+Exec=stepstream --open %u
+Icon=com.stepstreamgame.StepStream
+Terminal=false
+NoDisplay=true
+MimeType=x-scheme-handler/stepstream;
+StartupWMClass=stepcraft

@@ -177,8 +177,10 @@ Each profile on your PC has its own switch for this.
 
 This one command works on all of them. It finds out what it runs on and installs the right version:
 ```
-curl -fsSL https://raw.githubusercontent.com/leecyrille/StepStream/main/packaging/install.sh | bash
+wget -qO- https://raw.githubusercontent.com/leecyrille/StepStream/main/packaging/install.sh | bash
 ```
+(On Batocera, or if it says `wget` is not found: the same with `curl -fsSL` instead of `wget -qO-`.)
+
 On Batocera, run it over SSH (`ssh root@batocera.local`, password `linux`), then choose Start > Game settings >
 Update gamelists, and StepStream is in **Ports**. It also adds the starter songs and the visualizer presets. Songs go in
 `/userdata/roms/stepcraft`. Full steps, Raspberry Pi notes and troubleshooting: [docs/BATOCERA.md](docs/BATOCERA.md).
@@ -191,17 +193,20 @@ So far only in virtual machines, on x86_64, with a simulated Xbox controller (De
 
 | | Batocera 43.1 | Ubuntu 26.04 desktop (GNOME, Wayland) |
 |---|---|---|
-| Install | the one-line installer, from the release | the release zip, unpacked |
-| Start and quit | from the Ports menu, with the pad | yes |
+| Install | the one command | the .deb by double-click, and the one command |
+| Start and quit | from the Ports menu, with the pad | from the applications menu |
+| Kiosk that starts by itself | not tried | yes, with automatic login |
 | Play a song; training mode (newer than the release, from the main branch) | yes | yes |
-| Updating itself | 0.3.0 to 20261225_1552 | failed: needed `curl`, which Ubuntu doesn't come with. The next release also works with `wget`; until then, `sudo apt install curl` |
+| Updating itself | 0.3.0 to 20261225_1552 | not tried again since it learned to use `wget` (Ubuntu has no `curl`) |
 | projectM visualizer | no Vulkan in the VM, so the built-in one ran | yes |
 
 On a real **Raspberry Pi 4** (4 GB, Batocera 43.1, overclocked to 2.1 GHz with the GPU at 750 MHz, passively
 cooled in a FLIRC case): installing, menus, songs, sound,
 a simulated dance pad and updating itself work. Frame rates: [Raspberry Pi 4: 60 and 120 fps](#raspberry-pi-4-60-and-120-fps).
 
-Not tested yet: other real Linux and Batocera machines, real dance pads and arcade encoders on
+The .deb and the Flatpak are also installed and started by themselves on every change, on Ubuntu 22.04.
+
+Not tested yet: Linux Mint, Debian, Raspberry Pi OS, Steam Deck, Bazzite and Fedora, other real Linux and Batocera machines, real dance pads and arcade encoders on
 Linux, audio timing there, and arm64 boards other than the Pi 4.
 
 **If you try it on one of these, please say how it went**, good or bad, in an

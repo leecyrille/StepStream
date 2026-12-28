@@ -1,9 +1,9 @@
 #!/bin/sh
 # Installs StepStream on any Linux, or updates it. One command for all of them:
 #
-#   curl -fsSL https://raw.githubusercontent.com/leecyrille/StepStream/main/packaging/install.sh | bash
+#   wget -qO- https://raw.githubusercontent.com/leecyrille/StepStream/main/packaging/install.sh | bash
 #
-# (No curl? "wget -qO-" instead of "curl -fsSL".) It finds out what it runs on:
+# (No wget? "curl -fsSL" instead of "wget -qO-".) It finds out what it runs on:
 #   Batocera                                      Ports, with packaging/batocera/install.sh
 #   Ubuntu, Linux Mint, Debian, Raspberry Pi OS   the .deb, with apt
 #   any other Linux                               the zip, in ~/.local/share/StepStream

@@ -20,7 +20,8 @@ tree() {
   rm -f "$game/StepStream "*
   # Tells the game that it can't replace its own files (crates/stepcraft/src/package.rs).
   echo "$kind $label" > "$game/installed-by-system"
-  cp "$here/$id.desktop" "$share/applications/"
+  # The second one is hidden and opens stepstream:// links from the website.
+  cp "$here/$id.desktop" "$here/$id.Link.desktop" "$share/applications/"
   sed -e "s/@VERSION@/$version/" -e "s/@DATE@/$(date -u +%F)/" "$here/$id.metainfo.xml" \
     > "$share/metainfo/$id.metainfo.xml"
   for png in "$here"/icons/*.png; do
