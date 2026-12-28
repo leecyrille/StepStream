@@ -10,8 +10,10 @@
 //! as the others on such a GPU. A frame that is there before it is due is
 //! therefore made ready in [`STEPS`] steps, one for each frame of the game
 //! ([`crate::Renderer::prepare_video`]), in a second picture.
-
-use std::ops::Range;
+//!
+//! The upper and the lower half of the brightness are two layers of a
+//! texture: a Raspberry Pi has a unit of its own for copies, but only for
+//! those that fill a layer. Its 3D cores do the others.
 
 use crate::sprite::TextureId;
 use crate::stream::Ready;
@@ -51,30 +53,31 @@ impl Plane {
         at: u64,
         t: &wgpu::Texture,
     ) {
-        self.copy_rows(to, buffer, at, t, 0..self.size[1]);
+        self.copy_to_layer(to, buffer, at, t, 0);
     }
 
-    fn copy_rows(
+    /// Copies the whole of it to one `layer` of `t`.
+    fn copy_to_layer(
         &self,
         to: &mut wgpu::CommandEncoder,
         buffer: &wgpu::Buffer,
         at: u64,
         t: &wgpu::Texture,
-        rows: Range<u32>,
+        layer: u32,
     ) {
         let mut into = t.as_image_copy();
-        into.origin.y = rows.start;
+        into.origin.z = layer;
         to.copy_buffer_to_texture(
             wgpu::TexelCopyBufferInfo {
                 buffer,
                 layout: wgpu::TexelCopyBufferLayout {
-                    offset: at + u64::from(self.row()) * u64::from(rows.start),
+                    offset: at,
                     bytes_per_row: Some(self.row()),
-                    rows_per_image: Some(rows.len() as u32),
+                    rows_per_image: Some(self.size[1]),
                 },
             },
             into,
-            extent([self.size[0], rows.len() as u32]),
+            extent(self.size),
         );
     }
 }
@@ -92,6 +95,12 @@ pub(crate) fn planes([w, h]: [u32; 2]) -> [Plane; 3] {
     let plane = |size| Plane { size, bytes: 1 };
     let small = plane([w / 2, h / 2]);
     [plane([w, h]), small, small]
+}
+
+/// The upper or the lower half of a plane.
+fn half(Plane { size, bytes }: Plane) -> Plane {
+    let size = [size[0], size[1] / HALVES];
+    Plane { size, bytes }
 }
 
 /// The colours a video is shown in: a finished RGB colour for every
@@ -154,7 +163,7 @@ impl YuvPipeline {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("yuv"),
             entries: &[
-                texture(0, wgpu::TextureViewDimension::D2),
+                texture(0, wgpu::TextureViewDimension::D2Array),
                 texture(1, wgpu::TextureViewDimension::D2),
                 texture(2, wgpu::TextureViewDimension::D2),
                 texture(3, wgpu::TextureViewDimension::D3),
@@ -195,6 +204,9 @@ impl YuvPipeline {
         Self { pipeline, layout }
     }
 }
+
+/// Layers of the brightness.
+const HALVES: u32 = 2;
 
 /// Making a frame ready: half the brightness, the other half, the colour,
 /// and the picture from all three.
@@ -242,7 +254,13 @@ impl VideoScreen {
             })
         };
         let (d2, d3) = (wgpu::TextureDimension::D2, wgpu::TextureDimension::D3);
-        let planes = planes(size).map(|p| new(d2, extent(p.size), wgpu::TextureFormat::R8Unorm));
+        let [y, u, v] = planes(size);
+        let halves = wgpu::Extent3d {
+            depth_or_array_layers: HALVES,
+            ..extent(half(y).size)
+        };
+        let planes = [halves, extent(u.size), extent(v.size)]
+            .map(|s| new(d2, s, wgpu::TextureFormat::R8Unorm));
         let cube = wgpu::Extent3d {
             width: SIDE,
             height: SIDE,
@@ -304,11 +322,12 @@ impl VideoScreen {
             _ => 0,
         };
         let [y, u, v] = &from;
-        let half = y.size[1] / 2;
-        let mut rows = |rows| y.copy_rows(encoder, &frame.buffer, 0, &self.planes[0], rows);
         match done {
-            0 => rows(0..half),
-            1 => rows(half..y.size[1]),
+            0..HALVES => {
+                let (half, luma) = (half(*y), &self.planes[0]);
+                let at = half.room() * u64::from(done);
+                half.copy_to_layer(encoder, &frame.buffer, at, luma, done);
+            }
             2 => {
                 u.copy(encoder, &frame.buffer, y.room(), &self.planes[1]);
                 v.copy(encoder, &frame.buffer, y.room() + u.room(), &self.planes[2]);
@@ -395,8 +414,10 @@ mod tests {
             let mut screen = r.create_video(SIZE, &colors);
             let stream = r.upload_stream(2);
             for [u, v] in [[128, 128], [100, 150], [160, 110], [90, 120], [128, 200]] {
-                // Every brightness from left to right in one colour.
-                let mut frame: Vec<u8> = (0..60).flat_map(|_| 16..236).collect();
+                // Every brightness in one colour: from left to right in the
+                // upper half, from right to left in the lower one.
+                let mut frame: Vec<u8> = (0..30).flat_map(|_| 16..236).collect();
+                frame.extend((0..30).flat_map(|_| (16..236).rev()));
                 frame.extend([u; 110 * 30]);
                 frame.extend([v; 110 * 30]);
                 let upload = loop {
@@ -430,17 +451,17 @@ mod tests {
                 );
                 f.end().unwrap();
                 let shot = r.take_screenshot().unwrap();
-                for x in 0..220usize {
-                    let [cr, cg, cb] = rgb(16.0 + x as f32, u.into(), v.into());
+                for (x, y) in (0..220).flat_map(|x| [0, 20, 29, 30, 45].map(|y| (x, y))) {
+                    let luma = if y < 30 { 16 + x } else { 235 - x };
+                    let [cr, cg, cb] = rgb(luma as f32, u.into(), v.into());
                     let mut want = [cr, cg, cb, 255];
                     tone.apply_rgba8(&mut want);
-                    let at = (20 * 220 + x) * 4;
+                    let at = (y * 220 + x) * 4;
                     let got = &shot.data[at..at + 3];
                     for (g, w) in got.iter().zip(want) {
                         assert!(
                             g.abs_diff(w) <= 4,
-                            "brightness {brightness}, colour {u} {v}, luma {}: {got:?} for {want:?}",
-                            x + 16
+                            "brightness {brightness}, colour {u} {v}, luma {luma}, row {y}: {got:?} for {want:?}"
                         );
                     }
                 }

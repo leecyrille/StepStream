@@ -1553,7 +1553,9 @@ Video backgrounds (High tier, unless `video.song_background = visualizer_only`):
 - That work is spread over the game's frames before the video frame is due: half the brightness, the other half,
   the colour, then the picture, one step in each of the game's frames, in a second picture that is swapped in when
   its time comes. Done in one go, every ninth or so frame took 5.5 to 7 ms instead of 3.4 on an HD 630. Steps still
-  missing when the frame is due (slow screens, late frames) are done at once.
+  missing when the frame is due (slow screens, late frames) are done at once. The two halves are layers of one
+  texture: a Raspberry Pi 4 copies whole layers with a unit made for it, and anything less with its 3D cores,
+  which are what limits its frame rate.
 - A video that starts within 1 s of the music shows its first frame through the
   lead-in; one starting later shows the fallback until it starts.
 - Leaving the screen kills and reaps FFmpeg. Missing FFmpeg (logged once per run)
