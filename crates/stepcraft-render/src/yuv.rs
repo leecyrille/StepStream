@@ -5,6 +5,13 @@
 //! where the decoder and a GPU without memory of its own fight over the same
 //! memory. The GPU turns each frame into a picture once, through a table of
 //! finished colours, so that a tone map costs nothing on top.
+//!
+//! All of that in one go makes the game's frame it falls into twice as long
+//! as the others on such a GPU. A frame that is there before it is due is
+//! therefore made ready in [`STEPS`] steps, one for each frame of the game
+//! ([`crate::Renderer::prepare_video`]), in a second picture.
+
+use std::ops::Range;
 
 use crate::sprite::TextureId;
 use crate::stream::Ready;
@@ -36,6 +43,7 @@ impl Plane {
         u64::from(self.row()) * u64::from(self.size[1])
     }
 
+    /// Copies the whole of it from `at` in `buffer`.
     pub fn copy(
         &self,
         to: &mut wgpu::CommandEncoder,
@@ -43,17 +51,30 @@ impl Plane {
         at: u64,
         t: &wgpu::Texture,
     ) {
+        self.copy_rows(to, buffer, at, t, 0..self.size[1]);
+    }
+
+    fn copy_rows(
+        &self,
+        to: &mut wgpu::CommandEncoder,
+        buffer: &wgpu::Buffer,
+        at: u64,
+        t: &wgpu::Texture,
+        rows: Range<u32>,
+    ) {
+        let mut into = t.as_image_copy();
+        into.origin.y = rows.start;
         to.copy_buffer_to_texture(
             wgpu::TexelCopyBufferInfo {
                 buffer,
                 layout: wgpu::TexelCopyBufferLayout {
-                    offset: at,
+                    offset: at + u64::from(self.row()) * u64::from(rows.start),
                     bytes_per_row: Some(self.row()),
-                    rows_per_image: Some(self.size[1]),
+                    rows_per_image: Some(rows.len() as u32),
                 },
             },
-            t.as_image_copy(),
-            extent(self.size),
+            into,
+            extent([self.size[0], rows.len() as u32]),
         );
     }
 }
@@ -175,25 +196,37 @@ impl YuvPipeline {
     }
 }
 
-/// Where a video's frames are shown: `texture` holds the newest one
-/// ([`crate::Renderer::show_video`]).
+/// Making a frame ready: half the brightness, the other half, the colour,
+/// and the picture from all three.
+const STEPS: u32 = 4;
+
+/// Where a video's frames are shown ([`crate::Renderer::show_video`]). Free
+/// it with [`crate::Renderer::free_video`].
 pub struct VideoScreen {
-    /// The picture; free it with [`crate::Renderer::free_texture`].
-    pub texture: TextureId,
+    /// The picture on show and the one the next frame goes into.
+    pub(crate) pictures: [TextureId; 2],
+    views: [wgpu::TextureView; 2],
     size: [u32; 2],
     planes: [wgpu::Texture; 3],
     group: wgpu::BindGroup,
-    view: wgpu::TextureView,
+    /// The frame being made ready and its steps done.
+    next: Option<(u64, u32)>,
 }
 
 impl VideoScreen {
-    /// For frames of `size` drawn into `picture`, which `texture` names.
+    /// The newest frame shown.
+    pub fn texture(&self) -> TextureId {
+        self.pictures[0]
+    }
+
+    /// For frames of `size` drawn into `pictures`.
     pub(crate) fn new(
         (device, queue): (&wgpu::Device, &wgpu::Queue),
         pipeline: &YuvPipeline,
         sampler: &wgpu::Sampler,
         colors: &VideoColors,
-        (texture, picture, size): (TextureId, &wgpu::Texture, [u32; 2]),
+        pictures: [(TextureId, wgpu::Texture); 2],
+        size: [u32; 2],
     ) -> Self {
         let new = |dimension, size, format| {
             device.create_texture(&wgpu::TextureDescriptor {
@@ -245,17 +278,19 @@ impl VideoScreen {
             entries: &entries,
         });
         Self {
-            texture,
+            pictures: [pictures[0].0, pictures[1].0],
+            views: [view(&pictures[0].1), view(&pictures[1].1)],
             size,
             planes,
             group,
-            view: view(picture),
+            next: None,
         }
     }
 
-    /// Makes `frame` the picture. False if it has another size.
-    pub(crate) fn show(
-        &self,
+    /// Does the next step for `frame`, starting over if another one was being
+    /// made ready. False if there is nothing to do.
+    pub(crate) fn step(
+        &mut self,
         frame: &Ready,
         pipeline: &YuvPipeline,
         encoder: &mut wgpu::CommandEncoder,
@@ -264,15 +299,46 @@ impl VideoScreen {
         if frame.size != self.size || frame.buffer.size() != from.iter().map(Plane::room).sum() {
             return false;
         }
-        let mut at = 0;
-        for (p, t) in from.iter().zip(&self.planes) {
-            p.copy(encoder, &frame.buffer, at, t);
-            at += p.room();
+        let done = match self.next {
+            Some((n, done)) if n == frame.number => done,
+            _ => 0,
+        };
+        let [y, u, v] = &from;
+        let half = y.size[1] / 2;
+        let mut rows = |rows| y.copy_rows(encoder, &frame.buffer, 0, &self.planes[0], rows);
+        match done {
+            0 => rows(0..half),
+            1 => rows(half..y.size[1]),
+            2 => {
+                u.copy(encoder, &frame.buffer, y.room(), &self.planes[1]);
+                v.copy(encoder, &frame.buffer, y.room() + u.room(), &self.planes[2]);
+            }
+            3 => self.draw(pipeline, encoder),
+            _ => return false,
         }
+        self.next = Some((frame.number, done + 1));
+        true
+    }
+
+    /// All steps for `frame` are done.
+    pub(crate) fn is_ready(&self, frame: &Ready) -> bool {
+        self.next == Some((frame.number, STEPS))
+    }
+
+    /// Shows `frame` if it is ready.
+    pub(crate) fn flip(&mut self, frame: &Ready) {
+        if self.is_ready(frame) {
+            self.next = None;
+            self.pictures.swap(0, 1);
+            self.views.swap(0, 1);
+        }
+    }
+
+    fn draw(&self, pipeline: &YuvPipeline, encoder: &mut wgpu::CommandEncoder) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("video"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &self.view,
+                view: &self.views[1],
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
@@ -285,7 +351,6 @@ impl VideoScreen {
         pass.set_pipeline(&pipeline.pipeline);
         pass.set_bind_group(0, &self.group, &[]);
         pass.draw(0..3, 0..1);
-        true
     }
 }
 
@@ -323,11 +388,12 @@ mod tests {
             Err(RenderError::NoAdapter(_)) => return,
             Err(e) => panic!("renderer init failed: {e}"),
         };
+        let mut early = 0;
         for brightness in [1.0, 0.7, 0.45, 0.2] {
             let tone = ToneMap::for_brightness(brightness);
             let colors = VideoColors::new(|px| tone.apply_rgba8(px));
-            let screen = r.create_video(SIZE, &colors);
-            let stream = r.upload_stream(1);
+            let mut screen = r.create_video(SIZE, &colors);
+            let stream = r.upload_stream(2);
             for [u, v] in [[128, 128], [100, 150], [160, 110], [90, 120], [128, 200]] {
                 // Every brightness from left to right in one colour.
                 let mut frame: Vec<u8> = (0..60).flat_map(|_| 16..236).collect();
@@ -338,10 +404,21 @@ mod tests {
                         break f;
                     }
                 };
-                r.show_video(&upload, &screen);
+                // Another one that came to nothing.
+                if let Some(f) = stream.upload_video(SIZE, &vec![200; frame.len()]) {
+                    for _ in 0..early {
+                        r.prepare_video(&f, &mut screen);
+                    }
+                }
+                // At once, or some steps earlier.
+                for _ in 0..early {
+                    r.prepare_video(&upload, &mut screen);
+                }
+                early = (early + 1) % 6;
+                r.show_video(&upload, &mut screen);
                 r.request_screen_screenshot();
                 let mut f = r.begin_frame();
-                f.background(screen.texture, 1.0);
+                f.background(screen.texture(), 1.0);
                 // Something over it, as in the game.
                 f.shape(
                     Shape::White,
@@ -368,7 +445,7 @@ mod tests {
                     }
                 }
             }
-            r.free_texture(screen.texture);
+            r.free_video(screen);
         }
     }
 }

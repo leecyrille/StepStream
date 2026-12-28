@@ -924,41 +924,72 @@ impl Renderer {
     /// A place to show a video's frames of `size` (even width and height)
     /// in `colors`: black until the first one.
     pub fn create_video(&mut self, size: [u32; 2], colors: &VideoColors) -> VideoScreen {
-        let picture = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("video picture"),
-            size: wgpu::Extent3d {
-                width: size[0],
-                height: size[1],
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
+        let pictures = [(); 2].map(|()| {
+            let picture = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("video picture"),
+                size: wgpu::Extent3d {
+                    width: size[0],
+                    height: size[1],
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            });
+            (self.add_texture(picture.clone(), size, 1, true), picture)
         });
-        let texture = self.add_texture(picture.clone(), size, 1, true);
         VideoScreen::new(
             (&self.device, &self.queue),
             &self.yuv,
             &self.sampler,
             colors,
-            (texture, &picture, size),
+            pictures,
+            size,
         )
+    }
+
+    /// Frees what [`create_video`](Self::create_video) made.
+    pub fn free_video(&mut self, screen: VideoScreen) {
+        for t in screen.pictures {
+            self.free_texture(t);
+        }
+    }
+
+    /// Does a part of the work of [`show_video`](Self::show_video) for the
+    /// frame to show next, so that it isn't all done in one frame of the
+    /// game. Call it once for each of those.
+    pub fn prepare_video(&mut self, frame: &crate::Upload, screen: &mut VideoScreen) {
+        self.video_steps(frame, screen, 1);
     }
 
     /// Makes `frame` (of [`crate::FrameStream::upload_video`]) the picture of
     /// `screen`.
-    pub fn show_video(&mut self, frame: &crate::Upload, screen: &VideoScreen) {
-        let Some(f) = frame.ready() else { return };
+    pub fn show_video(&mut self, frame: &crate::Upload, screen: &mut VideoScreen) {
+        self.video_steps(frame, screen, u32::MAX);
+        if let Some(f) = frame.ready() {
+            screen.flip(f);
+        }
+    }
+
+    fn video_steps(&mut self, frame: &crate::Upload, screen: &mut VideoScreen, most: u32) {
+        let Some(f) = frame.ready().filter(|f| !screen.is_ready(f)) else {
+            return;
+        };
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("video"),
             });
-        if screen.show(f, &self.yuv, &mut encoder) {
+        let mut steps = 0;
+        while steps < most && screen.step(f, &self.yuv, &mut encoder) {
+            steps += 1;
+        }
+        if steps > 0 {
             self.queue.submit(Some(encoder.finish()));
         }
     }

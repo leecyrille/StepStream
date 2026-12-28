@@ -1516,10 +1516,14 @@ Video backgrounds (High tier, unless `video.song_background = visualizer_only`):
   copies no pixels; each frame the screen shows the newest frame due at
   the song clock: late frames are dropped (when far behind, every other frame isn't even copied
   so the decoder catches up), early ones held, so it never drifts.
-- The GPU turns a frame into colours once, when it is due (`stepcraft-render/src/yuv.rs`): through a table of
+- The GPU turns a frame into colours once (`stepcraft-render/src/yuv.rs`): through a table of
   64x64x64 finished colours, made when the video starts, which holds the tone map for the background brightness
   (the same curve as images) as well. FFmpeg making RGBA and the processor darkening it took about one of four
   cores on an i5-7500T, and memory the built-in graphics needed.
+- That work is spread over the game's frames before the video frame is due: half the brightness, the other half,
+  the colour, then the picture, one step in each of the game's frames, in a second picture that is swapped in when
+  its time comes. Done in one go, every ninth or so frame took 5.5 to 7 ms instead of 3.4 on an HD 630. Steps still
+  missing when the frame is due (slow screens, late frames) are done at once.
 - A video that starts within 1 s of the music shows its first frame through the
   lead-in; one starting later shows the fallback until it starts.
 - Leaving the screen kills and reaps FFmpeg. Missing FFmpeg (logged once per run)
