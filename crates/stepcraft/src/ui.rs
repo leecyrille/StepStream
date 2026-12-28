@@ -7,6 +7,8 @@
 use stepcraft_config::PlayMode;
 use stepcraft_render::{Align, Blend, Color, FontId, Frame, Rect, Shape, Sprite, TextStyle};
 
+use crate::app::Ctx;
+use crate::hints::Press;
 use crate::theme::{self, pal, player_color, Fonts};
 
 /// True if `p` (the pointer, canvas pixels) is inside `r`.
@@ -293,9 +295,24 @@ pub fn player_chips(
     x
 }
 
+/// Height of a [`keycap`].
+const CAP_H: f32 = 34.0;
+
+/// The width of a [`keycap`] and the size of its text.
+fn keycap_size(frame: &mut Frame<'_>, f: &Fonts, cap: Cap<'_>, min_w: f32) -> (f32, f32) {
+    match cap {
+        Cap::Text(t) => {
+            let px = if t.chars().count() > 6 { 15.0 } else { 18.0 };
+            let w = frame.measure_text(f.bold, t, px)[0];
+            ((w + 20.0).max(min_w), px)
+        }
+        _ => (min_w.max(88.0), 0.0),
+    }
+}
+
 /// A key cap 88 wide (or wider for long text) centred vertically on `cy`;
 /// returns its width. `filled` = pink START style.
-pub fn keycap(
+fn keycap(
     frame: &mut Frame<'_>,
     f: &Fonts,
     x: f32,
@@ -304,49 +321,98 @@ pub fn keycap(
     filled: bool,
     min_w: f32,
 ) -> f32 {
-    let h = 34.0;
-    let (w, text) = match cap {
-        Cap::Text(t) => {
-            let px = if t.chars().count() > 6 { 15.0 } else { 18.0 };
-            let tw = frame.measure_text(f.bold, t, px)[0];
-            ((tw + 20.0).max(min_w), Some((t, px)))
-        }
-        _ => (min_w.max(88.0), None),
-    };
-    let r = Rect::new(x, cy - h * 0.5, w, h);
+    let (w, px) = keycap_size(frame, f, cap, min_w);
+    let r = Rect::new(x, cy - CAP_H * 0.5, w, CAP_H);
     if filled {
         frame.round_rect(r, 10.0, pal().accent);
     } else {
         frame.round_border(r, 10.0, 2.0, pal().keycap);
     }
-    match (cap, text) {
-        (_, Some((t, px))) => label(
-            frame,
-            f.bold,
-            t,
-            x + w * 0.5,
-            cy,
-            px,
-            pal().text,
-            Align::Center,
-        ),
-        (Cap::UpDown, _) => {
-            tri(frame, [x + w * 0.5 - 13.0, cy], 14.0, Dir::Up, pal().text);
-            tri(frame, [x + w * 0.5 + 13.0, cy], 14.0, Dir::Down, pal().text);
-        }
-        (Cap::LeftRight, _) => {
-            tri(frame, [x + w * 0.5 - 13.0, cy], 14.0, Dir::Left, pal().text);
-            tri(
-                frame,
-                [x + w * 0.5 + 13.0, cy],
-                14.0,
-                Dir::Right,
-                pal().text,
-            );
-        }
-        _ => {}
+    let mid = x + w * 0.5;
+    let mut pair = |a, b| {
+        tri(frame, [mid - 13.0, cy], 14.0, a, pal().text);
+        tri(frame, [mid + 13.0, cy], 14.0, b, pal().text);
+    };
+    match cap {
+        Cap::Text(t) => label(frame, f.bold, t, mid, cy, px, pal().text, Align::Center),
+        Cap::UpDown => pair(Dir::Up, Dir::Down),
+        Cap::LeftRight => pair(Dir::Left, Dir::Right),
     }
     w
+}
+
+/// How a screen's key hints look.
+#[derive(Debug, Clone, Copy)]
+pub struct HintStyle {
+    /// Narrowest cap.
+    pub min_w: f32,
+    /// Between the cap and its words.
+    pub gap: f32,
+    /// Size and colour of the words.
+    pub px: f32,
+    pub color: Color,
+}
+
+impl HintStyle {
+    /// Along the bottom of the screens with a small footer.
+    pub fn small(color: Color) -> Self {
+        HintStyle {
+            min_w: 68.0,
+            gap: 10.0,
+            px: 19.0,
+            color,
+        }
+    }
+}
+
+/// A key hint from `x`: the cap, then what it does. A click on it does it
+/// ([`crate::hints`]). Returns where its words end.
+pub fn key_hint(
+    ctx: &Ctx,
+    frame: &mut Frame<'_>,
+    s: &HintStyle,
+    x: f32,
+    cy: f32,
+    (cap, filled, words): (Cap<'_>, bool, &str),
+) -> f32 {
+    let f = &ctx.fonts;
+    let cap_w = keycap_size(frame, f, cap, s.min_w).0;
+    let at = x + cap_w + s.gap;
+    let end = at + frame.measure_text(f.body, words, s.px)[0];
+    let key = Rect::new(x, cy - CAP_H * 0.5, cap_w, CAP_H);
+    hint_area(ctx, frame, cap, key, end);
+    keycap(frame, f, x, cy, cap, filled, s.min_w);
+    label(frame, f.body, words, at, cy, s.px, s.color, Align::Left);
+    end
+}
+
+/// Makes a key hint a button: the cap `key` and its words up to `end`. Draws
+/// the light under it while the mouse is there, so call it first.
+pub fn hint_area(ctx: &Ctx, frame: &mut Frame<'_>, cap: Cap<'_>, key: Rect, end: f32) {
+    let all = hint_box(key, end);
+    ctx.hints.add_cap(cap, key, all);
+    hint_light(ctx, frame, all);
+}
+
+/// [`hint_area`] for a cap that doesn't say what it presses, such as a key of
+/// the keyboard.
+pub fn hint_press(ctx: &Ctx, frame: &mut Frame<'_>, press: Press, key: Rect, end: f32) {
+    let all = hint_box(key, end);
+    ctx.hints.add(all, press);
+    hint_light(ctx, frame, all);
+}
+
+/// A little more than what is drawn: easier to hit.
+fn hint_box(key: Rect, end: f32) -> Rect {
+    let m = 6.0;
+    Rect::new(key.x - m, key.y - m, end - key.x + 2.0 * m, key.h + 2.0 * m)
+}
+
+/// The light under what a click would press.
+pub fn hint_light(ctx: &Ctx, frame: &mut Frame<'_>, r: Rect) {
+    if hit(ctx.pointer.pos, r) {
+        frame.round_rect(r, 12.0, Color::WHITE.with_alpha(0.16));
+    }
 }
 
 /// A small solid triangle (▲).

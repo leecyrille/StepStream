@@ -59,6 +59,7 @@ pub fn pressed(focus: &mut usize, n: usize, action: Action) -> Option<usize> {
 
 pub fn draw(ctx: &Ctx, frame: &mut Frame<'_>, c: &Card<'_>) {
     let f = &ctx.fonts;
+    ctx.hints.clear();
     frame.rect(Rect::new(0.0, 0.0, W, H), pal().background.with_alpha(0.85));
     let card = Rect::new((W - CARD_W) * 0.5, H * 0.5 - 280.0, CARD_W, 550.0);
     ui::card(frame, card, 36.0, pal().card, c.color, 4.0);

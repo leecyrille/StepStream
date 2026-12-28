@@ -40,6 +40,7 @@ pub mod cli;
 pub mod coinops;
 pub mod console;
 pub mod fps;
+pub mod hints;
 pub mod images;
 pub mod kiosk;
 pub mod launcher_logo;

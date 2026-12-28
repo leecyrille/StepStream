@@ -670,10 +670,11 @@ bindings). Back + Start quits from anywhere.
 
 ### Mouse, trackball and spinner
 Everything works with a mouse: click profiles, play modes, buttons, settings rows
-and wheel rows (click selects, click the selected row or double-click to play);
-right click is Back. The scroll wheel moves the song wheel one song per notch,
+and wheel rows (click selects, click the selected row or double-click to play).
+The key hints along the bottom are buttons too: click BACK, START or an arrow to do
+what it says. Right click is Back. The scroll wheel moves the song wheel one song per notch,
 accelerating on fast flicks; horizontal scroll changes group. The cursor hides
-after 2 s without moving and during songs.
+after 2 s without moving and while a song plays; paused, the mouse works.
 
 A trackball or spinner can drive the wheel like an arcade spinner: in Settings >
 Mice & spinner mark it (it is matched by USB VID/PID), then set speed, axis and

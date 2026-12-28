@@ -711,7 +711,6 @@ impl ProfileScreen {
     }
 
     fn draw_footer(&self, ctx: &Ctx, frame: &mut Frame<'_>) {
-        let f = &ctx.fonts;
         frame.rect(
             Rect::new(0.0, H - FOOT_H, W, FOOT_H),
             look::NEAR_BLACK.with_alpha(SHADE),
@@ -731,9 +730,7 @@ impl ProfileScreen {
         let cy = H - FOOT_H * 0.5;
         let mut x = MARGIN;
         for (cap, what) in items {
-            x += ui::keycap(frame, f, x, cy, cap, false, 68.0) + 12.0;
-            text(frame, f.body, what, x, cy, 22.0, WHITE, Align::Left);
-            x += frame.measure_text(f.body, what, 22.0)[0] + 40.0;
+            x = ui::key_hint(ctx, frame, &look::HINTS, x, cy, (cap, false, what)) + 40.0;
         }
     }
 }

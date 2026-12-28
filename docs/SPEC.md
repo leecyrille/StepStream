@@ -205,7 +205,8 @@ on the group list), Player profiles (see "Player profile screen"), Online leader
 docs/ONLINE.md). Filter and range are left out while searching and in the traditional
 menu. Each row names its keyboard and XInput shortcut from the live bindings. A "KEEP
 HOLDING FOR THE MENU" bar shows after 0.2 s; a shorter press still plays (Start acts on
-release). Player 1 only in multiplayer. Mouse: click the HOLD START hint, then a row.
+release). Player 1 only in multiplayer. Mouse: click the HOLD START hint, then a row; with
+several players, a player's place in the difficulty list picks that level for them.
 Code: `screens/wheel/menu.rs`.
 Footer hints name only the pad controls (arrows, START, START ×2, HOLD START, BACK) and
 follow what is selected or open; shortcuts are listed in the Start menu instead.
@@ -357,6 +358,9 @@ speed, "When you fail" (Lee, Dec 25) and FAST / SLOW (Lee, Dec 26). Code: `scree
   rows stacked; with 2-4 each player has a line (level, fail) and a place on the FAST / SLOW
   line, and all share the speed row, where
   P chips show who is on it (as on the Modifiers screen).
+- Mouse: the ends of a row are ◀ ▶ and the rest of it is ▶, "Practice this part" starts it, the
+  START and Hold lines are buttons, right click exits the song. After an automatic pause a click
+  anywhere goes on.
 - Level: difficulty, StepStream rating (at the song speed), pack level; any level the song has
   in this style. No row when the song has one level, or for a player whose song is over
   (fail "Immediately").
@@ -870,7 +874,8 @@ coach's moments and the lesson list are in [TRAINING.md](TRAINING.md); in short:
   player, Lessons once the speed limits are known (from songs or an assessment), else
   Assessment. Left/Right choose, on LESSONS Up/Down choose FULL AUTO (the default) or one of
   up to five suggested lessons, Start goes, Back returns to the wheel. Arrows, Start and Back
-  are enough everywhere; the mouse works in the hub and the summary.
+  are enough everywhere; the mouse works in the hub (a click on a lesson chooses it, another
+  starts it), the pause menu (right click leaves) and the summary.
 - **A run** is a chain of phrases of a few bars. The plan (`stepcraft-gameplay/src/training`)
   chooses the next one about 3.5 s before the current one ends, from how it is going, aiming
   at about 85% of steps hit. Steps are laid on the music's own beats; there is no life bar and no fail.
@@ -1209,7 +1214,8 @@ the banner (the whole logo, never cut off, on black), and one level chip per pla
   waits as long as you like (Lee, Dec 24: "you can wait there forever"); only
   autoplay goes to the song wheel by itself, after 6 s. Back (Esc) goes to the song
   wheel, not the launcher (Lee, Dec 24); Switch profile goes there. Mouse: click a tile to highlight it,
-  click it again to play; right click = Back.
+  click it again to play; on the highlighted tile, the upper or lower half of a player's level
+  makes it harder or easier; right click = Back (in Nonstop it ends the run, like Back).
 
 ### Player totals and the play log
 `profile.toml` `[players.<name>]` keeps each profile's `plays_total`,
@@ -1885,8 +1891,21 @@ all settings screens are mouse-friendly. The scroll wheel rips through the song 
 (accelerating with scroll speed). A specific mouse/trackball can be mapped by VID/PID
 (raw HID) to song-wheel spin, with an adjustable speed, so a trackball spins the wheel
 like an arcade spinner. Other mice keep normal behaviour. In Locked mode the mouse can
-still pick presets and songs but can't reach settings. In a song the mouse does nothing,
-except in a practice (see "Practice a section").
+still pick presets and songs but can't reach settings. While a song plays the mouse does
+nothing and the cursor is hidden, except in a practice (see "Practice a section"); paused, it
+works like everywhere else.
+Key hints (Lee, Dec 28: "make clicking the things like back on the bottom of the screen with a
+mouse work in all menus throughout the game"): every hint on screen, in a footer or on a card,
+is a button. A click does exactly what the key it shows does there, for the player the hint is
+about (else player 1): on "◀ ▶" or "▲ ▼" the half that is clicked, "START ×2" both presses,
+"HOLD START" and "HOLD BACK" the finished hold, without holding. The words count as part of the
+button, and it lights up under the mouse. Only arrows repeat while held. "HOLD ESC Quit" quits
+(not in a kiosk). Hints covered by a card don't work.
+How: a screen draws hints with `ui::key_hint` (or adds an area with `ctx.hints.add`), and
+`hints.rs` turns a click on one into the same input as the key, marked `Input::mouse`. So a new
+hint is clickable without more code, and nothing about a click is written twice. Draw every new
+key hint this way.
+Anything else that looks like a button is one too: if it has ◀ ▶, they can be clicked.
 Click and hold (Lee, Dec 20) repeats like a held key: after 0.4 s every 0.15 s,
 speeding up to every 0.03 s. Only things that step take repeats: ◀ ▶ steppers in
 Modifiers, the preset editor and Settings (where long holds jump in bigger steps), the
@@ -2263,7 +2282,8 @@ row, without cards. On the two speed rows the song's busiest part plays (see "Bu
 preview"). Up/Down change row (wrapping), Left/Right change a value or move
 along a stackable row, START toggles a stackable option, opens Advanced, readies
 on OK and otherwise jumps to OK; the song starts when everyone is ready; BACK
-un-readies, else returns to the wheel. Mouse: hover explains, click picks.
+un-readies, else returns to the wheel. Mouse: hover explains, click picks, for every player's
+column: the ends of a value are ◀ ▶, a click on a READY takes it back, and "NEW? TRY C150" sets it.
 Choices are saved to each player's preset on leaving (a preset two players share
 keeps P1's); the traditional menu keeps them per player until restart. Song speed
 is shared and never saved (see "Song speed").
