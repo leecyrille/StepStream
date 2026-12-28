@@ -1759,6 +1759,8 @@ frame used to fill the screen 2.7 times, all of it blended.
   another buffer (`stepcraft-render/src/instances.rs`). Before, the chip copied the list first, and on a Raspberry Pi 4
   (Dec 28) 42 of 241 frames came out without the background, whose pieces are the last in the list. A graphics card
   with its own memory still gets a copy.
+- The window's pictures have 8 bits per colour, like everything drawn into them. Mesa lists 10 bits first on a
+  Raspberry Pi 4, whose chip then works with twice as many bits per pixel.
 - When the driver calls the window's pictures suboptimal, they are made anew (`Renewal` in `renderer.rs`). A Wayland
   desktop asks for that once the game fills the screen: it can then show them as they are, instead of drawing each a
   second time, which took a third of a Raspberry Pi 4's graphics chip. After two tries that change nothing it stops.

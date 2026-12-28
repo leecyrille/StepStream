@@ -611,14 +611,7 @@ impl Renderer {
 
         if let Some(surface) = surface {
             let caps = surface.get_capabilities(&r.adapter);
-            // Prefer a non-sRGB format: colours are authored in sRGB and blended as-is,
-            // like StepMania; sRGB targets would wash them out.
-            let format = caps
-                .formats
-                .iter()
-                .copied()
-                .find(|f| !f.has_srgb_suffix())
-                .or_else(|| caps.formats.first().copied())
+            let format = window_format(&caps.formats)
                 .ok_or_else(|| RenderError::Surface("surface reports no formats".into()))?;
             let alpha_mode = caps
                 .alpha_modes
@@ -1982,6 +1975,21 @@ fn good_enough(gpu: wgpu::DeviceType, low_power: bool) -> bool {
     }
 }
 
+/// The pixels of the window's pictures.
+///
+/// Not sRGB: colours are authored in sRGB and blended as-is, like StepMania;
+/// sRGB targets would wash them out. And 8 bits per colour, like everything
+/// that is drawn: a Raspberry Pi 4 lists 10 bits first, and its chip then
+/// works with twice as many bits per pixel, on pictures that its display
+/// may not take as they are.
+fn window_format(all: &[wgpu::TextureFormat]) -> Option<wgpu::TextureFormat> {
+    use wgpu::TextureFormat::{Bgra8Unorm, Rgba8Unorm};
+    let mut plain = all.iter().filter(|f| !f.has_srgb_suffix());
+    let eight = |f: &&wgpu::TextureFormat| matches!(f, Bgra8Unorm | Rgba8Unorm);
+    let found = plain.clone().find(eight).or_else(|| plain.next());
+    found.or_else(|| all.first()).copied()
+}
+
 fn encoder(device: &wgpu::Device) -> wgpu::CommandEncoder {
     device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("frame"),
@@ -2602,6 +2610,19 @@ impl Frame<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn eight_bits_per_colour_come_first() {
+        use wgpu::TextureFormat::*;
+        let pick = |all: &[wgpu::TextureFormat]| window_format(all);
+        assert_eq!(
+            pick(&[Rgb10a2Unorm, Bgra8UnormSrgb, Bgra8Unorm]),
+            Some(Bgra8Unorm)
+        );
+        assert_eq!(pick(&[Bgra8UnormSrgb, Rgb10a2Unorm]), Some(Rgb10a2Unorm));
+        assert_eq!(pick(&[Bgra8UnormSrgb]), Some(Bgra8UnormSrgb));
+        assert_eq!(pick(&[]), None);
+    }
 
     #[test]
     fn a_driver_that_is_never_satisfied_is_left_alone() {
