@@ -259,6 +259,33 @@ fn build_stream(o: &Opened, render: RenderFn) -> std::result::Result<cpal::Strea
     }
 }
 
+/// Keeps a driver that repeats itself from filling the log: PulseAudio's ALSA
+/// plugin (in the Flatpak) reports one gap dozens of times.
+#[derive(Default)]
+struct ErrorLog {
+    last: Option<(String, Instant)>,
+    left_out: u32,
+}
+
+impl ErrorLog {
+    const AGAIN_AFTER: Duration = Duration::from_secs(10);
+
+    /// The line to log, if this error is worth one.
+    fn line(&mut self, error: &str, now: Instant) -> Option<String> {
+        if let Some((last, at)) = &self.last {
+            if last == error && now.duration_since(*at) < Self::AGAIN_AFTER {
+                self.left_out += 1;
+                return None;
+            }
+        }
+        self.last = Some((error.to_string(), now));
+        Some(match std::mem::take(&mut self.left_out) {
+            0 => error.to_string(),
+            n => format!("{error} (and {n} left out before this)"),
+        })
+    }
+}
+
 fn typed<T>(
     device: &cpal::Device,
     config: &StreamConfig,
@@ -273,6 +300,7 @@ where
         BufferSize::Fixed(n) => n as f64 / rate,
         BufferSize::Default => 0.010,
     };
+    let mut errors = ErrorLog::default();
     // Preallocated stereo scratch; grows only if the driver hands us a bigger buffer.
     let mut scratch: Vec<f32> = vec![0.0; 8192 * 2];
     device.build_output_stream(
@@ -317,7 +345,31 @@ where
                 }
             }
         },
-        |e| log::warn!("audio stream: {e}"),
+        move |e| {
+            if let Some(line) = errors.line(&e.to_string(), Instant::now()) {
+                log::warn!("audio stream: {line}");
+            }
+        },
         None,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_repeated_error_is_logged_once_in_a_while() {
+        let mut log = ErrorLog::default();
+        let start = Instant::now();
+        let at = |s: u64| start + Duration::from_secs(s);
+        assert_eq!(log.line("gap", at(0)).as_deref(), Some("gap"));
+        assert_eq!(log.line("gap", at(0)), None);
+        assert_eq!(log.line("gap", at(9)), None);
+        assert_eq!(
+            log.line("gap", at(10)).as_deref(),
+            Some("gap (and 2 left out before this)")
+        );
+        assert_eq!(log.line("unplugged", at(11)).as_deref(), Some("unplugged"));
+    }
 }

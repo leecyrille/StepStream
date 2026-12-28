@@ -200,7 +200,7 @@ So far only in virtual machines, on x86_64, with a simulated Xbox controller (De
 
 | | Batocera 43.1 | Ubuntu 26.04 desktop (GNOME, Wayland) |
 |---|---|---|
-| Install | the one command | the .deb by double-click, and the one command |
+| Install | the one command | the .deb by double-click, the one command, and the .flatpak |
 | Start and quit | from the Ports menu, with the pad | from the applications menu |
 | Kiosk that starts by itself | not tried | yes, with automatic login |
 | Play a song; training mode (newer than the release, from the main branch) | yes | yes |
