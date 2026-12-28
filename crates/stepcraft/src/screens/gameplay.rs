@@ -1505,7 +1505,8 @@ impl GameplayScreen {
     fn player_results(&self, ctx: &Ctx) -> Vec<PlayerResult> {
         self.players
             .iter()
-            .map(|p| {
+            .enumerate()
+            .map(|(i, p)| {
                 let mut life = p.life_trace.clone();
                 life.push(p.session.life.life() as f32);
                 // A fail that ended the song early: the graph still spans
@@ -1532,6 +1533,7 @@ impl GameplayScreen {
                     max_combo: p.session.score.max_combo(),
                     failed: p.session.life.is_failed(),
                     difficulty: p.picked.0,
+                    level_name: self.level_name(self.picked_chart(i)).into(),
                     meter: p.picked.1,
                     dropped_to: p.dropped_to,
                     changed_to: (!p.changes.is_empty()).then_some(p.chart.meter),
@@ -1962,6 +1964,13 @@ impl GameplayScreen {
             music_rate: self.tempo.start,
             ended_at_rate: self.tempo.changed().then_some(self.music_rate),
         }))
+    }
+
+    /// The name players see for a simfile chart.
+    pub(super) fn level_name(&self, chart: usize) -> &str {
+        let charts = &self.meta.summary.charts;
+        let chart = charts.iter().find(|c| c.index == chart);
+        chart.map_or("", |c| c.name())
     }
 
     /// The simfile chart player `p` (from 0) picked.

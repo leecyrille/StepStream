@@ -24,7 +24,7 @@ What good steps do:
 3. **Find this song's ideas.** Look at the music first: a rhythm in the riff, an echo, a word, a sound. Then run `python3 scripts/ideas.py`, which draws a few cards
    at random, and see which of them the song can carry. The draw is there because left alone you will write the same chart every time. Read
    [reference/songbook.md](reference/songbook.md) and don't take an idea that a recent song already owns. Write your choice down in the song's script.
-4. **Write the level you know best first** (usually Hard or Challenge), section by section, in the notation of `scripts/compose.py`:
+4. **Write the level you know best first** (usually Hard or Expert), section by section, in the notation of `scripts/compose.py`:
    `L.D. U.R. [LR]... l6...` is one bar of sixteen 16ths. Print the matching bars from step 1 next to you while you write.
    Use the numbers in [reference/patterns.md](reference/patterns.md) for the speed and the amount of everything.
 5. **Review and rewrite.** `python3 scripts/review.py song.ssc song.ogg --level Hard` lists awkward spots, crossovers, loud beats without a step, the strongest

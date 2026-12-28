@@ -74,6 +74,9 @@ impl GameplayScreen {
             }
         }
         let s = &self.meta.summary;
+        // The level's own name ("Expert+"), where it has one.
+        let named = s.charts.iter().find(|c| c.index == chart);
+        let name = named.and_then(|c| c.own_name.as_deref());
         Some(Play {
             body: json!({
                 "v": 1,
@@ -93,6 +96,7 @@ impl GameplayScreen {
                 "title": s.title,
                 "artist": s.artist,
                 "difficulty": p.picked.0.as_str(),
+                "name": name,
                 "meter": p.picked.1,
             }),
         })

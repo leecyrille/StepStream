@@ -49,6 +49,15 @@ def put(src, dst, levels):
     assert done == set(levels), ('not in the file', set(levels) - done); open(dst, 'w', encoding='utf-8', newline='').write(''.join(part))
 
 
+def add(src, dst, name, title, meter, r, credit=''):
+    """Copies a song file and adds one more level at its end; every byte before it stays. For a level above Challenge, or above a level that is already
+    in the Edit slot: name 'Edit' and its own title, which is how games tell several Edit levels apart. A level with that title is replaced."""
+    s = open(src, encoding='utf-8', newline='').read(); nl = '\r\n' if '\r\n' in s else '\n'; part = re.split(r'(?=#NOTEDATA:)', s); own = f'#DESCRIPTION:{title};'
+    part = [p for p in part if own not in p or f'#DIFFICULTY:{name};' not in p]; x = ['#NOTEDATA:;'] + [f'#CHARTNAME:{title.split()[0]};', '#STEPSTYPE:dance-single;', own]
+    x += [f'#DIFFICULTY:{name};', f'#METER:{meter};', '#RADARVALUES:;'] + [f'#CREDIT:{credit};'] * bool(credit) + ['#NOTES:', notes(r, max(i.slot + i.hold for i in r) // 16 * 16 + 15) + ';', '']
+    open(dst, 'w', encoding='utf-8', newline='').write(''.join(part).rstrip() + nl * 2 + '\n'.join(x).replace('\n', nl))
+
+
 def new(path, head, pins, sections, levels):
     """Writes a new song file. head: [(tag, value), ...] with MUSIC. pins: [(beat, seconds), ...], the E0 that listen.py prints, from beat 0.
     sections: [(first bar, name), ...]. levels: [(name, meter, rows), ...], names Beginner, Easy, Medium, Hard, Challenge, and Edit for a sixth one."""

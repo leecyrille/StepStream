@@ -588,7 +588,10 @@ pub fn clip_chart(
     }
     charts
         .iter()
-        .find(|c| c.style == style && c.difficulty.as_str().eq_ignore_ascii_case(want))
+        .find(|c| {
+            let named = [c.difficulty.as_str(), c.name()];
+            c.style == style && named.iter().any(|n| n.eq_ignore_ascii_case(want))
+        })
         .map(|c| c.index)
 }
 
@@ -1076,7 +1079,7 @@ impl Capture {
                     .charts
                     .iter()
                     .find(|c| c.index == chart)
-                    .map(|c| format!("{} {}", c.difficulty.as_str(), c.meter))
+                    .map(|c| format!("{} {}", c.name(), c.meter))
                     .unwrap_or_default()
             })
             .collect();
