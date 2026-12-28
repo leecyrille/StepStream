@@ -50,6 +50,9 @@ pub struct TextStyle {
     /// rasterized at `px`: for text that pops, so an animation doesn't
     /// rasterize (and blur) every size on the way.
     pub zoom: f32,
+    /// Letter-spaced: this much more between letters, which stand each on
+    /// their own (no kerning, outlined one by one).
+    pub spacing: Option<f32>,
 }
 
 /// A softened glyph: grown by `grow` pixels all round, then blurred to fade
@@ -73,6 +76,7 @@ impl Default for TextStyle {
             soft: None,
             additive: false,
             zoom: 1.0,
+            spacing: None,
         }
     }
 }
@@ -113,6 +117,12 @@ impl TextStyle {
     /// Builder: draw `zoom` times bigger about the anchor.
     pub fn zoom(mut self, zoom: f32) -> Self {
         self.zoom = zoom;
+        self
+    }
+
+    /// Builder: letter-spaced by `spacing` canvas pixels.
+    pub fn spacing(mut self, spacing: f32) -> Self {
+        self.spacing = Some(spacing);
         self
     }
 
@@ -382,16 +392,16 @@ impl TextSystem {
         self.sizes.get_mut().next_frame();
     }
 
-    /// `text`'s letters with their places around its anchor, laid out at
-    /// `px` canvas pixels, the glyphs rasterized (blurred by `soft`) at
+    /// `text`'s letters with their places around its anchor, laid out as
+    /// `style` says, the glyphs rasterized (blurred by `soft`) at
     /// `screen_px`. Blank ones are left out.
     pub fn letters(
         &mut self,
         packer: &mut ShelfPacker,
         id: FontId,
         text: &str,
-        [px, screen_px]: [f32; 2],
-        align: Align,
+        style: &TextStyle,
+        screen_px: f32,
         soft: Option<Soft>,
     ) -> &[Letter] {
         if self.fonts.get(id.0 as usize).is_none() {
@@ -403,9 +413,10 @@ impl TextSystem {
         }
         let key = Key {
             font: id.0,
-            px: [px, screen_px],
-            align,
+            px: [style.px, screen_px],
+            align: style.align,
             soft,
+            spacing: style.spacing,
         };
         self.request_for(id, text);
         let Self {
@@ -422,11 +433,15 @@ impl TextSystem {
         };
         runs.get(key, text, || {
             let mut out = Vec::with_capacity(text.len());
-            layout(chain, text, px, align, |font, index, pen| {
+            let mut emit = |font, index, pen| {
                 let f = &chain.fonts[font as usize];
                 let g = glyphs.get(packer, FontId(font), f, index, screen_px, soft);
                 out.extend(g.map(|glyph| Letter { glyph, pen }));
-            });
+            };
+            match style.spacing {
+                Some(s) => layout_spaced(chain, text, style.px, style.align, s, emit),
+                None => layout(chain, text, style.px, style.align, &mut emit),
+            }
             out
         })
     }
@@ -438,6 +453,7 @@ impl TextSystem {
             px: [px, 0.0],
             align: Align::Left,
             soft: None,
+            spacing: None,
         };
         let make = || measure_chain(self.chain(id), text, px);
         *self.sizes.borrow_mut().get(key, text, make)
@@ -859,6 +875,35 @@ pub fn layout(
             &mut w,
         );
         baseline += lh;
+    }
+}
+
+/// [`layout`] of one letter-spaced line: every letter has its own width and
+/// `spacing` canvas pixels after it.
+pub fn layout_spaced(
+    chain: FontChain<'_>,
+    text: &str,
+    px: f32,
+    align: Align,
+    spacing: f32,
+    mut emit: impl FnMut(u16, u16, [f32; 2]),
+) {
+    let (px, k) = raster(px);
+    let y = ascent(chain.primary(), px) * k;
+    let step = |(font, index): (u16, u16)| {
+        let m = chain.fonts[font as usize].metrics_indexed(index, px);
+        m.advance_width * k + spacing
+    };
+    let picked = || text.chars().map(|c| chain.pick(c));
+    let width = || picked().map(step).sum::<f32>() - spacing;
+    let mut x = match align {
+        Align::Left => 0.0,
+        Align::Center => -width() * 0.5,
+        Align::Right => -width(),
+    };
+    for (font, index) in picked() {
+        emit(font, index, [x, y]);
+        x += step((font, index));
     }
 }
 

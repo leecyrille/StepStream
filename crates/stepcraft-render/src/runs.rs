@@ -16,6 +16,7 @@ pub(crate) struct Key {
     pub px: [f32; 2],
     pub align: Align,
     pub soft: Option<Soft>,
+    pub spacing: Option<f32>,
 }
 
 /// A letter with its place relative to the text's anchor: the pen on the
@@ -98,6 +99,10 @@ fn hash(key: &Key, text: &str) -> u64 {
         .map_or(0, |s| 1 << 16 | u64::from(s.grow) << 8 | u64::from(s.blur));
     let mut h = mix(a << 32 | b, u64::from(key.font) << 32 | soft);
     h = mix(h, (text.len() as u64) << 8 | key.align as u64);
+    h = mix(
+        h,
+        key.spacing.map_or(0, |s| 1 << 32 | u64::from(s.to_bits())),
+    );
     for c in text.as_bytes().chunks(8) {
         let mut v = [0; 8];
         v[..c.len()].copy_from_slice(c);
@@ -137,6 +142,7 @@ mod tests {
             px: [20.0, 40.0],
             align: Align::Left,
             soft: None,
+            spacing: None,
         };
         let mut runs = Runs::new();
         assert_eq!(*runs.get(key, "SCORE", || 1), 1);

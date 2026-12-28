@@ -12,6 +12,7 @@ use crate::color::Color;
 use crate::error::{RenderError, Result};
 use crate::math::{Letterbox, Rect, UvRect};
 use crate::notefield::{build_notefield, NotefieldView};
+use crate::runs::Letter;
 use crate::shapes::{build_shapes, Image, Shape, ShapeTable};
 use crate::simplify;
 use crate::sprite::{BatchKind, Blend, DrawList, Instance, Shader, Sprite, TextureId};
@@ -2282,7 +2283,7 @@ impl Frame<'_> {
             draw,
             ..
         } = &mut *self.r;
-        let letters = ts.letters(packer, font, text, [style.px, px], style.align, soft);
+        let letters = ts.letters(packer, font, text, style, px, soft);
         let snap = text::snap(style.px, snap);
         let (s, c) = if angle == 0.0 {
             (0.0, 1.0)
@@ -2296,13 +2297,20 @@ impl Frame<'_> {
             Blend::Alpha
         };
         let z = style.zoom;
-        let mut pass = |offset: [f32; 2], color: Color| {
+        let mut pass = |letters: &[Letter], offset: [f32; 2], color: Color| {
             for l in letters {
                 let gl = &l.glyph;
-                let x = snap(pos[0] + l.pen[0]);
+                // Spaced letters grow about their own left edges.
+                let own = if style.spacing.is_some() {
+                    l.pen[0]
+                } else {
+                    0.0
+                };
+                let edge = pos[0] + own * z;
+                let x = snap(edge + (l.pen[0] - own));
                 let baseline = snap(pos[1] + l.pen[1]);
                 let at = rot([
-                    (x + (gl.xmin + gl.w * 0.5) * k - pos[0]) * z,
+                    (x + (gl.xmin + gl.w * 0.5) * k - edge) * z + own * z,
                     (baseline + (gl.h * 0.5 - gl.top) * k - pos[1]) * z,
                 ]);
                 let center = [pos[0] + offset[0] + at[0], pos[1] + offset[1] + at[1]];
@@ -2313,25 +2321,32 @@ impl Frame<'_> {
                 );
             }
         };
-        if let Some((color, off)) = style.shadow {
-            pass(rot(off), color);
-        }
-        if let Some((color, w)) = style.outline {
-            const DIRS: [[f32; 2]; 8] = [
-                [1.0, 0.0],
-                [0.707, 0.707],
-                [0.0, 1.0],
-                [-0.707, 0.707],
-                [-1.0, 0.0],
-                [-0.707, -0.707],
-                [0.0, -1.0],
-                [0.707, -0.707],
-            ];
-            for d in DIRS {
-                pass([d[0] * w, d[1] * w], color);
+        const DIRS: [[f32; 2]; 8] = [
+            [1.0, 0.0],
+            [0.707, 0.707],
+            [0.0, 1.0],
+            [-0.707, 0.707],
+            [-1.0, 0.0],
+            [-0.707, -0.707],
+            [0.0, -1.0],
+            [0.707, -0.707],
+        ];
+        // Spaced letters are drawn one after the other.
+        let at_once = match style.spacing {
+            Some(_) => 1,
+            None => letters.len().max(1),
+        };
+        for letters in letters.chunks(at_once) {
+            if let Some((color, off)) = style.shadow {
+                pass(letters, rot(off), color);
             }
+            if let Some((color, w)) = style.outline {
+                for d in DIRS {
+                    pass(letters, [d[0] * w, d[1] * w], color);
+                }
+            }
+            pass(letters, [0.0, 0.0], style.color);
         }
-        pass([0.0, 0.0], style.color);
     }
 
     /// Rasterize `text`'s glyphs now, drawing nothing, so their first real
