@@ -32,3 +32,9 @@ name (docs/SPEC.md "Presets a song asks for"). Edit the `.milk` files directly: 
 shader draws the 3D scene over the fading last frame, the `comp_` shader adds the glow. In the scene, `train` is loop work:
 call it in one loop only, or the first load takes seconds longer. projectM falls back to a plain picture without a word if a shader has an
 error, so look at the result. `flat` is one word to avoid as a variable name: it is reserved in GLSL.
+
+`Black ship` and `Cthulhu` are for The Last Watch of the Emma. They light and bend the pictures in `presets/textures`, which
+were rendered from sculptures made for StepStream by code in Blender (same MIT licence). Every picture holds values, not colours: `_light` is
+light from the left, the right and above (for the ship: from behind, lightning, its lamps), as square roots; `_shape` is outline,
+depth and the glow of the eyes (for the ship: outline, nearness to it, haze of its lamps); `stepstream_tentacle` is the slope of
+the skin along ten half-widths of an arm. `mid`, `bass`, `treb` and `vol` are names projectM has taken in shaders.

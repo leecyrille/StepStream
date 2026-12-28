@@ -45,7 +45,8 @@ A song can call up visualizer presets at certain beats. Add a line like this in 
 `#STEPSTREAMPRESETS:128=Train,160=;`
 
 It shows the preset named Train from beat 128, then goes back to the usual ones at beat 160. Use the
-file name of any preset you have, or one of the two that come with the game: `Train` and `Train tunnel`.
+file name of any preset you have, or one of the four that come with the game: `Train`, `Train tunnel`,
+`Black ship` and `Cthulhu`.
 StepMania and ITGmania skip this line too.
 
 ## Use songs you already have

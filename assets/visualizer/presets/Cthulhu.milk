@@ -1,0 +1,247 @@
+MILKDROP_PRESET_VERSION=201
+PSVERSION=3
+PSVERSION_WARP=3
+PSVERSION_COMP=3
+[preset00]
+// A vast Cthulhu wakes, looms and speaks, its arms flailing out of black smoke.
+// Timed to The Last Watch of the Emma: eyes at once, the face over six seconds, "And you
+// knocked" at 15 s, the chant from 31 s. Drawn for StepStream; MIT licence, like the game.
+fRating=5.000
+fGammaAdj=1.000
+fDecay=1.000
+fVideoEchoZoom=1.000
+fVideoEchoAlpha=0.000
+nWaveMode=0
+bTexWrap=0
+fWaveAlpha=0.000
+zoom=1.000
+rot=0.000
+warp=0.000
+sx=1.000
+sy=1.000
+ob_a=0.000
+ib_a=0.000
+nMotionVectorsX=0.000
+nMotionVectorsY=0.000
+mv_a=0.000
+b1n=0.000
+b1x=1.000
+b1ed=0.000
+per_frame_1=dt = min(max(time - was, 0.001), 0.1);
+per_frame_2=life = if(above(time - was, 1), 0, life + dt);
+per_frame_3=was = time;
+per_frame_4=loud = loud + (min(bass_att * 0.6 + mid_att * 0.4, 2) - loud) * min(1, dt * 3);
+per_frame_5=voice = voice + (min(mid * 0.7 + treb * 0.3, 2.2) - voice) * min(1, dt * 9);
+per_frame_6=since = since + dt;
+per_frame_7=level = max(level - dt * 1.1, 1.05);
+per_frame_8=beat = above(bass, level) * above(since, 0.34);
+per_frame_9=since = if(beat, 0, since);
+per_frame_10=level = if(beat, max(bass * 1.05, 1.2), level);
+per_frame_11=kick = if(beat, 1, kick * exp(-dt * 5.5));
+per_frame_12=count = count + beat;
+per_frame_13=q1 = life;
+per_frame_14=q3 = kick;
+per_frame_15=q6 = loud;
+per_frame_16=q7 = voice;
+per_frame_17=q9 = dt * 60;
+per_frame_18=
+per_frame_19=wake = min(max((life - 0.4) / 2.2, 0), 1);
+per_frame_20=rise = min(max((life - 1.2) / 5.0, 0), 1); rise = rise * rise * (3 - 2 * rise);
+per_frame_21=near = min(max((life - 5) / 10, 0), 1);
+per_frame_22=knock = above(life, 15.0) * exp(-max(life - 15.0, 0) * 1.7);
+per_frame_23=wild = min(max((life - 15.0) / 1.6, 0), 1);
+per_frame_24=rage = min(max((life - 30.6) / 2.0, 0), 1);
+per_frame_25=flash = max(flash * exp(-dt * 7), beat * above(rand(100), 78 - 25 * rage) * rise);
+per_frame_26=flash = max(flash, above(life, 15.0) * below(life, 15.12));
+per_frame_27=flail = flail + dt * (0.55 + 0.35 * loud + 1.0 * wild + 0.9 * rage + 1.6 * kick * wild + 3 * knock);
+per_frame_28=q2 = flail;
+per_frame_29=size = 1.18 + 0.27 * near + 0.38 * wild + 0.10 * sin(life * 0.55) + 0.12 * rage * sin(life * 0.9) + 0.40 * knock + 0.05 * kick;
+per_frame_30=q12 = size;
+per_frame_31=q10 = 0.05 * sin(life * 0.43) + 0.02 * knock * sin(life * 57) + 0.012 * rage * kick * sin(life * 49);
+per_frame_32=q11 = -0.62 * (1 - rise) + 0.03 * sin(life * 0.61) - 0.10 * size + 0.02 * knock * sin(life * 71);
+per_frame_33=q13 = sin(life * 0.47) * 0.11 + 0.05 * sin(life * 1.13) * wild;
+per_frame_34=q14 = 0.05 * sin(life * 0.37 + 1) + 0.05 * knock;
+per_frame_35=q15 = wake * (0.80 + 0.35 * voice + 0.35 * kick + 1.2 * knock) * (1 - 0.92 * exp(-pow((life % 6.3 - 5.6) * 9, 2)) * above(life, 7) * (1 - rage));
+per_frame_36=q16 = rise;
+per_frame_37=q17 = 0.18 * min(max((life - 3) / 6, 0), 1) + 0.32 * near + 0.60 * wild;
+per_frame_38=q18 = rage * (0.35 + 0.35 * kick) + 0.5 * knock;
+per_frame_39=q19 = rage;
+per_frame_40=q20 = flash;
+per_frame_41=q21 = 0.55 + 0.45 * sin(life * 0.83);
+per_frame_42=q22 = 0.55 + 0.45 * sin(life * 0.83 + 2.6);
+per_frame_43=q23 = wild;
+per_frame_44=q24 = 0.010 * sin(life * 0.31) + 0.012 * rage * sin(life * 0.77);
+warp_1=`sampler sampler_stepstream_cthulhu_light;
+warp_2=`sampler sampler_stepstream_cthulhu_shape;
+warp_3=`sampler sampler_stepstream_tentacle;
+warp_4=`shader_body
+warp_5=`{
+warp_6=`  float asp = texsize.x * texsize.w;
+warp_7=`  float2 p = (uv - 0.5) * float2(2 * asp, -2);
+warp_8=`  float2 eyes = float2(q10, q11 + 0.21 * q12);
+warp_9=`
+warp_10=`  // Black smoke: the last frame drifts outward, curling.
+warp_11=`  float4 n1 = tex2D(sampler_noise_hq, uv * float2(0.55, 0.32) + float2(q1 * 0.013, -q1 * 0.021));
+warp_12=`  float4 n2 = tex2D(sampler_noise_hq, uv * float2(1.7, 1.0) + float2(-q1 * 0.031, q1 * 0.027) + n1.xy * 0.2);
+warp_13=`  float2 off = p - eyes;
+warp_14=`  float2 curl = (n1.xy - 0.5) * 0.010 + (n2.yz - 0.5) * 0.006;
+warp_15=`  float2 back = off * (0.0075 + 0.013 * q3 + 0.03 * q18 * q3) + float2(-off.y, off.x) * q24 + curl * (1 + q23);
+warp_16=`  float3 old = tex2D(sampler_main, uv - back * float2(0.5 / asp, -0.5) * q9).xyz;
+warp_17=`  old = lerp(old, old.yzx, 0.012 * q9);
+warp_18=`  float3 light = max(old - 0.004 * q9, 0) * pow(0.945, q9);
+warp_19=`
+warp_20=`  // What is behind it: a sick glow, and lightning in the cloud.
+warp_21=`  float cloud = saturate(n1.x * 0.9 + n2.x * 0.5 - 0.45);
+warp_22=`  float halo = exp(-dot(off, off) * 0.55);
+warp_23=`  float3 sick = lerp(float3(0.10, 0.62, 0.34), float3(0.46, 0.05, 0.10), q19 * 0.75);
+warp_24=`  float3 deep = float3(0.13, 0.05, 0.30);
+warp_25=`  float3 c = (sick * halo * (0.30 + 0.25 * q3) + deep * 0.16) * cloud * cloud * (0.35 + 0.65 * q16);
+warp_26=`  c += float3(0.42, 0.85, 0.80) * q20 * cloud * (0.25 + halo);
+warp_27=`  float solid = 0;
+warp_28=`
+warp_29=`  // The arms bend a little with the water. What they need: place on the skin
+warp_30=`  // (along, across), which way the arm points there, how thick it is. From
+warp_31=`  // front to back, and nothing is worked out behind what already hides it.
+warp_32=`  float2 w = p + float2(sin(p.y * 2.6 + q2 * 1.1), sin(p.x * 2.2 - q2 * 0.9)) * (0.05 + 0.06 * q23);
+warp_33=`  float2 hit = 0, way = 0;
+warp_34=`  float hold = 0, shade = 1, thick = 0, dim = 1;
+warp_35=`
+warp_36=`  // Eight whip about in front of the face.
+warp_37=`  for (int i = 0; i < 8; i++) {
+warp_38=`    float4 h = frac(float4(0.754, 0.569, 0.618, 0.445) * (i * 1.7 + 1.3));
+warp_39=`    float side = i % 2 == 0 ? 1 : -1;
+warp_40=`    float2 from = i > 2 ? float2(side * (0.10 + 0.19 * (i - 2)) * asp, -1.22) : float2(side * (i == 0 ? 0.62 : 1.12) * asp, i == 0 ? 1.28 : 0.30 - 0.9 * h.y);
+warp_41=`    float2 q = w - from;
+warp_42=`    float len = ((i > 2 ? 0.95 : 1.05) + 0.55 * h.x) * saturate(q17 * 1.15 - 0.10 * h.y) + 0.001;
+warp_43=`    float r = length(q) + 0.0001;
+warp_44=`    float left = 1 - r / len;
+warp_45=`    if (left > 0.004) {
+warp_46=`      float2 axis = normalize(float2(side * (i > 2 ? 0.62 : 0.42) * asp, i > 2 ? 0.1 : -0.25) + (h.zw - 0.5) * 0.4 - from);
+warp_47=`      q = float2(q.x * axis.y - q.y * axis.x, dot(q, axis));
+warp_48=`      float amp = 0.36 + 0.24 * q23, k = 3.4 + 1.6 * h.w, ph = q2 * (1.25 + 0.7 * h.z) + i * 2.4;
+warp_49=`      float sw = sin(ph - r * k), cw = cos(ph - r * k), slow = 0.45 * sin(ph * 0.37 + i);
+warp_50=`      float slope = (sw - cw * k * r) * amp + 2 * slow * r;
+warp_51=`      float wide = (0.115 + 0.085 * h.y) * sqrt(left) * (0.55 + 0.45 * left) + 0.0001;
+warp_52=`      float v = (atan2(q.x, q.y) - sw * amp * r - slow * r * r) * r / (sqrt(1 + slope * slope * r * r * 0.7) * wide);
+warp_53=`      if (abs(v) < 1) {
+warp_54=`        hit = float2(-log(left) * len * 0.62, v);
+warp_55=`        float2 g = normalize(q + float2(q.y, -q.x) * slope * 0.5);
+warp_56=`        way = float2(g.x * axis.y + g.y * axis.x, g.y * axis.y - g.x * axis.x);
+warp_57=`        hold = 1; thick = wide; dim = 1 - 0.04 * i;
+warp_58=`        break;
+warp_59=`      }
+warp_60=`      shade *= 1 - 0.75 * smoothstep(1.9, 1.0, abs(v)) * saturate(wide * 12);
+warp_61=`    }
+warp_62=`  }
+warp_63=`
+warp_64=`  float3 bare = 0;
+warp_65=`  float m0 = 0;
+warp_66=`  // The face. Depth turns it, the beard writhes, the skull swells and sinks.
+warp_67=`  float2 f = (p - float2(q10, q11)) / q12;
+warp_68=`  f *= 1 + 0.014 * sin(q1 * 1.9 + f.y * 2.0) - 0.02 * q3;
+warp_69=`  float low = smoothstep(0.02, -0.75, f.y);
+warp_70=`  float hum = 0.6 + 0.5 * q7;
+warp_71=`  f.x += low * (0.050 * sin(f.y * 8.0 + q2 * 2.3 + f.x * 3.5) + 0.026 * sin(f.y * 17.0 - q2 * 3.6 + f.x * 8.0) * hum);
+warp_72=`  f.y += low * 0.040 * sin(f.x * 9.0 + q2 * 2.0) * hum;
+warp_73=`  f += (n2.zw - 0.5) * (0.006 + 0.030 * q18);
+warp_74=`  float2 t = f * float2(0.5, -0.5) + 0.5;
+warp_75=`  if (hold < 0.5 && max(abs(f.x), abs(f.y)) < 1.0) {
+warp_76=`    float turn = tex2D(sampler_stepstream_cthulhu_shape, t).y - 0.45;
+warp_77=`    t += turn * float2(q13, q14);
+warp_78=`    float3 s = tex2D(sampler_stepstream_cthulhu_shape, t).xyz;
+warp_79=`    float3 l = tex2D(sampler_stepstream_cthulhu_light, t).xyz;
+warp_80=`    l *= l * float3(1.15, 1.15, 2.3);
+warp_81=`    s.z *= s.z;
+warp_82=`    float3 slime = lerp(float3(0.16, 1.0, 0.52), float3(0.95, 0.10, 0.10), q19 * 0.8);
+warp_83=`    float oil = q1 * 0.09 + turn * 2.2 + n1.z;
+warp_84=`    float3 sheen = saturate(0.5 + 0.5 * cos(6.2832 * (oil + float3(0.0, 0.33, 0.55))));
+warp_85=`    float3 k = slime * l.x * (0.25 + 1.05 * q21) + lerp(float3(0.06, 0.62, 0.66), float3(0.24, 0.05, 0.40), 0.5 + 0.5 * sin(q1 * 0.4)) * l.y * (0.25 + 1.05 * q22);
+warp_86=`    k += float3(0.20, 0.50, 0.46) * l.z * (0.20 + 0.18 * q3);
+warp_87=`    k += sheen * (l.x + l.y + l.z * 0.4) * (0.10 + 0.25 * q18);
+warp_88=`    k *= 0.25 + 0.75 * q16;
+warp_89=`    k += float3(0.62, 0.95, 0.90) * (l.x * 0.5 + l.y * 0.5 + l.z * 0.8) * q20 * 0.75;
+warp_90=`    k += (float3(1.0, 0.10, 0.015) * s.z + float3(1.0, 0.62, 0.16) * s.z * s.z * 0.9) * q15 * 1.5 + float3(0.8, 0.05, 0.01) * pow(s.z, 0.6) * q15 * 0.10;
+warp_91=`    float m = smoothstep(0.25, 0.75, s.x) * smoothstep(0.0, 0.6, q16 + 0.25);
+warp_92=`    bare = k;
+warp_93=`    m0 = m;
+warp_94=`  }
+warp_95=`
+warp_96=`  // Four great arms coil in from outside, behind the head: two on each side.
+warp_97=`  if (hold < 0.5 && m0 < 0.99) for (int j = 0; j < 2; j++) {
+warp_98=`    float side = p.x > 0 ? 1 : -1, flip = j == 0 ? 1 : -1, id = j * 2 + side;
+warp_99=`    float2 q = w - float2(side * (0.76 + 0.09 * sin(q2 * 0.33 + id)) * asp, flip * (0.46 + 0.06 * side) + 0.10 * sin(q2 * 0.41 + id * 2.0) + flip * (1 - saturate(q17 * 2.5)) * 1.6);
+warp_100=`    q *= float2(side, flip);
+warp_101=`    float b = 0.30 + 0.07 * sin(q2 * 0.71 + id * 1.7);
+warp_102=`    float r = length(q) + 0.0001;
+warp_103=`    float a = atan2(q.y, q.x) * 0.159155;
+warp_104=`    float wind = log(r / 0.40) / b * 0.159155 - a + 0.10 * sin(q2 * 0.53 + id * 2.1) + 0.18;
+warp_105=`    float turns = floor(wind + 0.5);
+warp_106=`    float phi = (turns + a) * 6.2832;
+warp_107=`    float wide = 0.30 * r * smoothstep(-10.5, 1.0, phi) + 0.0001;
+warp_108=`    float v = phi < -10 ? 9 : (wind - turns) * 6.2832 * b * r / (sqrt(1 + b * b) * wide);
+warp_109=`    if (abs(v) < 1) { hit = float2(phi * 0.36, v); way = normalize(float2(-q.y, q.x) + b * q) * float2(side, flip); hold = 1; thick = wide; dim = j == 0 ? 0.75 : 0.55; break; }
+warp_110=`    shade *= 1 - 0.75 * smoothstep(1.9, 1.0, abs(v)) * (1 - m0);
+warp_111=`  }
+warp_112=`  if (hold > 0.5) {
+warp_113=`    float3 g = tex2D(sampler_stepstream_tentacle, float2(hit.x, 0.5 - hit.y * 0.39)).xyz;
+warp_114=`    g.xy = (g.xy * 2 - 1) * smoothstep(0.004, 0.03, thick);
+warp_115=`    float2 n = g.x * way + g.y * float2(way.y, -way.x) * -1;
+warp_116=`    float edge = 1 - saturate(1 - hit.y * hit.y * 0.96);
+warp_117=`    float3 slime = lerp(float3(0.12, 0.95, 0.50), float3(0.95, 0.08, 0.10), q19 * 0.8);
+warp_118=`    float rl = saturate(dot(n, float2(-0.80, 0.60))), rr = saturate(dot(n, float2(0.85, 0.45)));
+warp_119=`    float up = saturate(n.y);
+warp_120=`    float3 k = slime * pow(rl, 3.5) * (0.20 + 1.0 * q21) + float3(0.10, 0.60, 0.72) * pow(rr, 3.5) * (0.20 + 1.0 * q22);
+warp_121=`    k += float3(0.10, 0.22, 0.22) * pow(up, 2.0) * 0.6;
+warp_122=`    float wet = pow(saturate(dot(normalize(float3(n, g.z + 0.15)), normalize(float3(-0.25, 0.62, 0.72)))), 26);
+warp_123=`    k += float3(0.55, 0.95, 0.85) * wet * (0.30 + 0.35 * q3 + 0.9 * q20);
+warp_124=`    float2 to = eyes - p;
+warp_125=`    float d2 = dot(to, to);
+warp_126=`    k += float3(1.0, 0.09, 0.02) * saturate(dot(n, normalize(to)) + 0.15) * q15 * 0.42 / (0.35 + d2 * 1.6);
+warp_127=`    float oil = hit.x * 0.7 + n1.y + q1 * 0.07;
+warp_128=`    k += saturate(0.5 + 0.5 * cos(6.2832 * (oil + float3(0.0, 0.33, 0.60)))) * edge * (0.05 + 0.22 * q18);
+warp_129=`    k += slime * (rl + rr) * q20 * 0.5;
+warp_130=`    k *= dim * (0.08 + 0.92 * q16);
+warp_131=`    c = k;
+warp_132=`    solid = 1;
+warp_133=`  }
+warp_134=`  c = lerp(c, bare, m0);
+warp_135=`  solid = max(solid, m0);
+warp_136=`  c *= shade;
+warp_137=`
+warp_138=`  // Trails hang in the dark and slide a little over what is solid.
+warp_139=`  float stay = solid * 0.10 + (1 - solid) * 0.94;
+warp_140=`  ret = saturate(lerp(c, max(c, light), stay));
+warp_141=`}
+comp_1=`shader_body
+comp_2=`{
+comp_3=`  float asp = texsize.x * texsize.w;
+comp_4=`  float2 core = float2(0.5 + q10 * 0.5 / asp, 0.5 - (q11 + 0.21 * q12) * 0.5);
+comp_5=`  float2 d = uv - core;
+comp_6=`  float r = length(d * float2(asp, 1));
+comp_7=`  // The voice rolls out through the picture as rings in water.
+comp_8=`  float ring = sin(r * 34 - q1 * 9.0) * exp(-r * 2.2) * (0.0016 + 0.0030 * saturate(q7 - 0.6) + 0.010 * q18);
+comp_9=`  float2 u = uv + d / (r + 0.05) * ring;
+comp_10=`  float2 s = d * (0.004 + 0.012 * q3 * q23 + 0.03 * q18);
+comp_11=`  float3 c;
+comp_12=`  c.x = tex2D(sampler_main, u + s).x;
+comp_13=`  c.y = tex2D(sampler_main, u).y;
+comp_14=`  c.z = tex2D(sampler_main, u - s).z;
+comp_15=`  // In the chant the picture folds in on itself: six more of it, turning.
+comp_16=`  if (q18 > 0.02) {
+comp_17=`    float a = atan2(d.y, d.x * asp) + q1 * 0.35;
+comp_18=`    a = abs(frac(a * 0.4775) - 0.5) / 0.4775;
+comp_19=`    float2 g = float2(cos(a) / asp, sin(a)) * (0.10 + r * 0.62);
+comp_20=`    float3 e = tex2D(sampler_main, core + g).xyz;
+comp_21=`    c = max(c, dot(e, float3(0.5, 0.35, 0.35)) * float3(1.0, 0.08, 0.10) * q18 * smoothstep(0.12, 0.65, r) * 0.9);
+comp_22=`    float2 z = core + d * (0.62 - 0.10 * q3);
+comp_23=`    c = max(c, dot(tex2D(sampler_main, z).xyz, float3(0.4, 0.4, 0.4)) * float3(0.65, 0.05, 0.30) * q18 * 0.45);
+comp_24=`  }
+comp_25=`  float3 b = GetBlur1(uv) * 0.20 + GetBlur2(uv) * 0.32 + GetBlur3(uv) * (0.22 + 0.25 * q3);
+comp_26=`  c += b * b * 2.2 + b * 0.10;
+comp_27=`  float2 vg = (uv - 0.5) * 2;
+comp_28=`  c *= 1 - 0.50 * pow(saturate(dot(vg, vg) * 0.55), 1.5);
+comp_29=`  // Lifted, because the game dims what is behind the notes: black stays black.
+comp_30=`  c = pow(max(c - 0.006, 0), 0.82) * 1.55;
+comp_31=`  c += (tex2D(sampler_noise_hq, uv * float2(3.1, 1.9) + rand_frame.xy).x - 0.5) * 0.018;
+comp_32=`  ret = saturate(c / (0.82 + 0.30 * c));
+comp_33=`}
