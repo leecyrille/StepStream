@@ -1038,7 +1038,15 @@ impl SkinChain {
     /// Resolve an element for a button (StepStream always asks for `Down`).
     /// `None` if no folder has it (or it is blanked).
     pub fn element(&self, button: &str, element: &str) -> Option<Actor> {
+        self.element_from(0, button, element, 0).map(|(_, a)| a)
+    }
+
+    /// [`SkinChain::element`], unless only the last fallback (the game's
+    /// default skin) or a skin called `except` has it.
+    pub fn own_element(&self, button: &str, element: &str, except: &str) -> Option<Actor> {
         self.element_from(0, button, element, 0)
+            .filter(|(i, _)| *i < self.own && !self.folders[*i].name.eq_ignore_ascii_case(except))
+            .map(|(_, a)| a)
     }
 
     /// The first of several names any folder has (folders first, then
@@ -1067,12 +1075,19 @@ impl SkinChain {
         None
     }
 
-    fn element_from(&self, start: usize, button: &str, element: &str, depth: u32) -> Option<Actor> {
+    /// The element and the index of the folder it is from.
+    fn element_from(
+        &self,
+        start: usize,
+        button: &str,
+        element: &str,
+        depth: u32,
+    ) -> Option<(usize, Actor)> {
         if depth > 8 {
             return None;
         }
         if self.is_blank(element) {
-            return Some(Actor::Blank);
+            return Some((start, Actor::Blank));
         }
         let name = if button.is_empty() {
             element.to_string()
@@ -1084,7 +1099,7 @@ impl SkinChain {
             for (fi, folder) in self.folders.iter().enumerate().skip(start) {
                 if let Some(path) = folder.find(target) {
                     match self.load_file(fi, &path, depth) {
-                        Ok(a) => return Some(a),
+                        Ok(a) => return Some((fi, a)),
                         Err(e) => self.warn(format!(
                             "{}: {e}; using the next skin's {element}",
                             path.display()
@@ -1313,6 +1328,7 @@ impl SkinChain {
                 let button = self.text(b).unwrap_or_else(|| "Down".into());
                 let element = self.text(el).ok_or("element name is not plain text")?;
                 self.element_from(0, &button, &element, depth + 1)
+                    .map(|(_, a)| a)
                     .ok_or_else(|| format!("element {element:?} not found"))
             }
             Expr::LoadFile(p) => {

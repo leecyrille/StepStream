@@ -732,20 +732,20 @@ way StepMania draws a model note (orthographic onto the XY plane, depth buffer a
 alpha test, so the tap is a hollow neon outline whose scrolling fill only shows
 through the clear centre line) with its `[AnimatedTexture]` scroll (8 quant panels at
 `NoteColorTextureCoordSpacingX = 0.125`; 192nds and finer use the 4th panel, as in
-the skin's metrics) into 32 scroll phases per beat-based 2-beat loop, plus the
-spinning mine, the 4-frame silver receptor (beat flash, never tinted), hold / roll bodies and caps
+the skin's metrics) into 32 scroll phases per beat-based 2-beat loop, plus
+the 4-frame silver receptor (beat flash, never tinted), hold / roll bodies and caps
 (active / inactive, roll frames), dim / bright tap explosions (bright from combo 100)
 and the hold explosion. Every step flashes its receptor (any skin): an additive copy (or the skin's press
 texture) at full glow, swelling 12%, fading in about 0.15 s to a faint 30% glow while the
 panel stays down. `crates/stepcraft-render/tests/cyber_reference.rs` checks the
 receptors and the 4th / 8th / 12th / 16th taps against a screenshot of the real skin
 (`tests/data/cyber-reference.png`). The bake runs on a worker thread at startup; flat is drawn
-until it finishes. Not used: the skin's lift notes and the "common" HitMine
-explosion (not part of the fetched folder).
+until it finishes. Not used: the skin's mine (see "Bombs"), its lift notes and the "common"
+HitMine explosion (not part of the fetched folder).
 
 **Flat** is StepStream's own flat look drawn procedurally: a bold swept-back arrow
 with a thick dark outline, a flat fill and one lighter highlight band, with matching
-receptors, hold / roll bodies and caps, and mine (4th red, 8th blue, 12th purple,
+receptors, hold / roll bodies and caps (4th red, 8th blue, 12th purple,
 16th yellow, 24th pink, 32nd orange, 48th cyan, 64th green, finer grey). **Classic**
 is the gradient variant. Assets load from `assets/` next to the executable, its
 parent folders, or the repo, like the fonts.
@@ -1737,14 +1737,36 @@ on the pause screen or in the offset tester. Volume:
 Audio). Files named `move`, `select` or `back` in `<config>/Sounds` replace
 the shipped ones.
 
-Mines: a hit mine plays an explosion (`mine.ogg`, qubodup's Synthesized
+Mines: a hit mine explodes on its receptor ("Bombs") and plays an explosion (`mine.ogg`, qubodup's Synthesized
 Explosion `synthetic_explosion_1` at its full 1.2 s, CC0; at most one per frame, full volume, not tied to the
-menu sound volume) and flashes its lane in the Miss colour. A `mine` file in
+menu sound volume). A `mine` file in
 `<config>/Sounds` replaces it. The mixer's output limiter turns the mix down for a moment
 when an effect and a loud song together pass full scale (80 ms release) instead of
-clipping it. Mines are parsed, drawn (the skin's mine),
+clipping it. Mines are parsed, drawn,
 judged (hit when the panel is held as the mine passes) and scored (life -0.16,
 dance points -8 ITG / -2 DDR, EX -2), with "mines hit / avoided" counted.
+
+## Bombs
+Lee, Dec 28: like In The Groove's, "but cleaner like all our other stuff", and without the
+drawing cost that slows other games down. The art is our own, drawn from geometry
+(`crates/stepcraft-render/src/bomb.rs`); no other game's files are used.
+
+- **Bomb**: a dark disc with a red rim, three white blades and a red core that glows on the
+  beat. It turns once every 2 beats. It is the only round note and the only one that spins,
+  so it is never taken for an arrow. Cyber, Flat and Classic all have the same one. A
+  StepMania skin keeps its own mine, and gets ours when it has none.
+- **Explosion**, with every skin: fire and a ring that grow to about two notes over the
+  receptor and fade in 0.45 s, drawn under the arrows so it never hides the next step. The
+  bomb disappears the moment it goes off; one that isn't stepped on scrolls by.
+- **Bombs in a row** on one panel are one explosion that burns on. It doesn't start again
+  from its white flash, so holding a panel through many bombs doesn't flicker.
+- **Cost**: a bomb is one quad, like an arrow, of the same size as before. Its glow is one of 6
+  ready pictures, which sit in the arrows' texture (in the other parts' texture where that
+  would get taller than 4096 pixels, which happens on 4K screens), so arrows and bombs are
+  drawn together. An explosion is two quads per lane at most. A test holds these
+  (`bombs_cost_no_more_than_arrows`).
+- To look at it: `cargo run -p stepcraft-render --example bomb_sheet -- out.png`. Autoplay
+  avoids bombs; `STEPCRAFT_AUTOPLAY_BOMBS=3` makes it step on every third one.
 
 ## Names
 The game was called STEPcraft before December 2026. People see StepStream everywhere;

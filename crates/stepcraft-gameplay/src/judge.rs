@@ -304,6 +304,8 @@ struct NoteState {
     end_time: f64,
     /// Tap judgment or mine outcome recorded.
     resolved: bool,
+    /// A mine that was hit.
+    went_off: bool,
     judgment: Option<TapJudgment>,
     body: BodyState,
 }
@@ -364,6 +366,7 @@ impl Judge {
                     time,
                     end_time: n.end_row.map_or(time, |r| timing.time_at_row(r)),
                     resolved: false,
+                    went_off: false,
                     judgment: None,
                     body: BodyState::Idle,
                 }
@@ -449,6 +452,7 @@ impl Judge {
             time,
             end_time,
             resolved: false,
+            went_off: false,
             judgment: None,
             body: BodyState::Idle,
         });
@@ -559,6 +563,12 @@ impl Judge {
     pub fn is_resolved(&self, row: i32, column: u8) -> bool {
         self.find(row, column)
             .is_some_and(|i| self.notes[i].resolved)
+    }
+
+    /// True if the note at `row`/`column` is a mine that was hit.
+    pub fn went_off(&self, row: i32, column: u8) -> bool {
+        self.find(row, column)
+            .is_some_and(|i| self.notes[i].went_off)
     }
 
     /// Remaining life (0..=1) of an active hold/roll body at `row`/`column`.
@@ -737,6 +747,7 @@ impl Judge {
     fn resolve_mine(&mut self, i: usize, t: f64, hit: bool, events: &mut Vec<JudgeEvent>) {
         let n = &mut self.notes[i];
         n.resolved = true;
+        n.went_off = hit;
         events.push(JudgeEvent::Mine {
             time: t,
             column: n.note.column,
@@ -1194,6 +1205,10 @@ mod tests {
             }
         ));
         assert_eq!(j.totals().mines, 3);
+        assert_eq!(
+            [0, 48, 96, 144].map(|row| j.went_off(row, 0)),
+            [true, true, false, false]
+        );
     }
 
     #[test]

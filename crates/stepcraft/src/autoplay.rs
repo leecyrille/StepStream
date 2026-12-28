@@ -32,6 +32,13 @@ pub fn counts_as_player() -> bool {
     std::env::var("STEPCRAFT_AUTOPLAY_COUNTS").is_ok_and(|v| v == "1")
 }
 
+/// `STEPCRAFT_AUTOPLAY_BOMBS=<n>` (hidden, for tests and recordings):
+/// autoplay steps on every n-th bomb instead of none (0 = none).
+fn bombs_from_env() -> usize {
+    let v = std::env::var("STEPCRAFT_AUTOPLAY_BOMBS").ok();
+    v.and_then(|v| v.trim().parse().ok()).unwrap_or(0)
+}
+
 pub fn slop_from_env() -> Option<(f64, f64)> {
     let v = std::env::var("STEPCRAFT_AUTOPLAY_SLOP").ok()?;
     let mut it = v.split(',').map(|s| s.trim().parse::<f64>().ok());
@@ -62,6 +69,7 @@ pub fn script_sloppy(
         let n = (-2.0 * u1.ln()).sqrt() * (std::f64::consts::TAU * u2).cos();
         bias + sigma * n
     };
+    let (every, mut bombs) = (bombs_from_env(), 0);
     let mut out = Vec::new();
     let mut push = |time: f64, column: u8, pressed: bool| {
         out.push(AutoInput {
@@ -98,6 +106,13 @@ pub fn script_sloppy(
             NoteKind::Lift => {
                 push(t - 0.1, n.column, true);
                 push(t, n.column, false);
+            }
+            NoteKind::Mine if every > 0 => {
+                bombs += 1;
+                if bombs % every == 0 {
+                    push(t, n.column, true);
+                    push(t + TAP_HOLD, n.column, false);
+                }
             }
             NoteKind::Mine | NoteKind::Fake => {}
         }
