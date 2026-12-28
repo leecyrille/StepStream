@@ -12,8 +12,9 @@
 //! or Google Drive copy, or a pack copied twice). Such duplicates are shown
 //! once, the copy from the earliest root winning: two simfiles are the same
 //! song when their content hashes match ([`simfile_hash`]: SHA-256 with CRLF
-//! turned into LF, cached), or else when pack, title, artist and every
-//! chart's style, difficulty and meter match.
+//! turned into LF, cached), or else when every chart's style, difficulty and
+//! meter match and also either pack, title and artist or the id (an older copy
+//! of a song that got a new title since).
 //!
 //! Music: `#MUSIC` is looked up in the song folder (any letter case); when
 //! it is missing or names a file that isn't there, the first audio file in
@@ -197,9 +198,11 @@ impl SongMeta {
         }
     }
 
-    /// The fallback duplicate key: pack, title and artist (case and outer
-    /// spaces ignored) plus every chart's style, difficulty and meter.
-    fn fingerprint(&self) -> String {
+    /// The fallback duplicate keys: pack, title and artist, and the song's id
+    /// (case and outer spaces ignored), each with every chart's style,
+    /// difficulty and meter. The id finds a copy from before a song got a new
+    /// title; its bests are stored by the id, so both copies share them.
+    fn fingerprints(&self) -> [String; 2] {
         let s = &self.summary;
         let norm = |t: &str| t.trim().to_lowercase();
         let mut charts: Vec<String> = s
@@ -208,13 +211,16 @@ impl SongMeta {
             .map(|c| format!("{:?}/{}/{}", c.style, c.difficulty.as_str(), c.meter))
             .collect();
         charts.sort();
-        format!(
-            "{}\n{}\n{}\n{}",
-            norm(&s.pack),
-            norm(&s.title),
-            norm(&s.artist),
-            charts.join(",")
-        )
+        let charts = charts.join(",");
+        [
+            format!(
+                "{}\n{}\n{}\n{charts}",
+                norm(&s.pack),
+                norm(&s.title),
+                norm(&s.artist)
+            ),
+            format!("{}\n{charts}", norm(&s.id)),
+        ]
     }
 
     /// Step counts of a simfile chart.
@@ -781,7 +787,8 @@ fn assemble(
             }
         }
         let new_hash = e.meta.hash.is_empty() || hashes.insert(e.meta.hash.clone());
-        let new_print = prints.insert(e.meta.fingerprint());
+        // Both go in, whichever is found first.
+        let new_print = e.meta.fingerprints().map(|p| prints.insert(p)) == [true, true];
         if new_hash && new_print {
             infos[ri].songs += 1;
             songs.push(e.meta);
@@ -1595,6 +1602,29 @@ mod tests {
         let gone = SongLibrary::scan(&[dir.path().join("Unplugged"), local], None);
         assert!(!gone.roots[0].found);
         assert_eq!(gone.roots[1].songs, 2);
+    }
+
+    /// A song that got a new title is still one song beside an older copy,
+    /// but another song in a folder of the same name is not hidden.
+    #[test]
+    fn renamed_song_is_shown_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let mk = |root: &str, title: &str, meter: u32| {
+            let song = dir.path().join(root).join("Pack").join("Old Name");
+            fs::create_dir_all(&song).unwrap();
+            let text = format!(
+                "#TITLE:{title};\n#ARTIST:Someone;\n#NOTES:dance-single::Easy:{meter}::1000;"
+            );
+            fs::write(song.join("song.sm"), text).unwrap();
+            dir.path().join(root)
+        };
+        let own = mk("Own", "Old Name", 3);
+        let included = mk("Included", "New Name", 3);
+        let other = mk("Other", "Something Else", 7);
+        let lib = SongLibrary::scan(&[own, included, other], None);
+        let titles: Vec<&str> = lib.songs.iter().map(|m| m.summary.title.as_str()).collect();
+        assert_eq!(titles, ["Old Name", "Something Else"]);
+        assert_eq!(lib.stats.duplicates, 1);
     }
 
     /// `#MUSIC` any letter case, else the first audio file; songs with no
