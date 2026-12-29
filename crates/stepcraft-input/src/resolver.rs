@@ -26,6 +26,10 @@
 //!   a pad whose twin is bound by USB port plays like the twin. In DOUBLES,
 //!   where the slot says left or right, that is so in the menus, and every
 //!   device's Start and Back work during a song.
+//! * Once players have chosen their controllers ([`Seating`]), a device
+//!   belongs to whoever has it: what it does is found as for one player, the
+//!   mapping slot no longer says who. One that is nobody's helps player 1 in
+//!   the menus, and in a song only its Start and Back do anything.
 //! * A held control remembers what it pressed, so its release always undoes
 //!   exactly that, even if the layer, mode or table changed in between.
 
@@ -35,6 +39,7 @@ use stepcraft_config::bindings::{
     Action, BindingLayer, BindingTable, Control, DeviceKey, PlayMode,
 };
 
+use crate::controllers::{is_letter, letter_action, Part, Seating};
 use crate::event::{ActionEvent, RawEvent};
 use crate::time::Timestamp;
 
@@ -114,6 +119,8 @@ pub struct Resolver {
     /// The default keys and gamepad buttons, for devices that can't play with
     /// what they are bound for.
     stand_ins: HashMap<Control, Action>,
+    /// Who has which controller, once they have chosen.
+    seating: Option<Vec<Seating>>,
     /// Held control → the targets its press activated.
     held: HashMap<ControlKey, Vec<Target>>,
     /// How many held controls keep each target down.
@@ -132,6 +139,7 @@ impl Resolver {
             gamepad_slots: HashMap::new(),
             reach: HashMap::new(),
             stand_ins: default_controls(),
+            seating: None,
             held: HashMap::new(),
             counts: HashMap::new(),
         };
@@ -186,8 +194,74 @@ impl Resolver {
         self.gamepad_slots = slots.iter().cloned().collect();
     }
 
+    /// Who has which controller; `None` goes by the mapping slots again.
+    /// Held controls still release what they pressed.
+    pub fn set_seating(&mut self, seating: Option<Vec<Seating>>) {
+        let turned = seating.is_some() != self.seating.is_some();
+        self.seating = seating;
+        if turned {
+            self.rebuild();
+        }
+    }
+
     /// The targets a control would drive right now (for binding UIs and the probe).
     pub fn targets(&self, device: &DeviceKey, control: &Control) -> Vec<Target> {
+        let out = self.bound_targets(device, control);
+        match &self.seating {
+            Some(seats) => self.seated(seats, device, control, out),
+            None => out,
+        }
+    }
+
+    /// Sends what a control does (`hits`, where the player is the mapping
+    /// slot) to whoever has it.
+    fn seated(
+        &self,
+        seats: &[Seating],
+        device: &DeviceKey,
+        control: &Control,
+        mut hits: Vec<Target>,
+    ) -> Vec<Target> {
+        let own: Vec<&Seating> = seats.iter().filter(|s| s.device == *device).collect();
+        let shared = own.iter().any(|s| s.part == Part::Letters);
+        if let (true, true, Some(action)) = (shared, hits.is_empty(), letter_action(control)) {
+            hits.push(Target {
+                player: 1,
+                side: 0,
+                action,
+            });
+        }
+        let mut out: Vec<Target> = Vec::new();
+        for t in hits {
+            let part = match shared {
+                true if is_letter(control) => Part::Letters,
+                true => Part::ArrowKeys,
+                false => Part::Slot(t.player),
+            };
+            let seat = own.iter().find(|s| s.part == part).or(own.first());
+            let calm = matches!(t.action, Action::Start | Action::Back);
+            let mut to = seat.and_then(|s| s.to);
+            if calm {
+                // Enter is also the Start of somebody alone on WASD.
+                to = to.or_else(|| own.iter().find_map(|s| s.to));
+            }
+            if to.is_none() && (calm || self.layer == BindingLayer::Menu) {
+                to = Some((1, 0));
+            }
+            let Some((player, side)) = to else { continue };
+            let t = Target {
+                player,
+                side,
+                action: t.action,
+            };
+            if !out.contains(&t) {
+                out.push(t);
+            }
+        }
+        out
+    }
+
+    fn bound_targets(&self, device: &DeviceKey, control: &Control) -> Vec<Target> {
         let mut out: Vec<Target> = Vec::new();
         let mut add = |key: &DeviceKey| {
             if let Some(ts) = self.index.get(&(key.clone(), control.clone())) {
@@ -230,6 +304,7 @@ impl Resolver {
     /// One player, and no left or right pad to tell apart.
     fn takes_anything(&self) -> bool {
         match self.mode {
+            _ if self.seating.is_some() => true,
             PlayMode::Solo => true,
             PlayMode::Doubles => self.layer == BindingLayer::Menu,
             _ => false,
@@ -394,8 +469,12 @@ impl Resolver {
         let one_player = self.mode.players() == 1;
         for slot in slots {
             // One player's DOUBLES has no arrows for the other slots.
-            let spare = self.mode.route(slot).is_none();
-            let route = self.mode.route(slot).or(one_player.then_some((1, 0)));
+            let seated = self.seating.is_some();
+            let spare = !seated && self.mode.route(slot).is_none();
+            let route = match seated {
+                true => Some((slot, 0)),
+                false => self.mode.route(slot).or(one_player.then_some((1, 0))),
+            };
             for action in ALL_ACTIONS {
                 for b in self.table.for_action(slot, self.layer, action) {
                     let family = Family::of(&b.device);
@@ -513,6 +592,64 @@ mod tests {
                 act(1, 0, Action::Start, true, 3),
             ]
         );
+    }
+
+    #[test]
+    fn seated_players_have_their_own_controllers() {
+        let mut r = Resolver::new(BindingTable::defaults(), PlayMode::TwoPlayer);
+        let seat = |device: &DeviceKey, part, to| Seating {
+            device: device.clone(),
+            part,
+            to,
+        };
+        let kb = DeviceKey::Keyboard;
+        let x = DeviceKey::XInput { slot: 7 };
+        let key = |k: &str| Control::Key(k.into());
+        // Two pads of one kind, both bound for P1: the first is P2 now. The
+        // gamepad is past the four slots, and nobody has the keyboard.
+        let mut seats = vec![
+            seat(&ltek("A"), Part::Whole, Some((2, 0))),
+            seat(&ltek("B"), Part::Whole, None),
+            seat(&x, Part::Whole, Some((1, 0))),
+            seat(&kb, Part::ArrowKeys, None),
+            seat(&kb, Part::Letters, None),
+        ];
+        r.set_seating(Some(seats.clone()));
+        assert_eq!(
+            hits(&r, &ltek("A"), Control::Button(1)),
+            [(2, Action::Left)]
+        );
+        assert_eq!(
+            hits(&r, &x, Control::Pad(PadButton::South)),
+            [(1, Action::Down)]
+        );
+        // In a song a spare device only pauses.
+        assert_eq!(hits(&r, &ltek("B"), Control::Button(1)), []);
+        assert_eq!(hits(&r, &kb, key("Escape")), [(1, Action::Back)]);
+        r.set_layer(BindingLayer::Menu);
+        assert_eq!(
+            hits(&r, &ltek("B"), Control::Button(1)),
+            [(1, Action::Left)]
+        );
+        r.set_layer(BindingLayer::Game);
+        // WASD alone also has Enter; with somebody on the arrows it doesn't.
+        seats[4].to = Some((2, 0));
+        r.set_seating(Some(seats.clone()));
+        assert_eq!(hits(&r, &kb, key("A")), [(2, Action::Left)]);
+        assert_eq!(hits(&r, &kb, key("Left")), []);
+        assert_eq!(hits(&r, &kb, key("Return")), [(2, Action::Start)]);
+        seats[3].to = Some((1, 0));
+        r.set_seating(Some(seats));
+        assert_eq!(hits(&r, &kb, key("Return")), [(1, Action::Start)]);
+        assert_eq!(hits(&r, &kb, key("Space")), [(2, Action::Start)]);
+        assert_eq!(hits(&r, &kb, key("Q")), [(2, Action::Back)]);
+        // Back to the bindings.
+        r.set_seating(None);
+        assert_eq!(
+            hits(&r, &ltek("A"), Control::Button(1)),
+            [(1, Action::Left)]
+        );
+        assert_eq!(hits(&r, &kb, key("Space")), []);
     }
 
     fn hits(r: &Resolver, d: &DeviceKey, c: Control) -> Vec<(u8, Action)> {

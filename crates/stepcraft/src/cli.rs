@@ -86,6 +86,11 @@ pub struct PlayArgs {
     /// Repeatable.
     #[arg(long, hide = true, value_name = "SPEC")]
     pub inject: Vec<String>,
+    /// Made-up controllers for captures and tests, besides the real ones:
+    /// `pad`, `xbox` or `arcade`, separated by commas. In the player select
+    /// `--inject` presses them as player 5, 6 and so on.
+    #[arg(long, hide = true, value_name = "KINDS", value_delimiter = ',')]
+    pub controllers: Vec<String>,
     /// Synthetic pointer / typing steps for captures and tests:
     /// `SECS:move:X:Y`, `SECS:click:X:Y`, `SECS:down:X:Y`,
     /// `SECS:up:X:Y`, `SECS:right`, `SECS:wheel:N`,

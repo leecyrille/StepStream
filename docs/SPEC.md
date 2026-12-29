@@ -114,6 +114,25 @@ is missing. Back on another controller, Esc or a right click stops it, and it do
 that device again until the next start. The bindings go to the first player without a pad. Then "Is it a dance
 pad?" sets the device's role. The hat of such a joystick counts as buttons 1001 to 1004 (Left, Down,
 Up, Right).
+**2-4 players, any controller for any player** (Lee, Dec 28 and 29: "each player can choose their player
+with a controller"; "left right to choose player position, up/down to scroll through profiles").
+The launcher's "Pick your place" (see "Launcher screens") decides who plays with what, whatever
+player a controller is bound for. Code: `controllers.rs` and `Seating` in the input crate,
+`crates/stepcraft/src/seats.rs` in the game.
+- What counts as a controller: every connected device that has the four arrows, by its bindings or
+  the default ones. A board bound for several players (a 2000T that is one device, a pad with two
+  sets of arrows) is one for each. The keyboard is two when nothing on it is bound for a second
+  player: the arrow keys with Enter and Esc, and WASD with Space (Start) and Q (Back).
+  XInput controllers that would share a player get a key of their own from this screen on.
+- One without a place acts for P1 in menus; in a song only its Start and Back work.
+- Several controllers may have the same place, such as a dance pad and the keyboard beside it.
+- **Unplugged:** when a place loses its last controller, a song pauses, once, and a card on any screen
+  says whose it was. The same one plugged in again has its place back, a new one gets the place by
+  itself, and so does any controller without a place that presses Start.
+- The places stay until somebody picks again, and are where everybody starts then. They aren't
+  saved: after a restart the bindings give the first ones.
+- Without the screen the bindings decide as before: a kiosk, the traditional menu, and a start with
+  `--mode` or `--profile`.
 Menu and game mappings are separate; an unmapped menu action falls back to the game
 mapping; by default both are the same.
 Defaults: gamepads D-pad plus X=Left, A=Down, B=Right, Y=Up, Start=Start (Menu),
@@ -146,13 +165,13 @@ buttons Left=1 Right=2 Up=3 Down=4 Back=11 Start=12 (Start and Down chatter ~1 m
 |---|---|---|---|
 | SOLO | dance-single | 1 player | any bound device of any player drives P1 |
 | DOUBLES | dance-double (8 panels) | 1 player | P1 mapping = left pad, P2 mapping = right pad |
-| 2P / 3P / 4P | dance-single | 2-4 players | each player's own mapping |
-| 2P DOUBLE | dance-double | 2 players | player 1 = P1+P2 mappings, player 2 = P3+P4 mappings |
+| 2P / 3P / 4P | dance-single | 2-4 players | whoever picked that place ("Pick your place"); without that, each player's own mapping |
+| 2P DOUBLE | dance-double | 2 players | the same with four places, left and right for each; without that, player 1 = P1+P2 mappings, player 2 = P3+P4 mappings |
 Presets carry no mode: the launcher asks for the mode first, then for the players' profiles
 (see "Launcher screens"), and
 `launcher.hidden_modes` hides modes nobody here uses. Old preset files that still
 have a `mode`/`play_mode` key load fine; the key is ignored.
-In multiplayer the players then pick their profiles at the same time (see "Launcher
+In multiplayer the players then pick their places and profiles at the same time (see "Launcher
 screens").
 
 ## Song wheel
@@ -452,6 +471,7 @@ Out of focus (Lee, Dec 24): when the game window loses the focus, a playing song
 and all sound is muted (a 30 ms fade). The sound comes back with the focus; the song stays
 paused until someone taps Start, and can't be resumed from a pad while the window is still
 out of focus. A song that starts meanwhile (Nonstop) starts paused. Menus carry on, muted.
+Minimized, the game draws at most 20 frames a second (it drew at the display's full rate until Dec 2026).
 A window that never had the focus isn't "out of focus", and scripted runs (autoplay,
 recordings, injected input, timed screenshots or quit) ignore it.
 Mid-song Back must be held (Lee, Dec 20; 2 s since Dec 24, was 3 s; `gameplay.hold_back_exit_ms`, and
@@ -637,12 +657,10 @@ with a game controller under it, since controllers count as keyboard play. Guest
 anybody can walk up to it on any of them, and its word is Party.
 - The chosen profile has a big tag Dance pad or Keyboard after P1. How its levels are set (Fixed,
   Adaptive, Learning 2/5) is a small tag after that, left out where there is no room.
-- With one or two players the icons are big, right of the speed. With three and four they are in a
-  row before the speed, and small beside the names above and below of profiles with two entries.
+- With one player the icons are big, right of the speed. With more they are in a row before the
+  speed, and small beside the names above and below of profiles with two entries.
 - A closed slab in the one-player row has the icons at the top with the word under them. As it
   opens they fade over to the big ones.
-- The two-player list has the icons in its rows (the P1..P4 mark of a locked-in profile takes
-  their place).
 
 The profile screen's DANCE PAD / KEYBOARD boxes have the same icons.
 
@@ -657,24 +675,36 @@ lines drops under the first as it goes. It follows the row, so quick presses nev
 it. Start plays. Down (or a click on the bars) opens the chosen
 profile in detail. A mouse click on a slab turns the row to it.
 
-**Who's playing?, 2-4 players**: everybody picks at the same time on their own controls:
-Up/Down change your profile (harder is up, wrapping), Start locks it in (READY!, the slab
-turns solid), Back undoes your lock-in. 0.6 s after the last one is ready the song wheel
-opens; Player 1 picks the song.
-- Two players face each other on a split screen with VS in the middle, each with the list
-  of profiles (five in view) down their outer edge. Three and four each have a reel: the
-  chosen name in a white band, the next harder one above and the next easier one below.
-  The columns are in the players' colours; the chosen name is in its profile's colour with a
-  white outline (yellow once locked in).
+**Pick your place, 2-4 players** (Lee, Dec 29, picked from five drawings: "Pick a side"): everybody
+picks their place and their profile on one screen, at the same time. Rules: `menu/places.rs`,
+drawing: `menu/lanes.rs`.
+- A column for each player in the player's colour, and a dark one, Not playing. That one is in the
+  middle with two players (P1, Not playing, P2) and on the left with three and four. With two pads
+  each the players have a left and a right column.
+- Every controller has a row with its picture and name. **Left/Right** move it from column to
+  column. A press lights it up, so everybody sees which one is theirs. White arrows beside it show
+  where it can go. Grey ones haven't been touched yet; with more than six controllers those without
+  a place are left out until they are.
+- **Up/Down** change your profile (harder is up, wrapping): the chosen name in a band of the profile's
+  colour, the next ones above and below. The profile goes along when you move to another place. Where
+  two controllers share a place, it shows the pick of the one that was there first.
+- **Start** locks it in (READY!, everything turns yellow); on a controller that isn't playing it takes
+  the first free place. A locked-in player can't move. **Back** undoes your lock-in. 0.6 s after the
+  last one is ready the song wheel opens; Player 1 picks the song.
+- Pads and controllers start on the player they are bound for, or where they were last time; the
+  keyboard's halves start under Not playing, unless there is nothing else: then they are P1 and P2.
+  A place without a controller is dimmed and says Free.
 - One keyboard can still seat four: once your own pick is locked in, your buttons pick for
   the first player who isn't ready and hasn't touched any controls of their own. Your Back
   undoes the picks you made that way too.
+- An unplugged controller leaves a dashed box, its player isn't ready any more, and others can take
+  the place.
 - Players start on their profiles of the last session, else on different ones. Two players
-  may share a profile; one that somebody else has locked in is marked P1..P4 in the
-  two-player lists.
-- Mouse: a click on a name (or on a reel's names above and below, or the scroll wheel over
-  a player's side) picks for that player; a click on the chosen name or the button locks
-  in, or undoes it.
+  may share a profile.
+- Mouse: a click on the left or right half of a controller moves it that way. A click on the names
+  above and below, or the scroll wheel over a player's column, picks for that player; a click on
+  the chosen name or the button locks in, or undoes it. The ◄► hint moves the controller that was
+  used last.
 
 Back (or a right click) with nobody ready goes back to the play mode, and there only shows
 "Hold BACK to quit". Back from the song wheel, "Switch player" on Results, the profile

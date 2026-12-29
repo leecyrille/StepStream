@@ -20,6 +20,7 @@
 //! [`backend`] modules behind cargo features.
 
 pub mod backend;
+pub mod controllers;
 pub mod debounce;
 pub mod event;
 pub mod hint;
@@ -32,6 +33,7 @@ pub mod time;
 
 pub use backend::mock::MockBackend;
 pub use backend::{HeldControls, InputBackend};
+pub use controllers::{controllers, Controller, Kind, Part, Seating};
 pub use debounce::{Debouncer, DEFAULT_DEBOUNCE};
 pub use event::{column, ActionEvent, RawEvent, Stamp};
 pub use hint::footer_hint;

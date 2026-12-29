@@ -10,9 +10,9 @@
 //! profile, easiest on the left; Left/Right turn it, the chosen profile
 //! opens in the middle and Start plays; Down shows it in detail
 //! ([`super::profile`]). With 2-4 players everybody picks at
-//! the same time ([`Versus`]) on their own controls: Up/Down change your
-//! profile, Start locks it in, Back undoes that, and the song wheel opens
-//! once all are ready.
+//! the same time ([`Versus`]), and every controller has a row: Left/Right move
+//! yours to a player, Up/Down change your profile, Start locks it in, Back
+//! undoes that, and the song wheel opens once all are ready.
 //!
 //! **Locked** (`--locked`, the default) only picks. **Unlocked**
 //! (`--unlocked`) adds "New profile" at the end of the one-player row,
@@ -36,8 +36,10 @@
 
 mod draw;
 mod join;
+mod lanes;
 pub(super) mod look;
 mod music;
+mod places;
 mod turn;
 
 use stepcraft_config::bindings::{Action, PlayMode};
@@ -53,6 +55,7 @@ use crate::app::{Ctx, Input, Session};
 use crate::theme::{H, W};
 pub(super) use draw::backdrop as draw_backdrop;
 use look::Slab;
+use places::{By, Undo, Versus};
 
 /// Hold Start this long to edit a profile (Unlocked).
 const HOLD: f64 = 0.8;
@@ -113,105 +116,6 @@ fn columns(visible: &[PlayMode]) -> Vec<Column> {
 enum Item {
     Preset(usize),
     New,
-}
-
-/// What Back did on the multiplayer screen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Undo {
-    /// A player is picking again.
-    Undone,
-    /// Nobody was ready: back to the play mode.
-    Leave,
-    /// Only somebody else is ready (0-based).
-    Other(usize),
-}
-
-/// 2-4 players picking their profiles at the same time.
-#[derive(Debug, Clone, PartialEq)]
-struct Versus {
-    /// Profile index per player.
-    cursors: Vec<usize>,
-    ready: Vec<bool>,
-    /// Locked in, oldest first: the player, and whose button did it.
-    locks: Vec<(usize, usize)>,
-    /// Players who have used their own controls while picking.
-    own: Vec<bool>,
-    /// How far each reel still has to turn, in names.
-    turn: Vec<f32>,
-    /// When the last player got ready.
-    done: Option<f64>,
-}
-
-impl Versus {
-    fn new(cursors: Vec<usize>) -> Self {
-        let n = cursors.len();
-        Versus {
-            cursors,
-            ready: vec![false; n],
-            locks: Vec::new(),
-            own: vec![false; n],
-            turn: vec![0.0; n],
-            done: None,
-        }
-    }
-
-    fn players(&self) -> usize {
-        self.cursors.len()
-    }
-
-    /// Whose pick player `p`'s buttons change: their own, or once that is
-    /// locked in, the first player's who hasn't touched any controls of
-    /// their own (so a single keyboard can seat everybody).
-    fn seat(&self, p: usize) -> Option<usize> {
-        if p >= self.players() {
-            return None;
-        }
-        if !self.ready[p] {
-            return Some(p);
-        }
-        (0..self.players()).find(|&q| !self.ready[q] && !self.own[q])
-    }
-
-    /// Turns `seat`'s reel by `by` profiles of `n` (up = harder).
-    fn step(&mut self, seat: usize, by: i32, n: usize) {
-        if n == 0 || self.ready[seat] {
-            return;
-        }
-        let c = self.cursors[seat] as i32 + by;
-        self.cursors[seat] = c.rem_euclid(n as i32) as usize;
-        self.turn[seat] = (self.turn[seat] + by as f32).clamp(-1.0, 1.0);
-    }
-
-    fn lock(&mut self, seat: usize, by: usize, now: f64) {
-        if self.ready[seat] {
-            return;
-        }
-        self.ready[seat] = true;
-        self.locks.push((seat, by));
-        if self.ready.iter().all(|r| *r) {
-            self.done = Some(now);
-        }
-    }
-
-    fn unlock(&mut self, seat: usize) {
-        self.ready[seat] = false;
-        self.locks.retain(|l| l.0 != seat);
-        self.done = None;
-    }
-
-    /// Player `p`'s Back: undoes the last lock-in that was theirs or made
-    /// with their buttons. The mouse (`None`) undoes the last one.
-    fn back(&mut self, p: Option<usize>) -> Undo {
-        let mine = |l: &&(usize, usize)| p.is_none_or(|p| l.0 == p || l.1 == p);
-        if let Some(&(seat, _)) = self.locks.iter().rev().find(mine) {
-            self.unlock(seat);
-            return Undo::Undone;
-        }
-        match self.locks.last() {
-            Some(l) => Undo::Other(l.0),
-            None => Undo::Leave,
-        }
-    }
 }
 
 /// Starting picks for `n` players out of a list with these `names`: `last`
@@ -348,6 +252,7 @@ impl MenuScreen {
     /// Stops the music and remembers the place.
     pub fn leave(&mut self, ctx: &mut Ctx) {
         self.music.stop(ctx);
+        ctx.seats.choosing = false;
         ctx.menu_memory = Some(Memory {
             step: self.step,
             mode: self.mode(),
@@ -462,7 +367,8 @@ impl MenuScreen {
     }
 
     /// Routing for the input pipeline: any device drives the play mode and
-    /// the one-player row; 2-4 players each use their own while they pick.
+    /// the one-player row; with 2-4 players every controller presses for
+    /// itself while they pick ([`crate::seats`]).
     pub fn input_mode(&self) -> PlayMode {
         if self.versus.is_some() {
             self.mode()
@@ -482,7 +388,7 @@ impl MenuScreen {
     }
 
     /// On to the profiles.
-    fn open_profiles(&mut self, ctx: &Ctx) {
+    fn open_profiles(&mut self, ctx: &mut Ctx) {
         self.step = Step::Profile;
         self.on_settings = false;
         let n = usize::from(self.mode().players());
@@ -499,7 +405,8 @@ impl MenuScreen {
                 _ => 0,
             };
             let names: Vec<&str> = self.presets.iter().map(|l| l.name.as_str()).collect();
-            Versus::new(starting_picks(n, &names, &last, first))
+            let picks = starting_picks(n, &names, &last, first);
+            Versus::new(self.mode(), picks, &mut ctx.seats)
         });
         // Only the one-player row edits by holding Start.
         self.flow = FlowController::new(FlowConfig {
@@ -509,7 +416,7 @@ impl MenuScreen {
     }
 
     /// Back to the play mode.
-    fn open_modes(&mut self) {
+    fn open_modes(&mut self, ctx: &mut Ctx) {
         if self.only_mode() {
             self.toast("Hold BACK to quit");
             return;
@@ -517,6 +424,7 @@ impl MenuScreen {
         self.step = Step::Mode;
         self.on_settings = false;
         self.versus = None;
+        ctx.seats.choosing = false;
     }
 
     // ---- the one-player row -----------------------------------------------------------
@@ -572,6 +480,10 @@ impl MenuScreen {
             self.remember_side(ctx, i);
         }
         ctx.stays = [false; 4];
+        if self.versus.is_some() {
+            ctx.seats.mode = Some(self.mode());
+            ctx.hands = ctx.seats.hands(self.mode());
+        }
         let session = Session::new(self.mode(), presets);
         if ctx.session.as_ref() != Some(&session) {
             ctx.wheel_memory.range = None;
@@ -650,7 +562,11 @@ impl MenuScreen {
         }
         self.music.update(ctx);
         ctx.update_visualizer(renderer);
+        if let Some(v) = &mut self.versus {
+            v.follow(&mut ctx.seats);
+        }
         self.animate(ctx.dt);
+        self.animate_lanes(ctx);
         if self
             .toast
             .as_ref()
@@ -734,14 +650,14 @@ impl MenuScreen {
             return Next::Quit;
         }
         if self.versus.is_some() {
-            self.versus_input(i, cmd);
+            self.versus_input(ctx, i, cmd);
             return Next::Stay;
         }
         match cmd {
             Some(FlowCommand::PlaySong) => return self.activate(ctx),
             Some(FlowCommand::Back) => {
                 if self.step == Step::Profile {
-                    self.open_modes();
+                    self.open_modes(ctx);
                 } else if !self.kiosk {
                     self.toast("Hold BACK to quit");
                 }
@@ -799,16 +715,31 @@ impl MenuScreen {
         }
     }
 
-    fn versus_input(&mut self, i: &Input, cmd: Option<FlowCommand>) {
+    fn versus_input(&mut self, ctx: &mut Ctx, i: &Input, cmd: Option<FlowCommand>) {
         let (n, now) = (self.presets.len(), self.now);
+        let seats = &mut ctx.seats;
         let Some(v) = self.versus.as_mut() else {
             return;
         };
-        let p = usize::from(i.player.max(1)) - 1;
+        let by = match seats.index(i.player) {
+            Some(mut k) => {
+                // Enter and Esc are also for somebody alone on WASD, Space
+                // and Q for somebody alone on the arrow keys.
+                let here = |k: usize| seats.list[k].place.is_some();
+                if matches!(i.action, Action::Start | Action::Back) && !here(k) {
+                    k = seats.other_half(k).filter(|o| here(*o)).unwrap_or(k);
+                }
+                By::Seat(k)
+            }
+            None => By::Player(usize::from(i.player.max(1)) - 1),
+        };
+        if i.pressed {
+            v.touch(seats, by);
+        }
         if cmd == Some(FlowCommand::Back) {
-            match v.back(Some(p)) {
+            match v.back(seats, Some(by)) {
                 Undo::Undone => {}
-                Undo::Leave => self.open_modes(),
+                Undo::Leave => self.open_modes(ctx),
                 Undo::Other(q) => {
                     self.toast(format!(
                         "P{0} is ready: P{0}\u{2019}s BACK undoes it",
@@ -818,17 +749,31 @@ impl MenuScreen {
             }
             return;
         }
-        let Some(seat) = v.seat(p) else { return };
-        if seat == p && i.pressed {
-            v.own[p] = true;
+        if let By::Seat(k) = by {
+            let side = match i.action {
+                Action::Left => -1,
+                Action::Right => 1,
+                _ => 0,
+            };
+            if side != 0 {
+                if i.pressed {
+                    v.shift(seats, k, side);
+                }
+                return;
+            }
+            if cmd == Some(FlowCommand::PlaySong) && v.player(seats, k).is_none() {
+                v.join(seats, k);
+                return;
+            }
         }
+        let Some(p) = v.seat(seats, by) else { return };
         if cmd == Some(FlowCommand::PlaySong) {
-            v.lock(seat, p, now);
+            v.lock(p, by, now);
         } else if i.pressed {
             match i.action {
                 // Harder profiles are further up.
-                Action::Up => v.step(seat, 1, n),
-                Action::Down => v.step(seat, -1, n),
+                Action::Up => v.step(p, 1, n),
+                Action::Down => v.step(p, -1, n),
                 _ => {}
             }
         }
@@ -874,9 +819,9 @@ impl MenuScreen {
             return Next::Stay;
         }
         if ctx.pointer.take_right_click() {
-            let undo = self.versus.as_mut().map(|v| v.back(None));
+            let undo = self.versus.as_mut().map(|v| v.back(&ctx.seats, None));
             if self.step == Step::Profile && undo.is_none_or(|u| u == Undo::Leave) {
-                self.open_modes();
+                self.open_modes(ctx);
             }
         }
         let scroll = ctx.pointer.take_scroll();
@@ -890,14 +835,14 @@ impl MenuScreen {
             return Next::Settings;
         }
         if self.step == Step::Profile && self.mode_chip().contains(click) && !self.only_mode() {
-            self.open_modes();
+            self.open_modes(ctx);
             return Next::Stay;
         }
         match (self.step, self.versus.is_some()) {
             (Step::Mode, _) => self.mode_click(ctx, click),
             (Step::Profile, false) => self.solo_click(ctx, click),
             (Step::Profile, true) => {
-                self.versus_click(click);
+                self.versus_click(ctx, click);
                 Next::Stay
             }
         }
@@ -910,7 +855,8 @@ impl MenuScreen {
             // The reel under the pointer, else the first one still turning.
             Some(v) => {
                 let seat = at
-                    .map(|p| draw::seat_at(v.players(), p))
+                    .map(|p| lanes::player_at(v.mode, p))
+                    .unwrap_or_default()
                     .or_else(|| (0..v.players()).find(|&p| !v.ready[p]));
                 if let Some(p) = seat {
                     v.step(p, -rows.signum(), n);
@@ -986,39 +932,38 @@ impl MenuScreen {
         Next::Stay
     }
 
-    fn versus_click(&mut self, click: [f32; 2]) {
+    fn versus_click(&mut self, ctx: &mut Ctx, click: [f32; 2]) {
         let (n, now) = (self.presets.len(), self.now);
         let Some(v) = self.versus.as_mut() else {
             return;
         };
-        let p = draw::seat_at(v.players(), click);
-        let two = v.players() == 2;
-        let toggle = if two {
-            // The list: a click picks, another one locks in.
-            let row = draw::list_rows(p, v.cursors[p], n)
-                .into_iter()
-                .find(|(_, s)| s.contains(click));
-            if let (Some((i, _)), false) = (row, v.ready[p]) {
-                if i != v.cursors[p] {
-                    v.cursors[p] = i;
-                    return;
-                }
-            }
-            row.is_some() || draw::versus_button(p, 2).contains(click)
-        } else {
-            let r = draw::reel_parts(p, v.players());
-            if r.up.contains(click) {
-                return v.step(p, 1, n);
-            }
-            if r.down.contains(click) {
-                return v.step(p, -1, n);
-            }
-            r.name.contains(click) || draw::versus_button(p, v.players()).contains(click)
+        // The left half of a controller moves it left, the right half right,
+        // each with the arrow beside it.
+        let chips = lanes::chips(v.mode, &ctx.seats);
+        let hit = |s: &Slab| {
+            let (left, right) = (s.left - 40.0, s.right + 40.0);
+            Slab { left, right, ..*s }.contains(click)
         };
-        if toggle && v.ready[p] {
-            v.unlock(p);
-        } else if toggle {
-            v.lock(p, p, now);
+        if let Some((k, s)) = chips.into_iter().find(|(_, s)| hit(s)) {
+            let by = if click[0] < s.center()[0] { -1 } else { 1 };
+            v.touch(&mut ctx.seats, By::Seat(k));
+            v.shift(&mut ctx.seats, k, by);
+            return;
+        }
+        let Some(p) = lanes::player_at(v.mode, click) else {
+            return;
+        };
+        let r = lanes::reel(v.mode, p);
+        if r.up.contains(click) {
+            v.step(p, 1, n);
+        } else if r.down.contains(click) {
+            v.step(p, -1, n);
+        } else if r.name.contains(click) || r.button.contains(click) {
+            if v.ready[p] {
+                v.unlock(p);
+            } else {
+                v.lock(p, By::Player(p), now);
+            }
         }
     }
 
@@ -1095,58 +1040,6 @@ mod tests {
         assert_eq!(starting_picks(4, &names[..1], &[], 0), [0, 0, 0, 0]);
         // Somebody else, not the other side of the same person.
         assert_eq!(starting_picks(2, &["a", "sam", "sam", "b"], &[], 1), [1, 3]);
-    }
-
-    #[test]
-    fn everyone_picks_at_the_same_time() {
-        let mut v = Versus::new(vec![0, 1, 2]);
-        for p in 0..3 {
-            assert_eq!(v.seat(p), Some(p));
-            v.own[p] = true;
-        }
-        v.step(1, 1, 3);
-        v.step(2, 1, 3);
-        assert_eq!(v.cursors, [0, 2, 0]);
-        v.lock(1, 1, 1.0);
-        // P2 is done; the others use their own controls, so P2's buttons
-        // leave them alone.
-        assert_eq!(v.seat(1), None);
-        v.step(1, 1, 3);
-        assert_eq!(v.cursors[1], 2);
-        v.lock(0, 0, 2.0);
-        assert_eq!(v.done, None);
-        v.lock(2, 2, 3.0);
-        assert_eq!(v.done, Some(3.0));
-        // Back undoes your own pick only.
-        assert_eq!(v.back(Some(0)), Undo::Undone);
-        assert_eq!((v.ready.clone(), v.done), (vec![false, true, true], None));
-        assert_eq!(v.back(Some(0)), Undo::Other(2));
-    }
-
-    #[test]
-    fn one_keyboard_seats_everybody() {
-        let mut v = Versus::new(vec![0, 1, 2, 3]);
-        for p in 0..4 {
-            assert_eq!(v.seat(0), Some(p));
-            v.lock(p, 0, 0.0);
-        }
-        assert!(v.done.is_some());
-        // Back walks the same way back, then leaves.
-        for left in (0..4).rev() {
-            assert_eq!(v.back(Some(0)), Undo::Undone);
-            assert_eq!(v.seat(0), Some(if left == 0 { 0 } else { left }));
-        }
-        assert_eq!(v.back(Some(0)), Undo::Leave);
-        // Buttons of players who aren't in this mode do nothing.
-        assert_eq!(Versus::new(vec![0, 0]).seat(3), None);
-    }
-
-    #[test]
-    fn the_mouse_undoes_the_last_pick() {
-        let mut v = Versus::new(vec![0, 1]);
-        v.lock(1, 1, 0.0);
-        assert_eq!(v.back(None), Undo::Undone);
-        assert_eq!(v.back(None), Undo::Leave);
     }
 }
 

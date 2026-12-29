@@ -2508,8 +2508,9 @@ impl GameplayScreen {
             return Next::Stay;
         }
         // Out of focus: pause (also a song that starts meanwhile, as in
-        // Nonstop). It stays paused when the focus is back.
-        if ctx.unfocused {
+        // Nonstop). It stays paused when the focus is back. The same when
+        // somebody's controller is unplugged.
+        if ctx.unfocused || ctx.controller_lost() {
             self.command(ctx, FlowCommand::Pause);
         }
 
