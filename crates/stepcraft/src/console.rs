@@ -125,12 +125,16 @@ fn log_panics() {
     }));
 }
 
-/// A fatal start-up error, shown in a message box on Windows (there may be
+/// A fatal error, mostly from the start, shown in a message box on Windows (there may be
 /// no console to print it to).
 pub fn fatal_dialog(err: &anyhow::Error, log: Option<&Path>) {
     #[cfg(windows)]
     {
-        let mut msg = format!("StepStream couldn't start:\n\n{err:#}");
+        use stepcraft_render::RenderError;
+        let mut msg = match err.downcast_ref() {
+            Some(e @ RenderError::OutOfMemory) => e.to_string(),
+            _ => format!("StepStream couldn't start:\n\n{err:#}"),
+        };
         if let Some(p) = log {
             msg.push_str(&format!("\n\nLog: {}", p.display()));
         }
