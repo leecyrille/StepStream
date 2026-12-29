@@ -5,10 +5,11 @@
 
 use stepcraft_config::{Launcher, PlayStyle, ThemeSettings};
 use stepcraft_gameplay::skill::{Skill, LEARNING_SONGS};
+use stepcraft_input::Kind;
 use stepcraft_render::{Align, Blend, Color, Frame, Rect, Shape, TextStyle};
 
 use crate::theme::{self, Fonts};
-use crate::ui;
+use crate::ui::{self, Dir};
 
 /// How far everything leans: tan(10 degrees), pixels right per pixel up.
 pub const LEAN: f32 = 0.176_327;
@@ -566,6 +567,52 @@ const KEYBOARD_W: f32 = 1.525;
 const GAMEPAD_W: f32 = 46.0 / 32.0;
 const ICON_GAP: f32 = 0.2;
 
+/// A controller's picture around `c`, `h` tall and up to one and a half
+/// times as wide: a dance pad, a game controller, an arcade stick, or the
+/// four keys of one half of the keyboard.
+pub fn controller(frame: &mut Frame<'_>, f: &Fonts, kind: Kind, c: [f32; 2], h: f32, color: Color) {
+    let [x, y] = c;
+    let k = h / 32.0;
+    match kind {
+        Kind::Pad => pads(frame, c, h, 0.0, &[color], Color::TRANSPARENT),
+        Kind::Gamepad => gamepad(frame, x - h * GAMEPAD_W * 0.5, y, h, color),
+        Kind::Keyboard => keyboard(frame, x - h * KEYBOARD_W * 0.5, y, h, color),
+        Kind::Encoder => {
+            let base = Rect::new(x - 22.0 * k, y - 2.0 * k, 44.0 * k, 17.0 * k);
+            frame.round_border(base, 4.0 * k, 2.4 * k, color);
+            let sx = x - 11.0 * k;
+            let shaft = Rect::new(sx - 1.4 * k, y - 11.0 * k, 2.8 * k, 10.0 * k);
+            frame.rect(shaft, color);
+            let mut dot = |x: f32, y: f32, d: f32| {
+                frame.shape(Shape::Circle, [x, y], [d, d], 0.0, color, Blend::Alpha);
+            };
+            dot(sx, y - 11.0 * k, 9.0 * k);
+            for (dx, dy) in [(2.0, 8.5), (8.5, 4.5), (15.0, 8.5)] {
+                dot(x + dx * k, y + dy * k, 4.8 * k);
+            }
+        }
+        Kind::ArrowKeys | Kind::Letters => {
+            let q = 14.4 * k;
+            let step = q + 1.8 * k;
+            for (i, (dx, dy)) in [(-1.0, 0.5), (0.0, 0.5), (0.0, -0.5), (1.0, 0.5)]
+                .into_iter()
+                .enumerate()
+            {
+                let at = [x + dx * step, y + dy * step];
+                let r = Rect::new(at[0] - q * 0.5, at[1] - q * 0.5, q, q);
+                frame.round_border(r, 2.4 * k, 1.8 * k, color);
+                if kind == Kind::Letters {
+                    let key = ["A", "S", "W", "D"][i];
+                    text(frame, f, key, at[0], at[1], q * 0.8, color, Align::Center);
+                } else {
+                    let dir = [Dir::Left, Dir::Down, Dir::Up, Dir::Right][i];
+                    ui::tri(frame, at, q * 0.5, dir, color);
+                }
+            }
+        }
+    }
+}
+
 /// A side of a profile, in words.
 pub fn side_name(side: PlayStyle) -> &'static str {
     match side {
@@ -763,72 +810,6 @@ pub fn levels(
         }
         x += gap;
     }
-}
-
-/// Segments on every skill bar (the ITG 1-20 scale).
-pub const SEGMENTS: usize = 20;
-
-/// Sizes of a level gauge.
-#[derive(Clone, Copy)]
-pub struct GaugeSize {
-    /// One segment.
-    pub w: f32,
-    pub h: f32,
-    pub gap: f32,
-    /// The label's column and letters.
-    pub label_w: f32,
-    pub px: f32,
-}
-
-impl GaugeSize {
-    /// The whole row, with room for a two-digit value.
-    pub fn total(&self) -> f32 {
-        self.label_w + 36.0 + self.bar_w() + self.px * 1.75 * 1.25
-    }
-
-    fn bar_w(&self) -> f32 {
-        SEGMENTS as f32 * (self.w + self.gap) - self.gap
-    }
-}
-
-/// A skill as a label, a bar of 20 leaning segments and its number.
-pub fn gauge(
-    frame: &mut Frame<'_>,
-    f: &Fonts,
-    label: &str,
-    value: Option<f64>,
-    x: f32,
-    cy: f32,
-    size: GaugeSize,
-    color: Color,
-) {
-    let g = size;
-    text(frame, f, label, x, cy, g.px, Color::WHITE, Align::Left);
-    let v = value.unwrap_or(0.0) as f32;
-    let x0 = x + g.label_w + 18.0;
-    for i in 0..SEGMENTS {
-        let sx = x0 + i as f32 * (g.w + g.gap);
-        let seg = Slab::at(sx + g.w * 0.5, cy, g.w, g.h);
-        seg.fill(frame, Color::WHITE.with_alpha(0.24));
-        let part = (v - i as f32).clamp(0.0, 1.0);
-        if part > 0.02 {
-            Slab {
-                right: seg.left + g.w * part,
-                ..seg
-            }
-            .fill(frame, color);
-        }
-    }
-    text(
-        frame,
-        f,
-        &skill_text(value),
-        x0 + g.bar_w() + 18.0,
-        cy,
-        (g.px * 1.75).round(),
-        Color::WHITE,
-        Align::Left,
-    );
 }
 
 /// "9.4", or a dash when there's nothing to show yet.

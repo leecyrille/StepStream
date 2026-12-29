@@ -413,6 +413,8 @@ pub struct Ctx {
     pub memory_offer: Option<MemoryOffer>,
     /// "New controller: press LEFT" ([`crate::newpad`]).
     pub new_pad: crate::newpad::NewPad,
+    /// Who plays with which controller, for 2 to 4 players.
+    pub seats: crate::seats::Seats,
     memory_checked: bool,
     /// The question about automatic updates is on screen: 0 yes, 1 no.
     pub update_question: Option<usize>,
@@ -575,6 +577,7 @@ impl Ctx {
             vis_offer: None,
             memory_offer: None,
             new_pad: crate::newpad::NewPad::default(),
+            seats: crate::seats::Seats::default(),
             memory_checked: false,
             update_question: None,
             vis_offer_checked: None,
@@ -1254,7 +1257,7 @@ fn parse_inject(spec: &str) -> Result<Injected> {
         Some(p) => p
             .parse()
             .ok()
-            .filter(|p| (1..=4).contains(p))
+            .filter(|p| (1..=16).contains(p))
             .ok_or_else(bad)?,
         None => 1,
     };
@@ -2227,10 +2230,24 @@ pub fn run(args: PlayArgs) -> Result<()> {
         {
             ctx.devices = input.devices().devices().cloned().collect();
         }
+        // The traditional menu has no player select: the bindings decide.
+        if ctx.session.as_ref().is_some_and(|s| s.traditional) {
+            ctx.seats.mode = None;
+        }
+        let mode = screen.input_mode(&ctx);
+        let seated = ctx.seats.choosing || ctx.seats.chosen_for(mode);
+        if input.registry_mut().set_apart(seated) {
+            ctx.devices = input.devices().devices().cloned().collect();
+        }
         input.poll(&mut raw_events);
         pipeline
             .resolver
             .set_gamepad_slots(&input.devices().gamepad_slots());
+        let mut there = crate::seats::made_up(&ctx.args.controllers);
+        let known = input.devices().devices();
+        there.extend(stepcraft_input::controllers(ctx.store.bindings(), known));
+        ctx.seats.follow(there);
+        pipeline.resolver.set_seating(ctx.seats.seating(mode));
         ctx.raw.clear();
         for ev in raw_events.iter().filter(|e| e.pressed) {
             let key = input.devices().binding_key(&ev.device);
@@ -2440,6 +2457,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
         ctx.check_memory(offer_screen && !ctx.text_active, no_offer);
         ctx.update_vis_bench(offer_screen && !ctx.text_active, no_offer || ctx.kiosk);
         ctx.follow_updates();
+        ctx.seat_input(&mut inputs);
         let none: Vec<Input> = Vec::new();
         let teach = offer_screen && !ctx.text_active && !ctx.kiosk;
         let shown = if ctx.new_pad_input(teach, &inputs)
@@ -2652,6 +2670,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
             }
             links.draw(&screen, &ctx, &mut frame);
             ctx.draw_new_pad(&mut frame);
+            ctx.draw_waiting(&mut frame);
             // Never in a showcase recording (capturing costs frames itself).
             if matches!(screen, Screen::Gameplay(_))
                 && ctx.store.settings().video.fps_warning

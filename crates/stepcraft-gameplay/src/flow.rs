@@ -101,8 +101,9 @@ struct Buttons {
 /// After Back paused a song, for this long a tap of Back doesn't exit it.
 pub const BACK_GUARD_SECONDS: f64 = 1.0;
 
-/// Number of players tracked (P1-P4).
-const PLAYERS: usize = 4;
+/// Number of players tracked: P1-P4, and past them the controllers of the
+/// player select, which press for themselves until everybody has a place.
+const PLAYERS: usize = 16;
 
 /// The pause/exit state machine. Feed it every Start/Back press and release
 /// plus a per-frame [`FlowController::update`]; act on returned commands.
@@ -126,7 +127,7 @@ impl FlowController {
         self.players.get_mut(usize::from(player).checked_sub(1)?)
     }
 
-    /// A button event from `player` (1-4) at `time` seconds on `screen`.
+    /// A button event from `player` (from 1) at `time` seconds on `screen`.
     /// Actions other than Start and Back are ignored.
     pub fn input(
         &mut self,

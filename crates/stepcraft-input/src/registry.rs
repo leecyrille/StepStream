@@ -202,6 +202,9 @@ pub struct DeviceRegistry {
     /// Keys that changed since the backend last asked; whatever they held
     /// must be released.
     rekeyed: Vec<DeviceKey>,
+    /// Every XInput controller has a key of its own (see
+    /// [`DeviceRegistry::set_apart`]).
+    apart: bool,
 }
 
 impl DeviceRegistry {
@@ -358,6 +361,18 @@ impl DeviceRegistry {
         true
     }
 
+    /// With more controllers than players some share a player's slot, and so
+    /// a key. `apart` gives those one of their own, past the four, for when
+    /// the players choose their controllers. Returns true if that changed.
+    pub fn set_apart(&mut self, apart: bool) -> bool {
+        if self.apart == apart {
+            return false;
+        }
+        self.apart = apart;
+        self.assign_players();
+        true
+    }
+
     /// Keys whose meaning changed (a controller moved to another player)
     /// since the last call: release whatever they held.
     pub fn take_rekeyed(&mut self) -> Vec<DeviceKey> {
@@ -490,13 +505,21 @@ impl DeviceRegistry {
             player[i] = Some(p);
             hold(p, &mut held);
         }
+        let mut slots: Vec<u8> = Vec::new();
         for (i, d) in self.devices.iter_mut().enumerate() {
             d.role = roles[i].0;
             d.player = player[i];
             if let (DeviceKey::XInput { slot }, Some(hw)) = (&d.key, d.hw_slot) {
                 // An XInput controller with no player (a "bindings" rule)
                 // keeps its system slot.
-                let want = d.player.map_or(hw, |p| p - 1);
+                let mut want = d.player.map_or(hw, |p| p - 1);
+                if self.apart && !d.suppressed {
+                    if slots.contains(&want) {
+                        let free = (MAX_PLAYERS..=u8::MAX).find(|s| !slots.contains(s));
+                        want = free.unwrap_or(want);
+                    }
+                    slots.push(want);
+                }
                 if *slot != want {
                     log::info!("{} plays as P{}", d.name, want + 1);
                     if !d.suppressed {
@@ -770,6 +793,32 @@ mod tests {
             r.get(&DeviceKey::XInput { slot: 2 }).unwrap().hw_slot,
             Some(2)
         );
+    }
+
+    #[test]
+    fn controllers_can_be_kept_apart() {
+        let mut r = DeviceRegistry::new();
+        r.connect(ltek(10));
+        for hw in 0..4 {
+            r.connect(xinput(u64::from(hw), 0x045E, 0x028E, Some(hw)));
+        }
+        let keys = |r: &DeviceRegistry| {
+            let all = (0..4).filter_map(|id| slot(r, id));
+            all.collect::<Vec<u8>>()
+        };
+        // Four players, five devices: two gamepads are the same player.
+        let shared = |r: &DeviceRegistry| {
+            let mut k = keys(r);
+            k.sort_unstable();
+            k.windows(2).any(|w| w[0] == w[1])
+        };
+        assert!(shared(&r));
+        assert!(r.set_apart(true));
+        assert!(!shared(&r));
+        assert_eq!(slot(&r, 3), Some(4));
+        assert!(!r.set_apart(true));
+        assert!(r.set_apart(false));
+        assert!(shared(&r));
     }
 
     #[test]

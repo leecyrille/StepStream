@@ -25,6 +25,7 @@
 //! - [`scan`]: song scanning in the background at start-up.
 //! - [`pads`]: `--pads`, the play modes for a machine's pads.
 //! - [`report`]: "Report a problem", a text to read and paste into an issue.
+//! - `seats`: which controller plays for whom, with 2 to 4 players.
 //! - [`shortcuts`]: `stepcraft shortcuts` (the launchers as OS shortcuts).
 //! - [`song_link`]: `stepstream://` links, which open a leaderboard song on the wheel.
 //! - [`online`]: the online leaderboard and what follows a player between PCs.
@@ -68,6 +69,7 @@ pub mod report;
 pub mod rescore;
 pub mod scan;
 pub mod screens;
+mod seats;
 pub mod shortcuts;
 pub mod sides;
 pub mod skill;
