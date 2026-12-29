@@ -18,27 +18,27 @@ ONE_GB = {
         "StepStream": [("Picture", (159.8, 69.1, 190)), ("Video", (121.5, 43.0, 297)), ("Visualizer", (149.3, 55.6, 184))],
         "OutFox": [("Picture", NO_SONG), ("Video", NOT_TRIED), ("Visualizer", "N/A, none during songs")],
         "ITGmania": [("Picture", (47.2, 34.4, 174)), ("Video", (26.5, 18.9, 274)), ("Visualizer", NO_VISUALIZER)],
-        "StepMania": [("Picture", (47.5, 27.9, 209)), ("Video", NO_SONG), ("Visualizer", NO_VISUALIZER)],
+        "StepMania": [("Picture", (47.5, 27.9, 209)), ("Video", AGAIN), ("Visualizer", NO_VISUALIZER)],
     },
     "720p": {
         "StepStream": [("Picture", (296.3, 128.2, 153)), ("Video", (214.9, 56.1, 253)), ("Visualizer", (276.9, 96.7, 137))],
         "OutFox": [("Picture", NO_SONG), ("Video", NOT_TRIED), ("Visualizer", "N/A, none during songs")],
         "ITGmania": [("Picture", (89.4, 53.9, 131)), ("Video", (40.0, 21.5, 234)), ("Visualizer", NO_VISUALIZER)],
-        "StepMania": [("Picture", (80.1, 46.3, 126)), ("Video", NO_SONG), ("Visualizer", NO_VISUALIZER)],
+        "StepMania": [("Picture", (80.1, 46.3, 126)), ("Video", AGAIN), ("Visualizer", NO_VISUALIZER)],
     },
 }
 FOUR_GB = {
     "1080p": {
-        "StepStream": [("Picture", (161.7, 73.6, 215)), ("Video", (126.2, 52.6, 377)), ("Visualizer", (149.8, 60.8, 193))],
-        "OutFox": [("Picture", (49.7, 33.3, 1217)), ("Video", (39.8, 23.1, 1256)), ("Visualizer", "N/A, none during songs")],
-        "ITGmania": [("Picture", (50.2, 36.8, 177)), ("Video", (27.4, 23.6, 284)), ("Visualizer", NO_VISUALIZER)],
-        "StepMania": [("Picture", (48.8, 37.1, 202)), ("Video", AGAIN), ("Visualizer", NO_VISUALIZER)],
+        "StepStream": [("Picture", (160.1, 61.7, 192)), ("Video", (123.9, 43.5, 327)), ("Visualizer", (149.1, 54.9, 185))],
+        "OutFox": [("Picture", (50.3, 27.5, 1212)), ("Video", (39.4, 19.6, 1235)), ("Visualizer", "N/A, none during songs")],
+        "ITGmania": [("Picture", (47.9, 31.8, 162)), ("Video", (27.5, 20.5, 275)), ("Visualizer", NO_VISUALIZER)],
+        "StepMania": [("Picture", (48.3, 30.6, 205)), ("Video", AGAIN), ("Visualizer", NO_VISUALIZER)],
     },
     "720p": {
-        "StepStream": [("Picture", (302.6, 155.2, 180)), ("Video", (232.4, 86.8, 335)), ("Visualizer", (286.8, 134.9, 157))],
-        "OutFox": [("Picture", (101.9, 65.8, 479)), ("Video", (76.4, 47.4, 494)), ("Visualizer", "N/A, none during songs")],
-        "ITGmania": [("Picture", (92.3, 69.7, 129)), ("Video", (43.4, 30.1, 194)), ("Visualizer", NO_VISUALIZER)],
-        "StepMania": [("Picture", (83.6, 61.5, 128)), ("Video", AGAIN), ("Visualizer", NO_VISUALIZER)],
+        "StepStream": [("Picture", (295.1, 101.7, 147)), ("Video", (221.5, 60.3, 275)), ("Visualizer", (277.8, 87.7, 138))],
+        "OutFox": [("Picture", (99.4, 52.5, 490)), ("Video", (75.0, 32.7, 517)), ("Visualizer", "N/A, none during songs")],
+        "ITGmania": [("Picture", (92.7, 51.8, 119)), ("Video", (42.8, 23.5, 216)), ("Visualizer", NO_VISUALIZER)],
+        "StepMania": [("Picture", (83.0, 48.3, 131)), ("Video", AGAIN), ("Visualizer", NO_VISUALIZER)],
     },
 }
 # file name: (heading, the line under it, the results)

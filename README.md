@@ -268,7 +268,7 @@ dropped 0, 0 and 1 in three tries. For those we stopped the game from turning a 
 
 StepStream is on its default settings. For StepMania, ITGmania and OutFox we picked the fastest settings and set the Pi's CPU to
 full performance, because that makes them up to about twice as fast. The 1 GB Pi is a 4 GB one
-limited to 1 GB, with Batocera's menu open and no swap. In the 4 GB charts, those three ran with Batocera's menu paused.
+limited to 1 GB, with Batocera's menu open and no swap.
 
 [stepstreamgame.com/benchmarks](https://stepstreamgame.com/benchmarks) has the settings we used and results from two PCs.
 
@@ -297,60 +297,51 @@ Average fps with no frame limit, and the 1% low (the average over the slowest 1%
 | Pi 4 limited to 1 GB, each game at its best | StepStream | OutFox | ITGmania | StepMania |
 |---|---|---|---|---|
 | 1920x1080, still picture | 160 / 69 | out of memory | 47 / 34 | 48 / 28 |
-| 1920x1080, video | 122 / 43 | not tried | 27 / 19 | out of memory |
+| 1920x1080, video | 122 / 43 | not tried | 27 / 19 | being tested again |
 | 1920x1080, visualizer | 149 / 56 | | | |
 | 1280x720, still picture | 296 / 128 | out of memory | 89 / 54 | 80 / 46 |
-| 1280x720, video | 215 / 56 | not tried | 40 / 22 | out of memory |
+| 1280x720, video | 215 / 56 | not tried | 40 / 22 | being tested again |
 | 1280x720, visualizer | 277 / 97 | | | |
 | RAM at 1920x1080, still picture | 190 MB | | 174 MB | 209 MB |
-| RAM at 1920x1080, video | 297 MB | | 274 MB | out of memory |
+| RAM at 1920x1080, video | 297 MB | | 274 MB | being tested again |
 | RAM at 1920x1080, visualizer | 184 MB | | | |
 | RAM at 1280x720, still picture | 153 MB | | 131 MB | 126 MB |
-| RAM at 1280x720, video | 253 MB | | 234 MB | out of memory |
+| RAM at 1280x720, video | 253 MB | | 234 MB | being tested again |
 | RAM at 1280x720, visualizer | 137 MB | | | |
 
 | Pi 4 with 4 GB, each game at its best | StepStream | OutFox | ITGmania | StepMania |
 |---|---|---|---|---|
-| 1920x1080, still picture | 162 / 74 | 50 / 33 | 50 / 37 | 49 / 37 |
-| 1920x1080, video | 126 / 53 | 40 / 23 | 27 / 24 | being tested again |
-| 1920x1080, visualizer | 150 / 61 | | | |
-| 1280x720, still picture | 303 / 155 | 102 / 66 | 92 / 70 | 84 / 62 |
-| 1280x720, video | 232 / 87 | 76 / 47 | 43 / 30 | being tested again |
-| 1280x720, visualizer | 287 / 135 | | | |
-| RAM at 1920x1080, still picture | 215 MB | 1,217 MB | 177 MB | 202 MB |
-| RAM at 1920x1080, video | 377 MB | 1,256 MB | 284 MB | being tested again |
-| RAM at 1920x1080, visualizer | 193 MB | | | |
-| RAM at 1280x720, still picture | 180 MB | 479 MB | 129 MB | 128 MB |
-| RAM at 1280x720, video | 335 MB | 494 MB | 194 MB | being tested again |
-| RAM at 1280x720, visualizer | 157 MB | | | |
-
-With 4 GB and the settings they come with, on average (StepStream's are the ones above):
-
-| As installed | OutFox | ITGmania | StepMania |
-|---|---|---|---|
-| 1920x1080, still picture | 25 | 27 | 22 |
-| 1920x1080, video | 20 | 20 | being tested again |
-| 1280x720, still picture | 63 | 51 | 41 |
-| 1280x720, video | 46 | 29 | being tested again |
+| 1920x1080, still picture | 160 / 62 | 50 / 28 | 48 / 32 | 48 / 31 |
+| 1920x1080, video | 124 / 44 | 39 / 20 | 28 / 21 | being tested again |
+| 1920x1080, visualizer | 149 / 55 | | | |
+| 1280x720, still picture | 295 / 102 | 99 / 53 | 93 / 52 | 83 / 48 |
+| 1280x720, video | 222 / 60 | 75 / 33 | 43 / 24 | being tested again |
+| 1280x720, visualizer | 278 / 88 | | | |
+| RAM at 1920x1080, still picture | 192 MB | 1,212 MB | 162 MB | 205 MB |
+| RAM at 1920x1080, video | 327 MB | 1,235 MB | 275 MB | being tested again |
+| RAM at 1920x1080, visualizer | 185 MB | | | |
+| RAM at 1280x720, still picture | 147 MB | 490 MB | 119 MB | 131 MB |
+| RAM at 1280x720, video | 275 MB | 517 MB | 216 MB | being tested again |
+| RAM at 1280x720, visualizer | 138 MB | | | |
 
 </details>
 
 <details>
 <summary>How we tested</summary>
 
-On December 28 (4 GB) and 29 (1 GB), 2026:
+On December 29, 2026:
 
-- **Same song for all:** Useful Engine on autoplay for 30 seconds, nearly always three times, at the same arrow speed.
+- **Same song for all:** Useful Engine on autoplay for 30 seconds, three times, at the same arrow speed.
 - **RAM:** how much less memory was free during the song than before the game started, with graphics and everything the game
-  starts to play a video. With 4 GB, StepStream's was measured with a test build from the same day, and ITGmania's and StepMania's
-  with the CPU at its normal setting.
+  starts to play a video. StepMania keeps a whole video in memory, so its RAM depends on the video. Ours is 1280x720
+  at 30 fps and lasts 75 seconds.
 - **1 GB:** we haven't tried a real 1 GB board, or 1 GB with Raspberry Pi OS, which might leave more room for a game. OutFox with a
-  picture and StepMania with a video didn't get to playing a song in 18 tries altogether, with their default and with their fastest settings.
+  picture didn't get to playing a song in any of our tries, with its default and with its fastest settings.
 - **Overclocked Pi:** a stock Pi 4 runs at 1.5 or 1.8 GHz and is slower. Ours has no fan and never slowed down from heat.
 - **Our own game:** we make StepStream and tuned it on this very Pi. It keeps the CPU from slowing down by itself, so we left
   Batocera's power mode alone for it.
 - **Different looks:** each game used its own theme, so they don't draw exactly the same things.
-- **Versions:** StepStream 20261228_2314 with 1 GB and 20261228_1826 with 4 GB; OutFox alpha 0.5.0 pre-043, its official Pi build; ITGmania
+- **Versions:** StepStream 20261228_2314; OutFox alpha 0.5.0 pre-043, its official Pi build; ITGmania
   1.3.0 and StepMania 5.1.0 (source of November 8, 2026), which have no Pi build, so we compiled them from their official source.
 
 </details>
