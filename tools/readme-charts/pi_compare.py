@@ -1,5 +1,5 @@
 """Draws the README's Raspberry Pi 4 comparison: docs/charts/pi4-compare-{light,dark}.svg for
-1920x1080 and pi4-compare-720p-{light,dark}.svg for 1280x720
+1920x1080 and pi4-compare-720p-{light,dark}.svg for 1280x720 with 1 GB of RAM, and pi4-4gb-... for the same with 4 GB
 
 Run from the repository root: python tools/readme-charts/pi_compare.py
 The same numbers and style as stepstreamgame.com/benchmarks (src/benchmarks.js of the website): change both.
@@ -9,21 +9,40 @@ At the right is the RAM: how much less memory was free in the song than before t
 from pathlib import Path
 
 NO_VISUALIZER = "N/A, has no visualizer"
-NOT_LOADED = "N/A, didn't finish loading"
+AGAIN = "N/A, being tested again"
 # game: [(what is behind the arrows, (average fps, 1% low, MB of RAM) or why there is no result), ...], no frame limit, each game at its best
-SIZES = {
+ONE_GB = {
     "1080p": {
         "StepStream": [("Picture", (159.8, 69.1, 190)), ("Video", (121.5, 43.0, 297)), ("Visualizer", (149.3, 55.6, 184))],
-        "OutFox": [("Picture", NOT_LOADED), ("Video", NOT_LOADED), ("Visualizer", "N/A, none during songs")],
+        "OutFox": [("Picture", AGAIN), ("Video", AGAIN), ("Visualizer", "N/A, none during songs")],
         "ITGmania": [("Picture", (47.2, 34.4, 174)), ("Video", (26.5, 18.9, 274)), ("Visualizer", NO_VISUALIZER)],
-        "StepMania": [("Picture", (47.5, 27.9, 209)), ("Video", "N/A, ran out of memory"), ("Visualizer", NO_VISUALIZER)],
+        "StepMania": [("Picture", (47.5, 27.9, 209)), ("Video", AGAIN), ("Visualizer", NO_VISUALIZER)],
     },
     "720p": {
         "StepStream": [("Picture", (296.3, 128.2, 153)), ("Video", (214.9, 56.1, 253)), ("Visualizer", (276.9, 96.7, 137))],
-        "OutFox": [("Picture", NOT_LOADED), ("Video", NOT_LOADED), ("Visualizer", "N/A, none during songs")],
+        "OutFox": [("Picture", AGAIN), ("Video", AGAIN), ("Visualizer", "N/A, none during songs")],
         "ITGmania": [("Picture", (89.4, 53.9, 131)), ("Video", (40.0, 21.5, 234)), ("Visualizer", NO_VISUALIZER)],
-        "StepMania": [("Picture", (80.1, 46.3, 126)), ("Video", "N/A, ran out of memory"), ("Visualizer", NO_VISUALIZER)],
+        "StepMania": [("Picture", (80.1, 46.3, 126)), ("Video", AGAIN), ("Visualizer", NO_VISUALIZER)],
     },
+}
+FOUR_GB = {
+    "1080p": {
+        "StepStream": [("Picture", (161.7, 73.6, 215)), ("Video", (126.2, 52.6, 377)), ("Visualizer", (149.8, 60.8, 193))],
+        "OutFox": [("Picture", (49.7, 33.3, 1217)), ("Video", (39.8, 23.1, 1256)), ("Visualizer", "N/A, none during songs")],
+        "ITGmania": [("Picture", (50.2, 36.8, 177)), ("Video", (27.4, 23.6, 284)), ("Visualizer", NO_VISUALIZER)],
+        "StepMania": [("Picture", (48.8, 37.1, 202)), ("Video", AGAIN), ("Visualizer", NO_VISUALIZER)],
+    },
+    "720p": {
+        "StepStream": [("Picture", (302.6, 155.2, 180)), ("Video", (232.4, 86.8, 335)), ("Visualizer", (286.8, 134.9, 157))],
+        "OutFox": [("Picture", (101.9, 65.8, 479)), ("Video", (76.4, 47.4, 494)), ("Visualizer", "N/A, none during songs")],
+        "ITGmania": [("Picture", (92.3, 69.7, 129)), ("Video", (43.4, 30.1, 194)), ("Visualizer", NO_VISUALIZER)],
+        "StepMania": [("Picture", (83.6, 61.5, 128)), ("Video", AGAIN), ("Visualizer", NO_VISUALIZER)],
+    },
+}
+# file name: (heading, the line under it, the results)
+SETS = {
+    "pi4-compare": ("Raspberry Pi 4 (1 GB)", "Limited to 1 GB of RAM", ONE_GB),
+    "pi4-4gb": ("Raspberry Pi 4 (4 GB)", "4 GB of RAM", FOUR_GB),
 }
 # per game: (1% low, the rest up to the average). The rest is dark on both pages, for light numbers.
 COLORS = dict(StepStream=("#ec008c", "#63003b"), OutFox=("#3f97f5", "#1a3f67"), ITGmania=("#ef6322", "#642a0e"), StepMania=("#e6b800", "#614d00"))
@@ -48,8 +67,8 @@ def number(x, y, before, value, after, fill, anchor="start"):
     return text(x, y, small(before) + str(whole(value)) + small(after), fill, 16, 600, anchor)
 
 
-def draw(size, games, name, t):
-    title = f"Raspberry Pi 4 - {size}"
+def draw(file, heading, ram, size, games, name, t):
+    title = f"{heading} - {size}"
     px = (W - LEFT - RAM - X0) / max(r[0] for rows in games.values() for _, r in rows if isinstance(r, tuple))  # pixels per fps
     said = ". ".join(f"{g}: " + "; ".join(f"{k.lower()} " + (f"{whole(r[0])}, 1% low {whole(r[1])}, {r[2]} MB of RAM" if isinstance(r, tuple) else r)
                                           for k, r in rows) for g, rows in games.items())
@@ -78,13 +97,14 @@ def draw(size, games, name, t):
          'font-family="-apple-system,BlinkMacSystemFont,\'Segoe UI\',\'Noto Sans\',Helvetica,Arial,sans-serif">',
          f'<rect x=".5" y=".5" width="{W - 1}" height="{h - 1}" rx="12" fill="{t["bg"]}" stroke="{t["edge"]}"/>',
          text(LEFT, 48, title, t["ink"], 24, 700),
-         text(LEFT, 74, "Limited to 1 GB of RAM, overclocked to 2.1 GHz (graphics 750 MHz), Batocera 43.1.", t["soft"], 15),
+         text(LEFT, 74, f"{ram}, overclocked to 2.1 GHz (graphics 750 MHz), Batocera 43.1.", t["soft"], 15),
          *bars,
          "</svg>"]
-    out = Path(__file__).resolve().parents[2] / "docs" / "charts" / f"pi4-compare-{'' if size == '1080p' else size + '-'}{name}.svg"
+    out = Path(__file__).resolve().parents[2] / "docs" / "charts" / f"{file}-{'' if size == '1080p' else size + '-'}{name}.svg"
     out.write_text("".join(s) + "\n", encoding="utf-8", newline="\n")
 
 
-for size, games in SIZES.items():
-    for name, theme in THEMES.items():
-        draw(size, games, name, theme)
+for file, (heading, ram, sizes) in SETS.items():
+    for size, games in sizes.items():
+        for name, theme in THEMES.items():
+            draw(file, heading, ram, size, games, name, theme)

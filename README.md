@@ -267,7 +267,7 @@ dropped 0, 0 and 1 in three tries. For those we stopped the game from turning a 
 #### Next to OutFox, ITGmania and StepMania on the same Pi
 
 StepStream is on its default settings. For StepMania, ITGmania and OutFox we picked the fastest settings and set the Pi's CPU to
-full performance, because that makes them up to about twice as fast.
+full performance, because that makes them up to about twice as fast. In the 4 GB charts, those three ran with Batocera's menu paused.
 
 [stepstreamgame.com/benchmarks](https://stepstreamgame.com/benchmarks) has the settings we used and results from two PCs.
 
@@ -279,6 +279,14 @@ full performance, because that makes them up to about twice as fast.
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts/pi4-compare-720p-dark.svg">
   <img src="docs/charts/pi4-compare-720p-light.svg" alt="The same bar chart at 1280x720. The same numbers are in the table below." width="100%">
 </picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/pi4-4gb-dark.svg">
+  <img src="docs/charts/pi4-4gb-light.svg" alt="The same bar chart with 4 GB of RAM at 1920x1080. The same numbers are in the table below." width="100%">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/pi4-4gb-720p-dark.svg">
+  <img src="docs/charts/pi4-4gb-720p-light.svg" alt="The same bar chart with 4 GB of RAM at 1280x720. The same numbers are in the table below." width="100%">
+</picture>
 
 <details>
 <summary>The numbers as a table</summary>
@@ -287,38 +295,60 @@ Average fps with no frame limit, and the 1% low (the average over the slowest 1%
 
 | Pi 4 limited to 1 GB, each game at its best | StepStream | OutFox | ITGmania | StepMania |
 |---|---|---|---|---|
-| 1920x1080, still picture | 160 / 69 | didn't finish loading | 47 / 34 | 48 / 28 |
-| 1920x1080, video | 122 / 43 | didn't finish loading | 27 / 19 | out of memory |
+| 1920x1080, still picture | 160 / 69 | being tested again | 47 / 34 | 48 / 28 |
+| 1920x1080, video | 122 / 43 | being tested again | 27 / 19 | being tested again |
 | 1920x1080, visualizer | 149 / 56 | | | |
-| 1280x720, still picture | 296 / 128 | didn't finish loading | 89 / 54 | 80 / 46 |
-| 1280x720, video | 215 / 56 | didn't finish loading | 40 / 22 | out of memory |
+| 1280x720, still picture | 296 / 128 | being tested again | 89 / 54 | 80 / 46 |
+| 1280x720, video | 215 / 56 | being tested again | 40 / 22 | being tested again |
 | 1280x720, visualizer | 277 / 97 | | | |
 | RAM at 1920x1080, still picture | 190 MB | | 174 MB | 209 MB |
-| RAM at 1920x1080, video | 297 MB | | 274 MB | out of memory |
+| RAM at 1920x1080, video | 297 MB | | 274 MB | being tested again |
 | RAM at 1920x1080, visualizer | 184 MB | | | |
 | RAM at 1280x720, still picture | 153 MB | | 131 MB | 126 MB |
-| RAM at 1280x720, video | 253 MB | | 234 MB | out of memory |
+| RAM at 1280x720, video | 253 MB | | 234 MB | being tested again |
 | RAM at 1280x720, visualizer | 137 MB | | | |
 
-With all 4 GB of the Pi's RAM, OutFox ran at 50 fps with a picture and 40 with a video at 1920x1080, and at 102 and 76 at 1280x720.
+| Pi 4 with 4 GB, each game at its best | StepStream | OutFox | ITGmania | StepMania |
+|---|---|---|---|---|
+| 1920x1080, still picture | 162 / 74 | 50 / 33 | 50 / 37 | 49 / 37 |
+| 1920x1080, video | 126 / 53 | 40 / 23 | 27 / 24 | being tested again |
+| 1920x1080, visualizer | 150 / 61 | | | |
+| 1280x720, still picture | 303 / 155 | 102 / 66 | 92 / 70 | 84 / 62 |
+| 1280x720, video | 232 / 87 | 76 / 47 | 43 / 30 | being tested again |
+| 1280x720, visualizer | 287 / 135 | | | |
+| RAM at 1920x1080, still picture | 215 MB | 1,217 MB | 177 MB | 202 MB |
+| RAM at 1920x1080, video | 377 MB | 1,256 MB | 284 MB | being tested again |
+| RAM at 1920x1080, visualizer | 193 MB | | | |
+| RAM at 1280x720, still picture | 180 MB | 479 MB | 129 MB | 128 MB |
+| RAM at 1280x720, video | 335 MB | 494 MB | 194 MB | being tested again |
+| RAM at 1280x720, visualizer | 157 MB | | | |
+
+With 4 GB and the settings they come with, on average (StepStream's are the ones above):
+
+| As installed | OutFox | ITGmania | StepMania |
+|---|---|---|---|
+| 1920x1080, still picture | 25 | 27 | 22 |
+| 1920x1080, video | 20 | 20 | being tested again |
+| 1280x720, still picture | 63 | 51 | 41 |
+| 1280x720, video | 46 | 29 | being tested again |
 
 </details>
 
 <details>
 <summary>How we tested</summary>
 
-On December 29, 2026:
+On December 28 (4 GB) and 29 (1 GB), 2026:
 
-- **Same song for all:** Useful Engine on autoplay for 30 seconds, three times, at the same arrow speed.
+- **Same song for all:** Useful Engine on autoplay for 30 seconds, nearly always three times, at the same arrow speed.
 - **RAM:** how much less memory was free during the song than before the game started, with graphics and everything the game
-  starts to play a video.
-- **1 GB:** our Pi has 4 GB. We limited it to 1 GB, and haven't tried a real 1 GB board. OutFox didn't reach its title screen
-  there in six tries, and most of those were stopped after 10 to 30 seconds.
+  starts to play a video. With 4 GB, StepStream's was measured with a test build from the same day, and ITGmania's and StepMania's
+  with the CPU at its normal setting.
+- **1 GB:** our Pi has 4 GB. For the 1 GB charts we limited it, and we haven't tried a real 1 GB board.
 - **Overclocked Pi:** a stock Pi 4 runs at 1.5 or 1.8 GHz and is slower. Ours has no fan and never slowed down from heat.
 - **Our own game:** we make StepStream and tuned it on this very Pi. It keeps the CPU from slowing down by itself, so we left
   Batocera's power mode alone for it.
 - **Different looks:** each game used its own theme, so they don't draw exactly the same things.
-- **Versions:** StepStream 20261228_2314; OutFox alpha 0.5.0 pre-043, its official Pi build; ITGmania
+- **Versions:** StepStream 20261228_2314 with 1 GB and 20261228_1826 with 4 GB; OutFox alpha 0.5.0 pre-043, its official Pi build; ITGmania
   1.3.0 and StepMania 5.1.0 (source of November 8, 2026), which have no Pi build, so we compiled them from their official source.
 
 </details>
