@@ -288,6 +288,9 @@ Average fps with no frame limit, and the 1% low (the average over the slowest 1%
 | 1280x720, still picture | 303 / 155 | 102 / 66 | 92 / 70 | 84 / 62 |
 | 1280x720, video | 232 / 87 | 76 / 47 | 43 / 30 | out of memory |
 | 1280x720, visualizer | 287 / 135 | | | |
+| RAM at 1920x1080, still picture | 215 MB | 1,217 MB | 177 MB | 202 MB |
+| RAM at 1920x1080, video | 377 MB | 1,256 MB | 284 MB | out of memory |
+| RAM at 1920x1080, visualizer | 193 MB | | | |
 
 With the settings they come with, on average (StepStream's are the ones above):
 
@@ -306,6 +309,9 @@ With the settings they come with, on average (StepStream's are the ones above):
 On December 28, 2026:
 
 - **Same song for all:** Useful Engine on autoplay for 30 seconds, nearly always three times, at the same arrow speed.
+- **RAM:** how much less memory was free during the song than before the game started, with graphics and everything the game
+  starts to play a video. StepStream's was measured with a test build from the same day, and ITGmania's and StepMania's with the
+  CPU at its normal setting.
 - **Overclocked Pi:** a stock Pi 4 runs at 1.5 or 1.8 GHz, and we haven't tested that. Ours has no fan and never slowed down from heat.
 - **Our own game:** we make StepStream and tuned it on this very Pi. It keeps the CPU from slowing down by itself, so we left
   Batocera's power mode alone for it.
