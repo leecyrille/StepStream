@@ -268,8 +268,7 @@ dropped 0, 0 and 1 in three tries. For those we stopped the game from turning a 
 StepStream is on its default settings. For StepMania, ITGmania and OutFox we picked the fastest settings and set the Pi's CPU to
 full performance, because that makes them up to about twice as fast.
 
-[stepstreamgame.com/benchmarks](https://stepstreamgame.com/benchmarks) has the settings we used and results from two PCs. StepStream
-isn't ahead everywhere: on a small office PC, OutFox had the better 1% low with a video.
+[stepstreamgame.com/benchmarks](https://stepstreamgame.com/benchmarks) has the settings we used and results from two PCs.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts/pi4-compare-dark.svg">
