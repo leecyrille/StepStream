@@ -1920,7 +1920,8 @@ Lee, Dec 28, 2026: "we can suggest setting it to visualizer only automatically i
 - Lee, Dec 29, 2026: "we push to make it work well on 1GB." When memory gets low, the game leaves things out in this
   order, so that Linux never has to end a program (`Watch` in `memory.rs`; only where the system says how much is
   free, so not on Windows):
-  1. A song starts without its video when less than 100 MB are free: the fallback background is shown.
+  1. A song starts without its video when less than 100 MB are free from its loading screen until the music starts
+     (the song before may take a moment to go): the fallback background is shown.
   2. A video stops for the rest of its song when less than 30 MB are free for half a second.
   3. If Linux has to end a program all the same, it takes the video's FFmpeg first (`first_to_go`), not the game or
      Batocera's menu.

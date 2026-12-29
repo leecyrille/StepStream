@@ -162,13 +162,10 @@ impl Watch {
         !self.tight
     }
 
-    /// Whether there is room for a video to start.
-    pub fn room_for_video() -> bool {
-        let Some(mb) = free_mb().filter(|mb| *mb < VIDEO_MB) else {
-            return true;
-        };
-        log::warn!("{mb} MB of memory left: this song goes without its video");
-        false
+    /// Whether there is room for a video to start. If not: how many MB are
+    /// free.
+    pub fn room_for_video() -> Result<(), u64> {
+        free_mb().filter(|mb| *mb < VIDEO_MB).map_or(Ok(()), Err)
     }
 }
 

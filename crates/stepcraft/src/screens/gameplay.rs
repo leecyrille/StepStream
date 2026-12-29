@@ -491,6 +491,9 @@ pub struct GameplayScreen {
     /// quality tier allow it (drawn over `bg` once frames arrive).
     video: Option<crate::video::VideoPlayer>,
     video_source: Option<crate::video::VideoSource>,
+    /// Too little memory for the video so far. The song before this one, or
+    /// its preview, may still be there for a moment.
+    video_waits: bool,
     /// P1's preset background brightness (drives the visualizer's tone map).
     bg_brightness: f32,
     /// How much brighter a dark preset of the song's makes the visualizer
@@ -1087,10 +1090,11 @@ impl GameplayScreen {
             && ctx.pace.videos();
         let video_source = use_video
             .then(|| crate::video::find_video(&meta.dir, &song, &song.timing))
-            .flatten()
-            .filter(|_| crate::memory::Watch::room_for_video());
+            .flatten();
+        let video_waits = video_source.is_some() && crate::memory::Watch::room_for_video().is_err();
         let video = video_source
             .as_ref()
+            .filter(|_| !video_waits)
             .and_then(|v| start_video(v, start, preset.background_brightness, ctx.args.capture));
         let use_image = shows_image(s.video.song_background, quality);
         // No background of its own: one from <config>/Backgrounds (picked by
@@ -1183,6 +1187,7 @@ impl GameplayScreen {
             pictures,
             video,
             video_source,
+            video_waits,
             bg_brightness: preset.background_brightness,
             bg_light: 1.0,
             banner: None,
@@ -2323,6 +2328,23 @@ impl GameplayScreen {
     }
 
     /// The background video's frame for the song clock.
+    /// Starts the video that found too little memory, if there is room now.
+    /// Once the music plays it is too late.
+    fn start_waiting_video(&mut self) {
+        let loading = matches!(self.state, State::Loading(_));
+        match crate::memory::Watch::room_for_video() {
+            Ok(()) => {
+                let start = self.start_time();
+                let brightness = self.players[0].preset.background_brightness;
+                let source = self.video_source.as_ref();
+                self.video = source.and_then(|v| start_video(v, start, brightness, false));
+            }
+            Err(_) if loading => return,
+            Err(mb) => log::warn!("{mb} MB of memory left: this song goes without its video"),
+        }
+        self.video_waits = false;
+    }
+
     fn update_video(&mut self, allowed: bool, r: &mut Renderer) {
         let t = self.song_time - self.visual_offset;
         if !allowed {
@@ -2408,6 +2430,9 @@ impl GameplayScreen {
             self.update_tempo(ctx);
             self.repeat_arrow(ctx.now);
             self.update_busiest(ctx);
+        }
+        if self.video_waits {
+            self.start_waiting_video();
         }
         self.update_video(ctx.pace.videos() && ctx.memory.videos(), r);
         if matches!(self.state, State::Playing) {
