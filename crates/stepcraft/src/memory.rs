@@ -34,6 +34,82 @@ pub fn keep_little() {
     }
 }
 
+/// On a computer with little memory: parts of the program, once used, stay in
+/// memory. Linux drops them when it runs short, as during a song with a video,
+/// because they can be read again from the disk; on an SD card that stopped
+/// the picture for 0.2 s as the results of the next song opened. Parts that
+/// are never used aren't loaded for it.
+pub fn keep_program() {
+    #[cfg(target_os = "linux")]
+    if little() {
+        let Ok(maps) = std::fs::read_to_string("/proc/self/maps") else {
+            return;
+        };
+        let own = std::env::current_exe().unwrap_or_default();
+        let (mut kept, mut refused) = (0, None);
+        for (start, len) in program_parts(&maps, &own.to_string_lossy()) {
+            // SAFETY: changes nothing about what the memory holds, or who may
+            // use it. The flag: only what is in use, now or later.
+            let r = unsafe {
+                libc::syscall(
+                    libc::SYS_mlock2,
+                    start,
+                    len,
+                    libc::MLOCK_ONFAULT as libc::c_int,
+                )
+            };
+            if r == 0 {
+                kept += len;
+            } else {
+                refused = Some(std::io::Error::last_os_error());
+            }
+        }
+        log::debug!(
+            "the program stays in memory once used: up to {} MB",
+            kept >> 20
+        );
+        if let Some(e) = refused {
+            log::debug!("not all of it: {e}");
+        }
+    }
+}
+
+/// Where the program's code is in memory, its libraries' too, and what else
+/// it only reads from its own file: start and length of each part.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn program_parts(maps: &str, own: &str) -> Vec<(usize, usize)> {
+    let part = |line: &str| {
+        let mut words = line.split_whitespace();
+        let (range, may) = (words.next()?, words.next()?);
+        let file = line.find('/').map(|at| &line[at..])?;
+        if !(may.starts_with("r-x") || may.starts_with("r--") && file == own) {
+            return None;
+        }
+        let (a, b) = range.split_once('-')?;
+        let a = usize::from_str_radix(a, 16).ok()?;
+        let b = usize::from_str_radix(b, 16).ok()?;
+        Some((a, b.checked_sub(a)?))
+    };
+    maps.lines().filter_map(part).collect()
+}
+
+/// How often this thread has waited for something to be read back from the
+/// disk, for the log.
+pub fn disk_waits() -> i64 {
+    #[cfg(target_os = "linux")]
+    {
+        // SAFETY: plain numbers, for which zero is a value, filled in by the
+        // call.
+        unsafe {
+            let mut used: libc::rusage = std::mem::zeroed();
+            if libc::getrusage(libc::RUSAGE_THREAD, &mut used) == 0 {
+                return used.ru_majflt as i64;
+            }
+        }
+    }
+    0
+}
+
 /// Computers with less than this get by with less, MB: fewer threads for
 /// videos, fewer pictures kept. Windows needs more for itself.
 const LITTLE_MB: u64 = if cfg!(windows) { 2560 } else { 1536 };
@@ -270,6 +346,29 @@ mod tests {
         assert_eq!(parse_meminfo(pi), Some(906));
         assert_eq!(parse_meminfo("MemFree: 1 kB\n"), None);
         assert!(system_mb().is_some_and(|mb| mb > 0));
+    }
+
+    #[test]
+    fn finds_the_program_in_memory() {
+        let maps = "\
+5500-5600 r--p 00000000 b3:02 77 /game/step craft
+5600-5a00 r-xp 00100000 b3:02 77 /game/step craft
+5a00-5b00 r--p 00500000 b3:02 77 /game/step craft
+5b00-5c00 rw-p 00600000 b3:02 77 /game/step craft
+6000-6800 rw-p 00000000 00:00 0
+7000-7100 r--p 00000000 b3:02 78 /usr/lib/libc.so.6
+7100-7300 r-xp 00100000 b3:02 78 /usr/lib/libc.so.6
+7f00-7f10 r-xp 00000000 00:00 0 [vdso]
+";
+        assert_eq!(
+            program_parts(maps, "/game/step craft"),
+            [
+                (0x5500, 0x100),
+                (0x5600, 0x400),
+                (0x5a00, 0x100),
+                (0x7100, 0x200)
+            ]
+        );
     }
 
     #[test]

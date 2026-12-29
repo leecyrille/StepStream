@@ -1933,6 +1933,11 @@ Lee, Dec 28, 2026: "we can suggest setting it to visualizer only automatically i
   by what Linux calls available (Dec 2026). In the game's way of counting, a song opened with 84 to 137 MB there, and
   its video took 31 of them at most, because FFmpeg's memory may come from the part for the display. So 65 MB are enough
   to start one: with the first limit of 130, only 4 of 13 songs in a row kept their video.
+- On a computer with under 1.5 GB, parts of the program stay in memory once they have been used
+  (`memory::keep_program`, Linux only). Linux drops them when memory gets short, because it can read them again; from
+  an SD card, with songs following each other, that stopped the picture for 150 to 215 ms as the results opened. Parts
+  that are never used aren't loaded for it. A system may refuse (often more than 8 MB for a program that isn't the
+  administrator's); then all is as before, and the debug log says so.
 - The song menu keeps at most 160 MB of banners and backgrounds for when they are shown again, 40 MB on a computer
   with little memory: under 1.5 GB, or 2.5 GB on Windows.
 - When the graphics driver gets no more memory, the game closes with a message (a box on Windows, the log elsewhere).
