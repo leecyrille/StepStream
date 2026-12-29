@@ -53,7 +53,7 @@ use stepcraft_gameplay::{
     FlowConfig, FlowController, GroupKind, Screen as FlowScreen, Wheel, WheelConfig, WheelEntry,
 };
 use stepcraft_render::{
-    srgb_to_linear, Align, Color, Frame, Rect, Renderer, Sprite, TextureId, ToneMap, UvRect,
+    srgb_to_linear, Align, Color, Fade, Frame, Rect, Renderer, Sprite, TextureId, ToneMap, UvRect,
 };
 
 use super::menu::look;
@@ -472,6 +472,8 @@ pub struct WheelScreen {
     anim: f32,
     /// Its speed in rows per second (see [`WheelScreen::ease_anim`]).
     anim_v: f32,
+    /// The mouse holds the scroll bar beside the charts.
+    bar_held: bool,
     loader: ImageLoader<ImgKey>,
     textures: TextureCache<ImgKey>,
     backdrop: Backdrop,
@@ -706,6 +708,7 @@ impl WheelScreen {
             suggest_group: 0,
             anim: 0.0,
             anim_v: 0.0,
+            bar_held: false,
             loader: ImageLoader::new(2),
             textures: TextureCache::new(BANNER_CACHE),
             backdrop: Backdrop::default(),
@@ -2997,7 +3000,10 @@ impl WheelScreen {
         }
     }
 
-    /// Every chart of the style, easiest first, with each player's tag.
+    /// Every chart of the style, easiest first, with each player's tag. Where
+    /// a song has more than fit, the row at the edge is cut off and fades
+    /// out, and a scroll bar shows which part of them this is (Lee, Dec 28:
+    /// no words for it).
     fn draw_difficulties(
         &self,
         ctx: &Ctx,
@@ -3017,24 +3023,51 @@ impl WheelScreen {
         let picked: Vec<usize> = (0..charts.len())
             .filter(|i| picks.contains(&Some(charts[*i].index)))
             .collect();
-        let shown = shown_charts(charts.len(), max_rows, &picked);
         let n = picks.len();
         let slot_w = ((300.0 - 8.0 * (n as f32 - 1.0)) / n as f32).floor();
+        let more = charts.len() > max_rows;
         // A full list in 1P and 3-4P sits closer, so the stats boxes stay off
-        // the footer.
-        let (row_h, gap) = if n == 1 && charts.len() > max_rows {
-            // And room for "6 of 8 charts".
-            (37.0, 4.0)
-        } else if n != 2 && charts.len() >= max_rows {
-            (39.0, 5.0)
-        } else {
-            (44.0, 6.0)
+        // the footer; one that scrolls also has part of another row to show.
+        let (row_h, gap, part) = match (n, more) {
+            (1, true) => (36.0, 4.0, 22.0),
+            (2, true) => (43.0, 6.0, 22.0),
+            (_, true) => (38.0, 5.0, 21.0),
+            _ if n != 2 && charts.len() >= max_rows => (39.0, 5.0, 0.0),
+            _ => (44.0, 6.0, 0.0),
         };
-        let mut ry = y;
-        for c in shown.iter().map(|i| charts[*i]) {
+        let list = ChartList {
+            rows: max_rows,
+            row_h,
+            gap,
+            part,
+        };
+        let shown = list.place(charts.len(), &picked);
+        let end = y + list.height();
+        let w = if more { w - 14.0 } else { w };
+        for &(i, at) in &shown {
+            let c = charts[i];
+            let ry = y + at;
             let rr = Rect::new(x, ry, w, row_h);
+            // What there is of it to see and click.
+            let (top, foot) = (ry.max(y), (ry + row_h).min(end));
+            let seen = Rect::new(x, top, w, foot - top);
+            let cut = more && !list.whole(at);
+            if cut {
+                let clear = seen.h * 0.7;
+                frame.set_fade(Some(if top > ry {
+                    Fade {
+                        from: y + clear,
+                        to: y,
+                    }
+                } else {
+                    Fade {
+                        from: end - clear,
+                        to: end,
+                    }
+                }));
+            }
             let any = picks.contains(&Some(c.index));
-            let hot = hit(ctx.pointer.pos, rr);
+            let hot = hit(ctx.pointer.pos, seen);
             let fill = if any {
                 pal().tile_active
             } else if hot {
@@ -3110,12 +3143,14 @@ impl WheelScreen {
             for (p, pick) in picks.iter().enumerate() {
                 let sr = Rect::new(slots_x + p as f32 * (slot_w + 8.0), cy - 17.0, slot_w, 34.0);
                 let pc = player_color(p + 1);
+                // Each player's place picks theirs.
+                let (y0, y1) = (sr.y.max(top), (sr.y + sr.h).min(foot));
+                let place = Rect::new(sr.x, y0, sr.w, y1 - y0);
                 if n > 1 {
-                    // Each player's place picks theirs.
-                    hits.charts.push((sr, p, c.index));
+                    hits.charts.push((place, p, c.index));
                 }
                 if *pick != Some(c.index) {
-                    if n > 1 && hit(ctx.pointer.pos, sr) {
+                    if n > 1 && hit(ctx.pointer.pos, place) {
                         frame.round_border(sr, 8.0, 2.0, pc);
                     }
                     continue;
@@ -3134,24 +3169,29 @@ impl WheelScreen {
                     Align::Center,
                 );
             }
-            hits.charts.push((rr, 0, c.index));
-            ry += row_h + gap;
+            hits.charts.push((seen, 0, c.index));
+            if cut {
+                frame.set_fade(None);
+            }
         }
-        if charts.len() > max_rows {
-            let more = format!("{} of {} charts", max_rows, charts.len());
-            ui::label(
-                frame,
-                f.body,
-                &more,
-                x + w,
-                ry + 4.0,
-                16.0,
-                pal().faint,
-                Align::Right,
-            );
-            ry += 16.0;
+        if !more {
+            return y + charts.len() as f32 * (row_h + gap);
         }
-        ry
+        // The scroll bar, lit where the rows shown are in the whole list.
+        let track = Rect::new(x + PANEL_W - 6.0, y, 6.0, end - y);
+        let share = track.h / charts.len() as f32;
+        frame.round_rect(track, 3.0, pal().outline.with_alpha(0.25));
+        for (a, b) in list.stretches(&shown) {
+            let (a, b) = (a as f32 * share, b as f32 * share);
+            let lit = Rect::new(track.x, y + a, track.w, b - a);
+            frame.round_rect(lit, 3.0, pal().outline);
+        }
+        // Easier to hit than it is wide.
+        for (i, c) in charts.iter().enumerate() {
+            let cell = Rect::new(track.x - 6.0, y + i as f32 * share, 20.0, share);
+            hits.bar.push((cell, c.index));
+        }
+        end
     }
 
     /// Per player: step counts, their BEST on the chart (grade, percent and
@@ -3921,6 +3961,50 @@ impl WheelScreen {
         }
     }
 
+    /// Player `p` takes chart `chart` of the selected song.
+    fn pick_level(&mut self, ctx: &mut Ctx, p: usize, chart: usize) {
+        let Some(song) = self.selected_song() else {
+            return;
+        };
+        if self.overrides_song != Some(song) {
+            self.overrides = vec![None; self.session.players()];
+            self.overrides_song = Some(song);
+        }
+        self.overrides[p] = Some(chart);
+        self.note_nominal(p);
+        self.save_nominals(ctx);
+    }
+
+    /// The scroll bar beside a song's charts: a click in it or a drag along it
+    /// picks the chart there, for player 1 like a click on a row. True: it has
+    /// the mouse.
+    fn bar_mouse(&mut self, ctx: &mut Ctx) -> bool {
+        let bar = self.hits.borrow().bar.clone();
+        if ctx
+            .pointer
+            .click
+            .is_some_and(|c| bar.iter().any(|b| b.0.contains(c)))
+        {
+            ctx.pointer.take_click();
+            self.bar_held = true;
+        }
+        if !self.bar_held {
+            return false;
+        }
+        self.bar_held = ctx.pointer.down && !bar.is_empty();
+        ctx.pointer.repeat = None;
+        let Some([_, y]) = ctx.pointer.pos else {
+            return true;
+        };
+        let at = bar.iter().find(|(r, _)| y < r.y + r.h).or(bar.last());
+        if let (Some(&(_, chart)), Some(song)) = (at, self.selected_song()) {
+            if self.player_chart(0, song) != Some(chart) {
+                self.pick_level(ctx, 0, chart);
+            }
+        }
+        true
+    }
+
     /// Mouse: scroll / spin moves the wheel (one notch = one song, no wait),
     /// horizontal scroll changes group, clicks select / play, right click
     /// goes back to the launcher.
@@ -3930,6 +4014,9 @@ impl WheelScreen {
         }
         if self.folders.is_some() {
             return self.folder_mouse(ctx);
+        }
+        if self.bar_mouse(ctx) {
+            return Next::Stay;
         }
         let scroll = ctx.pointer.take_scroll();
         if scroll != 0 && self.wheel.entries().len() > 1 {
@@ -4001,18 +4088,11 @@ impl WheelScreen {
             return Next::Stay;
         }
         if let Some(&(_, p, chart)) = hits.charts.iter().find(|h| h.0.contains(c)) {
-            if let Some(song) = self.selected_song() {
-                if self.overrides_song != Some(song) {
-                    self.overrides = vec![None; self.session.players()];
-                    self.overrides_song = Some(song);
-                }
-                self.overrides[p] = Some(chart);
-                self.note_nominal(p);
-                self.save_nominals(ctx);
-                if ctx.pointer.double {
-                    return self.play(ctx);
-                }
+            // The first click picked it, and may have moved the list since.
+            if ctx.pointer.double && self.selected_song().is_some() {
+                return self.play(ctx);
             }
+            self.pick_level(ctx, p, chart);
             return Next::Stay;
         }
         for (k, _) in self.visible_rows() {
@@ -4531,6 +4611,8 @@ struct Hits {
     /// Chart rows of the selected song: (rect, whose (0-based), simfile chart
     /// index). A player's place in the row comes before the row.
     charts: Vec<(Rect, usize, usize)>,
+    /// The scroll bar beside them: each chart's piece of it.
+    bar: Vec<(Rect, usize)>,
     /// Start menu rows, and its range row's arrows (true: up).
     menu: Vec<(Rect, menu::Item)>,
     range: Vec<(Rect, bool)>,
@@ -4584,27 +4666,100 @@ fn points(percent: f64) -> String {
     super::gameplay::money(percent / 100.0)
 }
 
-/// Profile style key for a chart style.
-/// Which of `n` charts (easiest first) the list shows when it has room for
-/// `max`: `picked` (sorted) always, with the charts around them, or with the
-/// easiest ones when they are too far apart for one stretch.
-fn shown_charts(n: usize, max: usize, picked: &[usize]) -> Vec<usize> {
-    let (first, last) = match (picked.first(), picked.last()) {
-        (Some(f), Some(l)) => (*f, *l),
-        _ => (0, 0),
-    };
-    if last - first < max {
-        let skip = (last + 1).saturating_sub(max);
-        return (skip..n.min(skip + max)).collect();
-    }
-    let mut out = picked.to_vec();
-    out.truncate(max);
-    let others = (0..n).filter(|i| !picked.contains(i));
-    out.extend(others.take(max - out.len()));
-    out.sort_unstable();
-    out
+/// How the selected song's charts are laid out when they don't all fit.
+#[derive(Debug, Clone, Copy)]
+struct ChartList {
+    /// Whole rows there is room for.
+    rows: usize,
+    row_h: f32,
+    gap: f32,
+    /// Height left under them for part of another row (0: they all fit).
+    part: f32,
 }
 
+impl ChartList {
+    /// Height of the whole list.
+    fn height(&self) -> f32 {
+        self.rows as f32 * (self.row_h + self.gap) + self.part
+    }
+
+    /// Which of `n` charts (easiest first) to show, and how far below the top
+    /// of the list each row starts (less than 0: its upper part is cut off).
+    /// `picked` (sorted) always show whole. A list with more above and below
+    /// shows part of a row at each end, one at its end a part on one side.
+    fn place(&self, n: usize, picked: &[usize]) -> Vec<(usize, f32)> {
+        let step = self.row_h + self.gap;
+        let (first, last) = match (picked.first(), picked.last()) {
+            (Some(f), Some(l)) => (*f, *l),
+            _ => (0, 0),
+        };
+        if n > self.rows && last - first >= self.rows {
+            return self.squeeze(n, picked);
+        }
+        let end = n as f32 * step - self.gap - self.height();
+        let offset = if n <= self.rows || last < self.rows {
+            0.0
+        } else if last + 1 == n {
+            end
+        } else if last - first + 1 < self.rows {
+            // One whole row fewer makes room for a good part at both ends.
+            let above = last + 1 - self.rows;
+            let part = (self.row_h + self.part) * 0.5;
+            above as f32 * step + self.row_h - part
+        } else {
+            first as f32 * step
+        };
+        (0..n)
+            .map(|i| (i, i as f32 * step - offset))
+            .filter(|(_, y)| n <= self.rows || (*y > -self.row_h && *y < self.height()))
+            .collect()
+    }
+
+    /// Players' charts too far apart for one stretch: theirs and the easiest
+    /// others, with a wider gap where charts are left out.
+    fn squeeze(&self, n: usize, picked: &[usize]) -> Vec<(usize, f32)> {
+        let mut out = picked.to_vec();
+        out.truncate(self.rows);
+        let others = (0..n).filter(|i| !picked.contains(i));
+        out.extend(others.take(self.rows - out.len()));
+        out.sort_unstable();
+        let skips = out.windows(2).filter(|w| w[1] > w[0] + 1).count();
+        let wider = self.part / skips.max(1) as f32;
+        let mut y = 0.0;
+        let mut before = None;
+        out.into_iter()
+            .map(|i| {
+                if before.is_some_and(|b| i > b + 1) {
+                    y += wider;
+                }
+                before = Some(i);
+                let at = y;
+                y += self.row_h + self.gap;
+                (i, at)
+            })
+            .collect()
+    }
+
+    /// Whether a row that starts at `y` shows whole.
+    fn whole(&self, y: f32) -> bool {
+        y > -0.5 && y + self.row_h < self.height() + 0.5
+    }
+
+    /// The stretches of the list whose rows show whole: the first chart of
+    /// each, and one past its last.
+    fn stretches(&self, shown: &[(usize, f32)]) -> Vec<(usize, usize)> {
+        let mut out: Vec<(usize, usize)> = Vec::new();
+        for &(i, _) in shown.iter().filter(|(_, y)| self.whole(*y)) {
+            match out.last_mut() {
+                Some(l) if l.1 == i => l.1 = i + 1,
+                _ => out.push((i, i + 1)),
+            }
+        }
+        out
+    }
+}
+
+/// Profile style key for a chart style.
 pub fn style_name(s: ChartStyle) -> &'static str {
     match s {
         ChartStyle::Single => "dance-single",
@@ -4624,16 +4779,56 @@ mod tests {
 
     #[test]
     fn everyones_chart_is_in_the_list() {
-        use super::shown_charts;
-        assert_eq!(shown_charts(4, 5, &[3]), [0, 1, 2, 3]);
-        assert_eq!(shown_charts(8, 5, &[]), [0, 1, 2, 3, 4]);
-        assert_eq!(shown_charts(8, 5, &[1, 2]), [0, 1, 2, 3, 4]);
+        let list = ChartList {
+            rows: 5,
+            row_h: 40.0,
+            gap: 5.0,
+            part: 20.0,
+        };
+        // Rows shown whole, and those cut off at an end.
+        let look = |n: usize, picked: &[usize]| {
+            let (mut whole, mut cut) = (Vec::new(), Vec::new());
+            for (i, y) in list.place(n, picked) {
+                if list.whole(y) {
+                    whole.push(i);
+                } else {
+                    cut.push(i);
+                }
+            }
+            (whole, cut)
+        };
+        let part = |cut: &[usize]| cut.to_vec();
+        assert_eq!(look(4, &[3]), (vec![0, 1, 2, 3], part(&[])));
+        assert_eq!(look(5, &[4]), (vec![0, 1, 2, 3, 4], part(&[])));
+        assert_eq!(look(8, &[]), (vec![0, 1, 2, 3, 4], part(&[5])));
+        assert_eq!(look(8, &[1, 2]), (vec![0, 1, 2, 3, 4], part(&[5])));
+        // More on both sides.
+        assert_eq!(look(8, &[5]), (vec![2, 3, 4, 5], part(&[1, 6])));
         // P3 easier than the rest: all of them in one stretch.
-        assert_eq!(shown_charts(8, 5, &[3, 5]), [1, 2, 3, 4, 5]);
-        assert_eq!(shown_charts(8, 5, &[3, 7]), [3, 4, 5, 6, 7]);
+        assert_eq!(look(8, &[3, 5]), (vec![2, 3, 4, 5], part(&[1, 6])));
+        assert_eq!(look(8, &[3, 7]), (vec![3, 4, 5, 6, 7], part(&[2])));
+        assert_eq!(look(9, &[2, 6]), (vec![2, 3, 4, 5, 6], part(&[7])));
         // Too far apart for that.
-        assert_eq!(shown_charts(8, 5, &[0, 6, 7]), [0, 1, 2, 6, 7]);
-        assert_eq!(shown_charts(8, 5, &[0, 2, 5, 7]), [0, 1, 2, 5, 7]);
+        assert_eq!(look(8, &[0, 6, 7]), (vec![0, 1, 2, 6, 7], part(&[])));
+        assert_eq!(look(8, &[0, 2, 5, 7]), (vec![0, 1, 2, 5, 7], part(&[])));
+        // Whatever is picked shows whole, and the ends of the list say so.
+        for n in 6..14 {
+            for first in 0..n {
+                for last in first..n {
+                    let picked = if first == last {
+                        vec![first]
+                    } else {
+                        vec![first, last]
+                    };
+                    let (whole, _) = look(n, &picked);
+                    assert!(picked.iter().all(|p| whole.contains(p)), "{n} {picked:?}");
+                    let bar = list.stretches(&list.place(n, &picked));
+                    assert_eq!(bar[0].0 == 0, whole.contains(&0), "{n} {picked:?}");
+                    let end = bar[bar.len() - 1].1 == n;
+                    assert_eq!(end, whole.contains(&(n - 1)), "{n} {picked:?}");
+                }
+            }
+        }
     }
 
     #[test]
