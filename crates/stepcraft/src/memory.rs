@@ -180,6 +180,34 @@ pub fn little() -> bool {
     is_little(total_mb())
 }
 
+/// With little memory, reads the game's own program file on a thread, so
+/// that all of it is in memory for a moment.
+///
+/// Linux drops parts of programs that weren't used for a while when memory
+/// is short. The results' parts were gone after a song with a video on a
+/// Raspberry Pi 4 with 1 GB, and the picture stood still for a quarter of a
+/// second while they came back from the SD card (Dec 2026).
+pub fn read_program() {
+    if !cfg!(target_os = "linux") || !little() {
+        return;
+    }
+    let read = || {
+        let start = std::time::Instant::now();
+        let file = std::env::current_exe().and_then(std::fs::File::open);
+        match file.and_then(|mut f| std::io::copy(&mut f, &mut std::io::sink())) {
+            Ok(n) => log::debug!(
+                "read the program's {} MB in {:.0} ms",
+                n >> 20,
+                start.elapsed().as_secs_f64() * 1000.0
+            ),
+            Err(e) => log::debug!("reading the program: {e}"),
+        }
+    };
+    let _ = std::thread::Builder::new()
+        .name("read-program".into())
+        .spawn(read);
+}
+
 /// Bytes of pictures the song wheel keeps for when they are shown again.
 pub fn picture_room(total_mb: Option<u64>) -> usize {
     (if is_little(total_mb) { 40 } else { 160 }) << 20

@@ -387,3 +387,33 @@ fn a_new_side_leaves_the_one_in_use() {
     assert_eq!(now.play_style, l.play_style);
     assert_eq!(now.entries().len(), 2);
 }
+
+/// A song's end changes the results several times, and writes them once.
+#[test]
+fn held_results_are_written_together() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = ConfigStore::open_with_platform(dir.path(), "windows").unwrap();
+    let path = s.path(stepcraft_config::ConfigFile::Profile);
+    let before = std::fs::read(&path).unwrap();
+    s.hold_results();
+    s.record_play("P/a").unwrap();
+    s.record_player_play("Sam", "2026-12-28", 200).unwrap();
+    s.record_skill_play("Sam", play(500_000, "P/a", false))
+        .unwrap();
+    s.record_timed_scores("Sam", on("P/a", Keyboard), every(&score(70.0, 10)))
+        .unwrap();
+    // Known at once, on the disk later; nobody takes the old file for news.
+    assert_eq!(s.profile().players["Sam"].skill.len(), 1);
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    assert_eq!(s.reload_if_changed().unwrap(), []);
+    assert_eq!(s.profile().players["Sam"].skill.len(), 1);
+
+    s.write_results().unwrap();
+    assert_eq!(s.reload_if_changed().unwrap(), []);
+    let again = ConfigStore::open_with_platform(dir.path(), "windows").unwrap();
+    assert_eq!(again.profile(), s.profile());
+    // From here on, each change is written at once again.
+    s.record_play("P/b").unwrap();
+    let again = ConfigStore::open_with_platform(dir.path(), "windows").unwrap();
+    assert_eq!(again.profile(), s.profile());
+}

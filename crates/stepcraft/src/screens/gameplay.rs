@@ -500,6 +500,8 @@ pub struct GameplayScreen {
     /// now (eased, 1 = not).
     bg_light: f32,
     banner: Option<(TextureId, [u32; 2])>,
+    /// The banner as the results show it, decoded as the song ends.
+    results_banner: Option<stepcraft_render::Image>,
     /// A mine went off this frame (its explosion plays once).
     mine_sound: bool,
     song_time: f64,
@@ -1191,6 +1193,7 @@ impl GameplayScreen {
             bg_brightness: preset.background_brightness,
             bg_light: 1.0,
             banner: None,
+            results_banner: None,
             mine_sound: false,
             song_time: start,
             music_rate,
@@ -1783,6 +1786,7 @@ impl GameplayScreen {
                 players[k].filed.key.side = Some(side);
                 players[k].ask = ask;
             }
+            ctx.store.hold_results();
             if let Err(e) = ctx.store.record_play(id) {
                 log::warn!("record play: {e}");
             }
@@ -1974,7 +1978,17 @@ impl GameplayScreen {
                     Err(e) => log::warn!("record score: {e}"),
                 }
             }
+            let before = std::time::Instant::now();
+            if let Err(e) = ctx.store.write_results() {
+                log::warn!("results not saved: {e}");
+            }
+            let saved = before.elapsed();
             self.write_play_log(ctx, &players, &day, (&sessions, &filed), None);
+            log::debug!(
+                "results saved, ms: bests and skill {:.1}, play log {:.1}",
+                saved.as_secs_f64() * 1000.0,
+                (before.elapsed() - saved).as_secs_f64() * 1000.0
+            );
             for (k, side) in filed.iter().enumerate() {
                 if !self.players[k].preset.guest() {
                     ctx.add_side(k, *side);
@@ -1994,6 +2008,7 @@ impl GameplayScreen {
             autoplay: self.autoplay && !autoplay::counts_as_player(),
             request: self.request.clone(),
             song: self.song.clone(),
+            banner: self.results_banner.take(),
             bg_brightness: self.bg_brightness,
             music_rate: self.tempo.start,
             ended_at_rate: self.tempo.changed().then_some(self.music_rate),
@@ -2685,6 +2700,9 @@ impl GameplayScreen {
                         .map(|fc| fc.left(ctx.now))
                         .fold(OUTRO, f64::max);
                     self.state = State::Ending { at: ctx.now + left };
+                    if !self.demo {
+                        self.prepare_results();
+                    }
                 }
             }
             State::Ending { at } if ctx.now >= at => {
@@ -2747,6 +2765,16 @@ impl GameplayScreen {
         }
     }
 
+    /// What the results need from the disk, read while the song's last
+    /// moment is shown.
+    fn prepare_results(&mut self) {
+        if let Some(p) = super::results::banner_path(&self.meta) {
+            self.pictures
+                .load(Picture::Results, p, super::results::BANNER);
+        }
+        crate::memory::read_program();
+    }
+
     /// Uploads a picture that was loading, at most one a frame.
     fn take_picture(&mut self, r: &mut Renderer) {
         match self.pictures.next() {
@@ -2754,6 +2782,7 @@ impl GameplayScreen {
             Some((Picture::Banner, img)) => {
                 self.banner = Some((r.create_texture(&img), [img.width, img.height]));
             }
+            Some((Picture::Results, img)) => self.results_banner = Some(img),
             None => {}
         }
     }

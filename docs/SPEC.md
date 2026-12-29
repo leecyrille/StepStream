@@ -1632,7 +1632,8 @@ Video backgrounds (High tier, unless `video.song_background = visualizer_only`):
   Raspberry Pi 4 and for 425 ms on one with 1 GB.
 - A video that starts within 1 s of the music shows its first frame through the
   lead-in; one starting later shows the fallback until it starts.
-- Leaving the screen kills and reaps FFmpeg. Missing FFmpeg (logged once per run)
+- Leaving the screen kills FFmpeg; a thread reaps it, because that took 80 ms on an i5-7500T, when the picture stood
+  still. Missing FFmpeg (logged once per run)
   or a video that won't decode (logged per song) shows the fallback: the
   visualizer, or the image in `videos_or_images`.
 - `#BACKGROUND` videos are not used as the wheel's backdrop image.
@@ -2210,6 +2211,13 @@ The song's background picture and banner are decoded and darkened on threads of 
 (`gameplay/pictures.rs`), which took the drawing thread most of half a second there; the loading screen is black behind
 its text until the picture is there. The debug log (`RUST_LOG=stepcraft=debug`) has a line for every frame of 40 ms or
 more that says where the time went, and one for what opening a song took.
+
+The end of a song (Dec 28): the results open in one frame, so what takes long is done before or beside it. Once the
+song is over, while its last 1.5 s are shown, a thread decodes the banner for the results, and with little memory
+another reads the game's program file: Linux had dropped the results' parts of it on a Raspberry Pi 4 with 1 GB, and the
+picture stood still for up to 350 ms. What a play changes in the profile is written once, not once for each change
+(`ConfigStore::hold_results`): three files instead of six for one player, and each waits for the disk. The debug log
+says how long saving and opening the results took.
 
 The log names the size, format and presentation mode of the pictures the display really gets ("pictures for the
 display"), at the start and when they change. At 4K without a limit on an RTX 2080 Ti the same game runs at about 1,450

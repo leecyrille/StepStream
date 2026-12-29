@@ -189,7 +189,13 @@ impl Screen {
                 Screen::Options(Box::new(ModifiersScreen::new(ctx, renderer, req)))
             }
             Next::Results(data) => {
-                Screen::Results(Box::new(ResultsScreen::new(ctx, renderer, *data)))
+                let before = std::time::Instant::now();
+                let results = ResultsScreen::new(ctx, renderer, *data);
+                log::debug!(
+                    "results opened, ms: {:.1}",
+                    before.elapsed().as_secs_f64() * 1000.0
+                );
+                Screen::Results(Box::new(results))
             }
         }
     }
