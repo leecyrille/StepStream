@@ -8,10 +8,10 @@ from pathlib import Path
 
 # (title, note under it, [(game, average fps, 1% low), ...]), no frame limit, each game at its best
 PANELS = [
-    ("With a still picture", "", [("StepStream", 118.7, 61.5), ("ITGmania", 50.2, 36.8), ("OutFox", 49.7, 33.3), ("StepMania", 48.8, 37.1)]),
+    ("With a still picture", "", [("StepStream", 161.7, 73.6), ("ITGmania", 50.2, 36.8), ("OutFox", 49.7, 33.3), ("StepMania", 48.8, 37.1)]),
     ("With a video", "StepMania ran out of memory with the video each time, so it has no result.",
-     [("StepStream", 87.4, 44.7), ("OutFox", 39.8, 23.1), ("ITGmania", 27.4, 23.6)]),
-    ("With a visualizer", "The other games don't come with a music visualizer during play.", [("StepStream", 115.3, 64.5)]),
+     [("StepStream", 126.2, 52.6), ("OutFox", 39.8, 23.1), ("ITGmania", 27.4, 23.6)]),
+    ("With a visualizer", "The other games don't come with a music visualizer during play.", [("StepStream", 149.8, 60.8)]),
 ]
 # per game: (1% low, the rest up to the average)
 THEMES = {
