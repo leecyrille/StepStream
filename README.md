@@ -260,9 +260,9 @@ In a 50 second song at 120 Hz, at most 5 frames in 600 came late.
 **For 120 fps on a Pi 4:** use a display with a 1280x720 120 Hz mode, and choose that mode in Batocera, which
 usually picks 60 Hz by itself. The steps are in [docs/BATOCERA.md](docs/BATOCERA.md#75-90-or-120-hz). Songs with a video ran at
 about 105 to 113 there until the video was switched off, which happens by itself after a few seconds.
-At 1920x1080 and 60 Hz, songs with a picture or the visualizer dropped no frame in about a minute. With a video it
-dropped single frames, and after 35 to 52 seconds the game switched to a picture by itself, as it does when it can't keep up.
-We're working on it.
+At 1920x1080 and 60 Hz, songs with a picture or the visualizer dropped no frame in about a minute. With a video, three
+runs of a minute missed 0, 0 and 1 frames. The game's own
+switching off of the video, described above, was turned off for those runs.
 
 #### Next to OutFox, ITGmania and StepMania on the same Pi
 
@@ -284,12 +284,12 @@ Average fps with no frame limit, and the 1% low (the average over the slowest 1%
 
 | Each game at its best | StepStream | OutFox | ITGmania | StepMania |
 |---|---|---|---|---|
-| 1920x1080, still picture | 119 / 62 | 50 / 33 | 50 / 37 | 49 / 37 |
-| 1920x1080, video | 87 / 45 | 40 / 23 | 27 / 24 | out of memory |
-| 1920x1080, visualizer | 115 / 65 | | | |
-| 1280x720, still picture | 244 / 116 | 102 / 66 | 92 / 70 | 84 / 62 |
-| 1280x720, video | 175 / 70 | 76 / 47 | 43 / 30 | out of memory |
-| 1280x720, visualizer | 227 / 123 | | | |
+| 1920x1080, still picture | 162 / 74 | 50 / 33 | 50 / 37 | 49 / 37 |
+| 1920x1080, video | 126 / 53 | 40 / 23 | 27 / 24 | out of memory |
+| 1920x1080, visualizer | 150 / 61 | | | |
+| 1280x720, still picture | 303 / 155 | 102 / 66 | 92 / 70 | 84 / 62 |
+| 1280x720, video | 232 / 87 | 76 / 47 | 43 / 30 | out of memory |
+| 1280x720, visualizer | 287 / 135 | | | |
 
 With the settings they come with, on average (StepStream's are the ones above):
 
@@ -309,13 +309,13 @@ We measured this ourselves on December 28, 2026, so read it with these in mind:
 - **Same for all four:** the song (Useful Engine), the arrow speed, autoplay and 30 seconds of play, nearly always three
   times, with vertical sync off. Each game counted its own frames.
 - **No limit is only for measuring:** these numbers show how much room there is, not how smooth it looks. Leave vertical sync
-  on when you play. At 1080p without it, only 34 of about 120 frames per second reached the screen. Held to 60, all 60 did,
-  with a picture or the visualizer. A video at 1080p is still too much to hold 60, as described above.
+  on when you play. At 1080p without it, in an earlier version, only 34 of about 120 frames per second reached the screen. Held to 60, all 60 did,
+  with a picture or the visualizer.
 - **At its best:** the other games had their fastest graphics settings, and Batocera's power mode was High Performance.
   StepStream ran as installed.
 - **Different:** each game drew its own default theme, so they don't draw the same things. StepStream was tuned on this
   very Pi.
-- **Versions:** StepStream 20261228_1401; OutFox alpha 0.5.0 pre-043, its official Pi build; ITGmania
+- **Versions:** StepStream 20261228_1826; OutFox alpha 0.5.0 pre-043, its official Pi build; ITGmania
   1.3.0 and StepMania 5.1.0 (source of November 8, 2026), which have no Pi build, so we compiled them from their official source.
 
 **Availability:** the arm64 packages above run on a Pi 4. The steady frame rate and these settings are newer than
