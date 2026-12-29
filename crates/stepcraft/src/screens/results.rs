@@ -209,6 +209,8 @@ pub struct PlayerResult {
     pub taught: bool,
     /// The play's id online, when it was sent to be ranked.
     pub online: Option<String>,
+    /// Why it wasn't sent, for a player on the leaderboards ("PAUSED").
+    pub not_ranked: Option<&'static str>,
     /// Where the result was saved, to move it to the profile's other side.
     pub filed: stepcraft_config::Filed,
     /// To be asked whether that was the right side.
@@ -219,6 +221,9 @@ pub struct PlayerResult {
 /// the score ([`online_place`]).
 fn online_tag(ctx: &Ctx, p: &PlayerResult, players: usize) -> Option<String> {
     use crate::online::{places::ordinal, PlayState};
+    if let Some(why) = p.not_ranked {
+        return Some(format!("NOT RANKED \u{b7} {why}"));
+    }
     Some(match ctx.online.play_state(p.online.as_deref()?)? {
         PlayState::Sending => "ONLINE \u{b7} SENDING".into(),
         PlayState::Waiting => "ONLINE \u{b7} SENT LATER".into(),
