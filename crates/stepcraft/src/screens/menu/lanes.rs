@@ -279,11 +279,8 @@ impl MenuScreen {
             }
             let cy = part.y + part.h * 0.5;
             let near = &self.presets[(i + by) % n];
-            // Which of its two entries this is.
-            let on = look::plays_on(near);
-            let on = if near.other_side.is_some() { on } else { &[] };
-            let iw = look::play_icons_w(on, 28.0);
-            let iw = if on.is_empty() { 0.0 } else { iw + 12.0 };
+            let side = look::side_icon(near);
+            let iw = side.map_or(0.0, |k| look::side_icon_w(k, 32.0) + 14.0);
             let name = near.name.to_uppercase();
             let sizes = [46.0, 40.0, 34.0];
             let (px, name) = look::fit(frame, f, &name, &sizes, nw - 70.0 - iw);
@@ -294,7 +291,10 @@ impl MenuScreen {
             ui::tri(frame, [x0 + 12.0, cy], 22.0, dir, ink);
             let y = cy + slide * 0.4;
             text(frame, f, &name, x0 + 38.0, y, px, ink, Align::Left);
-            look::play_icons(frame, on, x0 + tw + 50.0, y, 28.0, ink);
+            if let Some(k) = side {
+                let ix = x0 + 38.0 + tw + 14.0 + look::side_icon_w(k, 32.0) * 0.5;
+                look::controller(frame, f, k, [ix, y], 32.0, ink);
+            }
         }
         let own = Shade::profile(i, n);
         let (band, ink) = if ready {
@@ -305,13 +305,27 @@ impl MenuScreen {
         parts.name.fill(frame, band);
         parts.name.outline(frame, 6.0, Color::WHITE);
         let [nx, ny] = parts.name.center();
+        // Beside the name, a dance pad or the arrow keys: two sides of one
+        // profile have the same name.
+        let side = look::side_icon(l);
+        let ih = if nw > 400.0 { 74.0 } else { 54.0 };
+        let gap = ih * 0.35;
+        let iw = side.map_or(0.0, |k| look::side_icon_w(k, ih) + gap);
         let space = NameSpace {
-            width: nw - 40.0,
+            width: nw - 40.0 - iw,
             one: &[124.0, 108.0, 92.0, 76.0],
             two: &[56.0, 48.0, 40.0, 34.0],
         };
         let y = ny + (slide * 0.5).clamp(-14.0, 14.0);
-        look::name(frame, f, &l.name, nx, y, &space, ink, Align::Center);
+        let lines = look::name_lines(frame, f, &l.name, nx - iw * 0.5, y, &space);
+        let mut tw: f32 = 0.0;
+        for t in &lines {
+            tw = tw.max(look::text_w(frame, f, &t.s, t.px));
+            text(frame, f, &t.s, t.x, t.cy, t.px, ink, Align::Center);
+        }
+        if let Some(k) = side {
+            look::controller(frame, f, k, [nx + (tw + gap) * 0.5, y], ih, ink);
+        }
         // What it plays on, and the speed.
         let speed = l.speed_mod.to_string();
         let on = look::plays_on(l);

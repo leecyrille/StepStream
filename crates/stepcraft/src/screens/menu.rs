@@ -42,7 +42,7 @@ mod music;
 mod places;
 mod turn;
 
-use stepcraft_config::bindings::{Action, PlayMode};
+use stepcraft_config::bindings::{Action, DeviceKey, PlayMode};
 use stepcraft_config::{Launcher, PlayStyle};
 use stepcraft_gameplay::flow::FlowConfig;
 use stepcraft_gameplay::skill::Skill;
@@ -737,7 +737,14 @@ impl MenuScreen {
             v.touch(seats, by);
         }
         if cmd == Some(FlowCommand::Back) {
-            match v.back(seats, Some(by)) {
+            // Esc always gets out: if only others are ready, it undoes the
+            // last of them.
+            let keys = matches!(by, By::Seat(k) if seats.list[k].who.key == DeviceKey::Keyboard);
+            let mut undo = v.back(seats, Some(by));
+            if keys && matches!(undo, Undo::Other(_)) {
+                undo = v.back(seats, None);
+            }
+            match undo {
                 Undo::Undone => {}
                 Undo::Leave => self.open_modes(ctx),
                 Undo::Other(q) => {

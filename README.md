@@ -714,7 +714,7 @@ bindings). Back + Start quits from anywhere.
   favorites, PageUp/PageDown or RT/LT move the range, `/` searches, R3 is random and
   LB/RB change group. Favorites have a gold star and their own FAVORITES group.
   In multiplayer Player 1 drives the wheel and each player's Up/Down changes
-  their own difficulty.
+  their own difficulty. Anybody's Back goes back, so Esc always gets you out.
 - **In a song:** tap Start or Back (Esc) to pause, hold Start 2 s or hold Back 2 s to leave. Switching
   to another window pauses the song and mutes the game; tap Start to go on. If nobody
   steps for 10 seconds while arrows go by, the song pauses until a button is pressed.

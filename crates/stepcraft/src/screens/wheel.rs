@@ -1205,9 +1205,15 @@ impl WheelScreen {
         })
     }
 
+    /// Player 1 leads the way, but anybody can go back or hold Back to quit:
+    /// Esc has to get out, whoever plays with the keyboard.
+    fn leads(&self, i: &Input) -> bool {
+        !self.multi() || i.player == 1 || i.action == Action::Back
+    }
+
     /// Input on the group list. Returns where to go.
     fn folder_input(&mut self, ctx: &mut Ctx, i: &Input) -> Next {
-        if i.player == 1 || !self.multi() {
+        if self.leads(i) {
             if let Some(cmd) =
                 self.flow
                     .input(FlowScreen::Wheel, i.player, i.action, i.pressed, i.time)
@@ -1624,7 +1630,7 @@ impl WheelScreen {
             if let Some(t) = self.pending {
                 // Between the two taps of a double tap: a second Start opens
                 // the Modifiers screen, Back cancels, the rest waits.
-                if i.player == 1 && i.pressed {
+                if self.leads(i) && i.pressed {
                     match i.action {
                         Action::Start if i.time - t <= self.double_tap => {
                             return self.options(ctx);
@@ -1640,8 +1646,8 @@ impl WheelScreen {
                     continue;
                 }
             }
-            // Player 1 starts the song and quits; in SOLO any device is P1.
-            if i.player == 1 {
+            // Player 1 starts the song; in SOLO any device is P1.
+            if self.leads(i) {
                 if let Some(cmd) =
                     self.flow
                         .input(FlowScreen::Wheel, i.player, i.action, i.pressed, i.time)
