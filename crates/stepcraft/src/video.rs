@@ -686,7 +686,7 @@ impl VideoPlayer {
         Some(s.texture())
     }
 
-    /// Stops FFmpeg, reaps it and frees the texture.
+    /// Stops FFmpeg and frees the texture.
     pub fn stop(mut self, renderer: &mut Renderer) {
         if let Some(s) = self.screen.take() {
             renderer.free_video(s);
@@ -696,16 +696,31 @@ impl VideoPlayer {
 
     fn shutdown(&mut self) {
         // Unblock the reader first (a full queue), then end the process so
-        // its pipe closes, then reap both.
+        // its pipe closes.
         self.over.store(true, Ordering::Release);
         self.rx = None;
         self.pending = None;
-        if let Some(mut c) = self.child.take() {
-            let _ = c.kill();
-            let _ = c.wait();
+        let (mut child, thread) = (self.child.take(), self.thread.take());
+        if child.is_none() && thread.is_none() {
+            return;
         }
-        if let Some(t) = self.thread.take() {
-            let _ = t.join();
+        if let Some(c) = &mut child {
+            let _ = c.kill();
+        }
+        // Not waited for here: FFmpeg takes 80 ms to go on a small PC, 350 on
+        // a Raspberry Pi, and the picture would stand still.
+        let reaped = std::thread::Builder::new()
+            .name("video-end".into())
+            .spawn(move || {
+                if let Some(mut c) = child {
+                    let _ = c.wait();
+                }
+                if let Some(t) = thread {
+                    let _ = t.join();
+                }
+            });
+        if let Err(e) = reaped {
+            log::warn!("video background {}: not waited for: {e}", self.name);
         }
     }
 }

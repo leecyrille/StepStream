@@ -100,8 +100,18 @@ pub struct ConfigStore {
     /// What [`open`](Self::open) had to leave out of the files.
     left_out: Vec<String>,
     stamps: [Option<Stamp>; 4],
+    /// Results wait to be written together ([`hold_results`](Self::hold_results)).
+    held: Option<Held>,
     listeners: Vec<Listener>,
     senders: Vec<mpsc::Sender<ConfigChange>>,
+}
+
+/// Which files with results have to be written once they are no longer held.
+#[derive(Debug, Default, Clone, Copy)]
+struct Held {
+    profile: bool,
+    timed: bool,
+    moments: bool,
 }
 
 /// Preset fields that don't follow a player: what it is and was called here,
@@ -186,6 +196,7 @@ impl ConfigStore {
             profile: Profile::default(),
             left_out: Vec::new(),
             stamps: [None; 4],
+            held: None,
             listeners: Vec::new(),
             senders: Vec::new(),
         };
@@ -432,11 +443,57 @@ impl ConfigStore {
 
     /// Write one file atomically.
     pub fn save(&mut self, file: ConfigFile) -> Result<()> {
+        if let (ConfigFile::Profile, Some(held)) = (file, &mut self.held) {
+            held.profile = true;
+            return Ok(());
+        }
         let path = self.path(file);
         let text = self.to_toml(file)?;
         atomic_write(&path, text.as_bytes())?;
         self.stamps[file.index()] = stamp(&path);
         Ok(())
+    }
+
+    /// From now on, results are only kept in memory, until
+    /// [`write_results`](Self::write_results). A song's end changes them
+    /// several times for each player, and every file written waits for the
+    /// disk, which takes long on an SD card.
+    pub fn hold_results(&mut self) {
+        self.held.get_or_insert_default();
+    }
+
+    /// Writes what changed since [`hold_results`](Self::hold_results), each
+    /// file once. What can't be written stays in memory and goes with the
+    /// next change; the first error is returned.
+    pub fn write_results(&mut self) -> Result<()> {
+        let held = self.held.take().unwrap_or_default();
+        let mut done = Ok(());
+        if held.profile {
+            done = done.and(self.save(ConfigFile::Profile));
+        }
+        if held.timed {
+            done = done.and(self.save_timed());
+        }
+        if held.moments {
+            done = done.and(self.save_moments());
+        }
+        done
+    }
+
+    fn save_timed(&mut self) -> Result<()> {
+        if let Some(held) = &mut self.held {
+            held.timed = true;
+            return Ok(());
+        }
+        self.profile.timed.save(&self.dir)
+    }
+
+    fn save_moments(&mut self) -> Result<()> {
+        if let Some(held) = &mut self.held {
+            held.moments = true;
+            return Ok(());
+        }
+        crate::moments::save(&self.dir, &self.profile)
     }
 
     /// Write every file.
@@ -469,6 +526,9 @@ impl ConfigStore {
     pub fn reload_if_changed(&mut self) -> Result<Vec<ConfigFile>> {
         let mut changed = Vec::new();
         for file in ConfigFile::ALL {
+            if file == ConfigFile::Profile && self.held.is_some() {
+                continue;
+            }
             if stamp(&self.path(file)) != self.stamps[file.index()] {
                 self.reload_file(file)?;
                 changed.push(file);
@@ -1003,7 +1063,7 @@ impl ConfigStore {
             v.push(play);
             crate::sides::trim_skill_plays(v);
         })?;
-        crate::moments::save(&self.dir, &self.profile)
+        self.save_moments()
     }
 
     /// Writes the files kept beside `profile.toml`.
@@ -1038,7 +1098,7 @@ impl ConfigStore {
         f: impl FnOnce(&mut std::collections::BTreeMap<String, crate::PlayerStats>),
     ) -> Result<()> {
         self.update_profile("profile.players", |p| f(&mut p.players))?;
-        crate::moments::save(&self.dir, &self.profile)
+        self.save_moments()
     }
 
     /// Keep (`1`) or discard (`-1`) a held "someone else?" play of
@@ -1089,7 +1149,7 @@ impl ConfigStore {
             ));
         }
         let o = self.update_profile("profile.scores", |p| p.record_score(profile, key, score))?;
-        self.profile.timed.save(&self.dir)?;
+        self.save_timed()?;
         Ok(o)
     }
 
@@ -1116,7 +1176,7 @@ impl ConfigStore {
         let tiers = self.update_profile("profile.scores", |p| {
             p.record_timed_scores(profile, key, scores)
         })?;
-        self.profile.timed.save(&self.dir)?;
+        self.save_timed()?;
         Ok(tiers)
     }
 
@@ -1126,15 +1186,15 @@ impl ConfigStore {
         let mut new = self.profile.clone();
         f(&mut new);
         self.profile.timed = new.timed;
-        self.profile.timed.save(&self.dir)
+        self.save_timed()
     }
 
     /// Changes anything about the players' results and saves all of it:
     /// `profile.toml` and the files beside it.
     pub fn update_results<R>(&mut self, f: impl FnOnce(&mut Profile) -> R) -> Result<R> {
         let r = self.update_profile("profile", f)?;
-        crate::moments::save(&self.dir, &self.profile)?;
-        self.profile.timed.save(&self.dir)?;
+        self.save_moments()?;
+        self.save_timed()?;
         self.profile.training.save(&self.dir)?;
         Ok(r)
     }

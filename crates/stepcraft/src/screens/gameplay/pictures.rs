@@ -12,6 +12,8 @@ use crate::images::{decode_file, Decode};
 pub(super) enum Picture {
     Background,
     Banner,
+    /// The banner again, in the size the results show it.
+    Results,
 }
 
 /// Pictures on their way.

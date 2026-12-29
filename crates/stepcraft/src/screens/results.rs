@@ -34,6 +34,7 @@
 mod side;
 
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use stepcraft_audio::{PreviewConfig, PreviewLoad, PreviewStatus, Sound};
@@ -41,7 +42,7 @@ use stepcraft_chart::Difficulty;
 use stepcraft_config::bindings::{Action, PlayMode};
 use stepcraft_config::ScoreOutcome;
 use stepcraft_gameplay::{ChartStyle, Grade, JudgmentCounts, TapJudgment};
-use stepcraft_render::{Align, Color, Frame, Rect, Renderer, TextureId};
+use stepcraft_render::{Align, Color, Frame, Image, Rect, Renderer, TextureId};
 
 pub use side::SongPlayed;
 
@@ -401,6 +402,8 @@ pub struct ResultsData {
     pub request: PlayRequest,
     /// The song just played (replayed quietly behind the results).
     pub song: Option<Arc<Sound>>,
+    /// The song's banner ([`BANNER`]), if it is decoded already.
+    pub banner: Option<Image>,
     /// P1's preset background brightness (darkens the visualizer).
     pub bg_brightness: f32,
     /// Music rate the song was played at (off 1.0, bests and records are
@@ -553,32 +556,24 @@ pub struct ResultsScreen {
 /// A standard banner's shape (418x164), width over height.
 const BANNER_ASPECT: f32 = 418.0 / 164.0;
 
+/// How the song's banner is decoded for the results.
+pub(super) const BANNER: Decode = Decode::Fit {
+    max_w: 768,
+    max_h: 240,
+};
+
+/// Without a banner, the background stands in (cropped to the box).
+pub(super) fn banner_path(meta: &SongMeta) -> Option<PathBuf> {
+    meta.banner.clone().or_else(|| meta.background.clone())
+}
+
 impl ResultsScreen {
-    pub fn new(ctx: &mut Ctx, renderer: &mut Renderer, data: ResultsData) -> Self {
-        // No banner: the background stands in (cropped to the box).
-        let banner_path = data
-            .meta
-            .banner
-            .as_deref()
-            .or(data.meta.background.as_deref());
-        let banner = banner_path.and_then(|p| {
-            match decode_file(
-                p,
-                Decode::Fit {
-                    max_w: 768,
-                    max_h: 240,
-                },
-            ) {
-                Ok(img) => {
-                    let size = [img.width, img.height];
-                    Some((renderer.create_texture(&img), size))
-                }
-                Err(e) => {
-                    log::debug!("results banner: {e:#}");
-                    None
-                }
-            }
+    pub fn new(ctx: &mut Ctx, renderer: &mut Renderer, mut data: ResultsData) -> Self {
+        let image = data.banner.take().or_else(|| {
+            let img = decode_file(&banner_path(&data.meta)?, BANNER);
+            img.map_err(|e| log::debug!("results banner: {e:#}")).ok()
         });
+        let banner = image.map(|img| (renderer.create_texture(&img), [img.width, img.height]));
         let style = ChartStyle::for_mode(data.mode);
         let presets = ctx
             .session
