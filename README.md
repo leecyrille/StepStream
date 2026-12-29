@@ -238,7 +238,7 @@ built-in visualizer behind the songs.
 
 Measured in December 2026 on a **Pi 4 with 4 GB, overclocked** (processor 2.1 GHz, graphics
 750 MHz) in a **passively cooled FLIRC case**, on Batocera 43.1. It stayed at or below 50 °C in these short
-tests and never slowed down from heat. A Pi 4 at its stock speed is slower and hasn't been measured.
+tests and never slowed down from heat. A Pi 4 at its stock speed is slower, and we haven't checked yet if it holds 60 there.
 
 | Display | Songs, visualizer on | Song wheel and launcher |
 |---|---|---|
@@ -314,7 +314,7 @@ On December 29, 2026:
   starts to play a video.
 - **1 GB:** our Pi has 4 GB. We limited it to 1 GB, and haven't tried a real 1 GB board. OutFox didn't reach its title screen
   there in six tries, and most of those were stopped after 10 to 30 seconds.
-- **Overclocked Pi:** a stock Pi 4 runs at 1.5 or 1.8 GHz, and we haven't tested that. Ours has no fan and never slowed down from heat.
+- **Overclocked Pi:** a stock Pi 4 runs at 1.5 or 1.8 GHz and is slower. Ours has no fan and never slowed down from heat.
 - **Our own game:** we make StepStream and tuned it on this very Pi. It keeps the CPU from slowing down by itself, so we left
   Batocera's power mode alone for it.
 - **Different looks:** each game used its own theme, so they don't draw exactly the same things.
