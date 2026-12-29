@@ -392,6 +392,11 @@ single dance pad, three friends can play along on controllers while everyone tak
 pad. StepStream plays up to four players on one screen, singles or doubles, each with their own
 speed, difficulty and colour.
 
+Any controller can be any player: with 2 to 4 players everybody moves their own to a place with
+Left and Right, and picks their profile with Up and Down. Two people can share one keyboard, one on
+the arrow keys and one on WASD. If a controller is unplugged the song pauses, and another one can
+take over.
+
 Playing alone? Pick 1 player and step on, or pick up, anything that's plugged in: every pad,
 controller and keyboard plays as you. When a pad or joystick is one StepStream doesn't know, it asks
 for the arrows, Start and Back the first time you press something on it.
@@ -678,8 +683,10 @@ bindings). Back + Start quits from anywhere.
 - **Launcher:** first how many are playing: Left/Right picks 1 to 4 players, Up/Down
   Solo or Doubles (for two players, one pad or two each), Start continues. Then who:
   with one player Left/Right picks the profile and Start plays. With 2-4 players
-  everybody picks at the same time on their own controls: Up/Down picks, Start locks
-  in, Back undoes it, and the song wheel opens when all are ready. (With a single
+  everybody picks at the same time on their own controls: Left/Right picks your place
+  (P1 to P4), Up/Down your profile, Start locks in, Back undoes it, and the song wheel
+  opens when all are ready. On a shared keyboard one player has the arrow keys, Enter and
+  Esc, the other WASD, Space and Q. (With a single
   controller, keep going after your own pick to pick for the others.) Back goes back
   to the play mode. Everything works with the mouse too. Unlocked only: hold Start on
   a profile to edit it, "New profile" at the end of the row, Up for Settings, and

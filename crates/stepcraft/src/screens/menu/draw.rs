@@ -3,13 +3,12 @@
 use stepcraft_config::bindings::PlayMode;
 use stepcraft_render::{Align, Color, Frame, Rect, Sprite};
 
-use super::look::{
-    self, lean_x, text, GaugeSize, NameSpace, Shade, Slab, BUTTON_H, NEAR_BLACK, YELLOW,
-};
+use super::look::{self, lean_x, text, NameSpace, Shade, Slab, BUTTON_H, NEAR_BLACK, YELLOW};
 use super::turn::{self, Open, Upright};
-use super::{quit_caps, Confirm, Item, MenuScreen, Step, Versus, CONFIRM_KEYS, CONFIRM_SECS};
+use super::{quit_caps, By, Confirm, Item, MenuScreen, Step, CONFIRM_KEYS, CONFIRM_SECS};
 use crate::app::Ctx;
 use crate::hints::Press;
+use crate::seats::FIRST;
 use crate::theme::{self, pal, H, W};
 use crate::ui::{self, hit, Cap, Dir};
 use crate::visualizer;
@@ -116,11 +115,11 @@ pub fn row_slab(d: f32) -> Slab {
     Slab::column(along(&ROW_LEFT, d), along(&ROW_LEFT, d + 1.0) - GAP)
 }
 
+/// Segments on every skill bar (the ITG 1-20 scale).
+const SEGMENTS: usize = 20;
+
 /// Width for the name and the speed on the open slab.
 const OPEN_ROOM: f32 = 590.0;
-
-/// The icons of what a profile plays on, where there is a row for them.
-const ROW_ICON: f32 = 70.0;
 
 /// Right of the speed on the open slab: where the icons end, how tall they
 /// may be, and the line they are centred on.
@@ -204,81 +203,11 @@ pub fn details_area() -> Slab {
 }
 
 /// What Guest is, where the other profiles have their skill.
-const GUEST_LINES: [&str; 2] = ["Anyone can jump in", "No scores are kept"];
+pub const GUEST_LINES: [&str; 2] = ["Anyone can jump in", "No scores are kept"];
 
 /// Edit and Delete for the mouse, under the skill bars (Unlocked).
 pub fn edit_buttons() -> [Slab; 2] {
     [1130.0, 1312.0].map(|x| look::button_slab(x, 168.0))
-}
-
-/// Whose side of the screen `p` is on.
-pub fn seat_at(players: usize, p: [f32; 2]) -> usize {
-    let x = p[0] - lean_x(0.0, p[1]);
-    if players == 2 {
-        return usize::from(x >= 955.0);
-    }
-    let (first, pitch) = reel_grid(players);
-    let i = ((x - first) / pitch).round().max(0.0) as usize;
-    i.min(players.saturating_sub(1))
-}
-
-pub fn versus_button(p: usize, players: usize) -> Slab {
-    match players {
-        2 => look::button_slab([480.0, 1510.0][p.min(1)], 580.0),
-        3 => look::button_slab(reel_x(p, 3), 500.0),
-        n => look::button_slab(reel_x(p, n), 352.0),
-    }
-}
-
-/// Rows in a two-player list.
-const LIST_ROWS: usize = 5;
-
-/// The two-player screen's list for player `p`: the profiles in view, the
-/// hardest at the top, scrolled to keep `cursor` near the middle.
-pub fn list_rows(p: usize, cursor: usize, n: usize) -> Vec<(usize, Slab)> {
-    let shown = n.min(LIST_ROWS);
-    let at = n.saturating_sub(1 + cursor);
-    let start = at.saturating_sub(LIST_ROWS / 2).min(n - shown);
-    let x = [190.0, 1722.0][p.min(1)];
-    (0..shown)
-        .map(|k| {
-            let i = n - 1 - (start + k);
-            let w = if i == cursor { 310.0 } else { 270.0 };
-            (i, Slab::around(x, w, 146.0 + k as f32 * 118.0, 106.0))
-        })
-        .collect()
-}
-
-/// First reel's line and the distance between reels.
-fn reel_grid(players: usize) -> (f32, f32) {
-    if players >= 4 {
-        (270.0, 460.0)
-    } else {
-        (350.0, 612.0)
-    }
-}
-
-fn reel_x(p: usize, players: usize) -> f32 {
-    let (first, pitch) = reel_grid(players);
-    first + p as f32 * pitch
-}
-
-/// The parts of a reel a click turns or locks.
-pub struct ReelParts {
-    pub up: Slab,
-    pub name: Slab,
-    pub down: Slab,
-}
-
-pub fn reel_parts(p: usize, players: usize) -> ReelParts {
-    let (_, pitch) = reel_grid(players);
-    let x = reel_x(p, players);
-    let part = |y: f32, h: f32| Slab::around(x, pitch - 18.0, y, h);
-    ReelParts {
-        up: part(206.0, 104.0),
-        name: part(312.0, 178.0),
-        down: part(492.0, 104.0),
-    }
 }
 
 // ---- words ----------------------------------------------------------------------------
@@ -345,8 +274,7 @@ impl MenuScreen {
     pub fn draw(&self, ctx: &Ctx, frame: &mut Frame<'_>) {
         backdrop(ctx, frame);
         match (&self.versus, self.step) {
-            (Some(v), _) if v.players() == 2 => self.draw_two(ctx, frame, v),
-            (Some(v), _) => self.draw_reels(ctx, frame, v),
+            (Some(v), _) => self.draw_lanes(ctx, frame, v),
             (None, Step::Mode) => self.draw_modes(ctx, frame),
             (None, Step::Profile) => self.draw_solo(ctx, frame),
         }
@@ -367,7 +295,7 @@ impl MenuScreen {
     }
 
     /// The pointer is on `s` and a click would reach it.
-    fn hot(&self, ctx: &Ctx, s: Slab) -> bool {
+    pub(super) fn hot(&self, ctx: &Ctx, s: Slab) -> bool {
         self.confirm.is_none()
             && self.join.is_none()
             && ctx.pointer.pos.is_some_and(|p| s.contains(p))
@@ -385,6 +313,7 @@ impl MenuScreen {
         let lw = ui::brand_logo(frame, ctx.logo, 56.0, cy, 84.0, Align::Left, 1.0);
         let title = match self.step {
             Step::Mode => "HOW MANY PLAYERS?",
+            Step::Profile if self.versus.is_some() => "PICK YOUR PLACE",
             Step::Profile => "WHO\u{2019}S PLAYING?",
         };
         let x = if lw > 0.0 { 56.0 + lw + 34.0 } else { 56.0 };
@@ -502,7 +431,11 @@ impl MenuScreen {
                 v
             }
             (Step::Profile, Some(v)) => {
-                let mut k = vec![(UP_DOWN, "Your profile"), (START, "Lock in")];
+                let mut k = vec![
+                    (LEFT_RIGHT, "Your place"),
+                    (UP_DOWN, "Your profile"),
+                    (START, "Lock in"),
+                ];
                 if v.ready.contains(&true) {
                     k.push((Key::Text("BACK"), "Undo"));
                 } else if !self.only_mode() {
@@ -538,11 +471,12 @@ impl MenuScreen {
             );
             right -= frame.measure_text(f.body, by, 20.0)[0] + 24.0;
         }
+        let mut presser = 1;
         // The mouse picks for whoever hasn't yet, as player 1's buttons do.
         if let Some(v) = &self.versus {
             let next = (0..v.players()).find(|&p| !v.ready[p]).unwrap_or(0);
-            let who = if v.seat(0).is_some() { 0 } else { next };
-            ctx.hints.set_player(who as u8 + 1);
+            let me = v.seat(&ctx.seats, By::Player(0));
+            presser = me.map_or(next, |_| 0) as u8 + 1;
         }
         let mut x = 60.0;
         for (key, what) in keys {
@@ -554,6 +488,12 @@ impl MenuScreen {
             if x + cap_w + 14.0 + text_w > right {
                 break;
             }
+            // Left and Right move the controller that was used last.
+            let moves = matches!(key, Key::Arrows([Dir::Left, ..]));
+            ctx.hints.set_player(match &self.versus {
+                Some(v) if moves => FIRST + v.last as u8,
+                _ => presser,
+            });
             let start = matches!(key, Key::Text("START"));
             let (bg, ink) = if start {
                 (theme::player_color(1), Color::WHITE)
@@ -966,7 +906,7 @@ impl MenuScreen {
                 ink,
                 Align::Center,
             );
-            for k in 0..look::SEGMENTS {
+            for k in 0..SEGMENTS {
                 let y = 704.0 - k as f32 * 24.0;
                 let seg = Slab::around(x + dx, 124.0, y, 19.0);
                 seg.fill(frame, c.main.lerp(c.dark, 0.75).with_alpha(a));
@@ -1012,315 +952,6 @@ impl MenuScreen {
             for (b, label) in edit_buttons().into_iter().zip(["Edit", "Delete"]) {
                 look::button(frame, f, b, label, 44.0, false, self.hot(ctx, b), a);
             }
-        }
-    }
-
-    // ---- two players ----------------------------------------------------------------------
-
-    fn draw_two(&self, ctx: &Ctx, frame: &mut Frame<'_>, v: &Versus) {
-        let f = &ctx.fonts;
-        for p in 0..2 {
-            let right = p == 1;
-            let c = Shade::player(p);
-            let s = if right {
-                Slab::column(960.0, 2250.0)
-            } else {
-                Slab::column(-250.0, 950.0)
-            };
-            look::column(frame, s, c, if v.ready[p] { 1.0 } else { 0.0 });
-            let over = c.print().with_alpha(if v.ready[p] { 1.0 } else { 0.5 });
-            let ax = if right { 1290.0 } else { 580.0 };
-            look::big_arrow(frame, [ax, 440.0], right, over);
-            let i = v.cursors[p];
-            let l = self.preset(ctx, i, p).unwrap_or(&self.presets[i]);
-            let (skill, keyboard) = &self.skills[v.cursors[p]];
-            // Turning the list nudges the name the way it goes.
-            let nudge = v.turn[p] * 26.0;
-            let x = if right { 1012.0 } else { 372.0 };
-            let tx = lean_x(x, 180.0);
-            // Clear of the list on the right, of the other side on the left.
-            let span = (tx, [1000.0, 1630.0][p]);
-            let levels = look::profile_tag(l, skill);
-            seat_tags(frame, f, p + 1, l, &levels, span, c, 1.0);
-            look::name(
-                frame,
-                f,
-                &l.name,
-                lean_x(x, 320.0) - 6.0,
-                340.0 + nudge,
-                &NameSpace {
-                    width: if right { 480.0 } else { 530.0 },
-                    one: &[300.0, 250.0, 214.0, 180.0],
-                    two: &[140.0, 118.0, 96.0, 80.0],
-                },
-                c.ink,
-                Align::Left,
-            );
-            let sx = lean_x(x, 520.0);
-            text(frame, f, "Speed", sx, 487.0, 34.0, c.ink, Align::Left);
-            let speed = l.speed_mod.to_string();
-            text(frame, f, &speed, sx, 560.0, 120.0, c.ink, Align::Left);
-            let on = look::plays_on(l);
-            let ix = sx + look::text_w(frame, f, &speed, 120.0) + 44.0;
-            let (h, iw) = look::stacked_fit(on, [850.0, 1530.0][p] - ix, 156.0);
-            look::play_icons_stacked(frame, on, ix + iw, 550.0, h, c.ink);
-            look::levels(
-                frame,
-                f,
-                l,
-                lean_x(x, 660.0) + if right { 66.0 } else { 0.0 },
-                686.0,
-                (58.0, 72.0, 46.0),
-                460.0,
-                c,
-                Align::Left,
-                1.0,
-            );
-            let size = GaugeSize {
-                w: 18.0,
-                h: 32.0,
-                gap: 4.0,
-                label_w: 170.0,
-                px: 38.0,
-            };
-            let gx = if right { 1084.0 } else { 56.0 };
-            let skills = look::shown_skill(l, skill, *keyboard);
-            if l.guest() {
-                for (line, cy) in GUEST_LINES.iter().zip([794.0, 850.0]) {
-                    text(frame, f, line, gx, cy, 40.0, Color::WHITE, Align::Left);
-                }
-            } else {
-                look::gauge(frame, f, "Fitness", skills[0], gx, 794.0, size, FITNESS);
-                look::gauge(frame, f, "Technical", skills[1], gx, 855.0, size, TECHNICAL);
-            }
-            self.draw_lock_button(ctx, frame, v, p, 50.0);
-            self.draw_list(ctx, frame, v, p, c);
-        }
-        let vs = Slab::at(936.0, 734.0, 216.0, 176.0);
-        vs.fill(frame, NEAR_BLACK);
-        Slab::at(936.0, 734.0, 194.0, 154.0).fill(frame, Color::WHITE);
-        text(
-            frame,
-            f,
-            "VS",
-            934.0,
-            736.0,
-            168.0,
-            NEAR_BLACK,
-            Align::Center,
-        );
-    }
-
-    fn draw_list(&self, ctx: &Ctx, frame: &mut Frame<'_>, v: &Versus, p: usize, c: Shade) {
-        let f = &ctx.fonts;
-        for (i, s) in list_rows(p, v.cursors[p], self.presets.len()) {
-            let on = i == v.cursors[p];
-            let own = Shade::profile(i, self.presets.len());
-            // Somebody else has locked this one in (anyone may still use it).
-            let taken = (0..v.players()).find(|&q| q != p && v.ready[q] && v.cursors[q] == i);
-            let (bg, ink) = if on && v.ready[p] {
-                (YELLOW, NEAR_BLACK)
-            } else if on {
-                (own.main, own.ink)
-            } else if self.hot(ctx, s) && !v.ready[p] {
-                (c.dark.lerp(Color::WHITE, 0.25), Color::WHITE)
-            } else if taken.is_some() {
-                (c.dark, Color::WHITE.with_alpha(0.7))
-            } else {
-                (c.dark, Color::WHITE)
-            };
-            s.fill(frame, bg);
-            if on {
-                s.outline(frame, 6.0, Color::WHITE);
-            }
-            let [cx, cy] = s.center();
-            let w = s.right - s.left;
-            let mut room = w - 48.0;
-            if let Some(q) = taken {
-                let t = format!("P{}", q + 1);
-                let tw = look::tag_w(frame, f, &t, 30.0);
-                let q = Shade::player(q);
-                look::tag(
-                    frame,
-                    f,
-                    &t,
-                    cx + w * 0.5 - 18.0 - tw,
-                    cy,
-                    30.0,
-                    q.main,
-                    q.ink,
-                );
-                room -= tw + 6.0;
-            } else {
-                let kinds = look::plays_on(&self.presets[i]);
-                let right = cx + w * 0.5 - 18.0;
-                let iw = look::play_icons_stacked(frame, kinds, right, cy, 48.0, ink);
-                room -= iw + 14.0;
-            }
-            look::name(
-                frame,
-                f,
-                &self.presets[i].name,
-                cx - w * 0.5 + 24.0,
-                cy,
-                &NameSpace {
-                    width: room,
-                    one: if on {
-                        &[84.0, 72.0, 62.0, 52.0]
-                    } else {
-                        &[62.0, 52.0]
-                    },
-                    two: &[46.0, 38.0, 32.0],
-                },
-                ink,
-                Align::Left,
-            );
-        }
-    }
-
-    fn draw_lock_button(&self, ctx: &Ctx, frame: &mut Frame<'_>, v: &Versus, p: usize, px: f32) {
-        let b = versus_button(p, v.players());
-        let label = if v.ready[p] {
-            "READY!"
-        } else {
-            "START to lock in"
-        };
-        let hot = self.hot(ctx, b);
-        look::button(frame, &ctx.fonts, b, label, px, v.ready[p], hot, 1.0);
-    }
-
-    // ---- three and four players ---------------------------------------------------------------
-
-    fn draw_reels(&self, ctx: &Ctx, frame: &mut Frame<'_>, v: &Versus) {
-        let f = &ctx.fonts;
-        let players = v.players();
-        let four = players >= 4;
-        let (_, pitch) = reel_grid(players);
-        let n = self.presets.len();
-        for p in 0..players {
-            let c = Shade::player(p);
-            let x = reel_x(p, players);
-            let left = if p == 0 {
-                -250.0
-            } else {
-                x - pitch * 0.5 + 5.0
-            };
-            let right = if p + 1 == players {
-                2250.0
-            } else {
-                x + pitch * 0.5 - 5.0
-            };
-            let ready = v.ready[p];
-            let s = Slab::column(left, right);
-            look::column(frame, s, c, if ready { 1.0 } else { 0.0 });
-            let i = v.cursors[p];
-            let l = self.preset(ctx, i, p).unwrap_or(&self.presets[i]);
-            let (skill, keyboard) = &self.skills[i];
-            // Which player, and what the chosen profile plays on.
-            let (seat, what) = (format!("P{}", p + 1), look::plays_on_name(l));
-            let px = if four { 58.0 } else { 66.0 };
-            let sw = look::tag_w(frame, f, &seat, px) + 10.0;
-            let tx = lean_x(x, 160.0) - (sw + look::tag_w(frame, f, what, px)) * 0.5;
-            look::tag(frame, f, &seat, tx, 160.0, px, Color::WHITE, NEAR_BLACK);
-            look::tag(frame, f, what, tx + sw, 160.0, px, c.dark, Color::WHITE);
-            // The names slide into place as the reel turns (harder above).
-            let slide = -v.turn[p] * 46.0;
-            let parts = reel_parts(p, players);
-            for (part, dir, by) in [(parts.up, Dir::Up, 1), (parts.down, Dir::Down, n - 1)] {
-                if n < 2 || ready {
-                    continue;
-                }
-                let cy = part.y + part.h * 0.5;
-                let near = &self.presets[(i + by) % n];
-                let name = near.name.to_uppercase();
-                // Which of its two entries this is.
-                let on = look::plays_on(near);
-                let on = if near.other_side.is_some() { on } else { &[] };
-                let iw = look::play_icons_w(on, 34.0);
-                let iw = if on.is_empty() { 0.0 } else { iw + 14.0 };
-                let sizes = [74.0, 62.0, 52.0, 42.0];
-                let (px, name) = look::fit(frame, f, &name, &sizes, pitch - 160.0 - iw);
-                let nw = look::text_w(frame, f, &name, px);
-                let w = nw + 48.0 + iw;
-                let ink = c
-                    .ink
-                    .with_alpha(if self.hot(ctx, part) { 1.0 } else { 0.85 });
-                let x0 = lean_x(x, cy) - w * 0.5;
-                ui::tri(frame, [x0 + 15.0, cy], 28.0, dir, ink);
-                text(frame, f, &name, x0 + 48.0, cy + slide, px, ink, Align::Left);
-                look::play_icons(frame, on, x0 + nw + 62.0, cy + slide, 34.0, ink);
-            }
-            let own = Shade::profile(i, n);
-            let (band, band_ink) = if ready {
-                (YELLOW, NEAR_BLACK)
-            } else {
-                (own.main, own.ink)
-            };
-            parts.name.fill(frame, band);
-            parts.name.outline(frame, 8.0, Color::WHITE);
-            // Kept inside its band while it slides.
-            look::name(
-                frame,
-                f,
-                &l.name,
-                lean_x(x, 401.0),
-                401.0 + (slide * 0.6).clamp(-14.0, 14.0),
-                &NameSpace {
-                    width: pitch - 60.0,
-                    one: if four {
-                        &[186.0, 158.0, 128.0, 104.0]
-                    } else {
-                        &[190.0, 158.0, 128.0]
-                    },
-                    two: &[92.0, 78.0, 64.0, 52.0],
-                },
-                band_ink,
-                Align::Center,
-            );
-            // What it plays on, and the speed.
-            let speed = l.speed_mod.to_string();
-            let on = look::plays_on(l);
-            let sw = look::text_w(frame, f, &speed, 92.0);
-            let h = (pitch - 72.0 - sw) / look::play_icons_w(on, 1.0);
-            let h = h.min(ROW_ICON);
-            let iw = look::play_icons_w(on, h) + 22.0;
-            let sx = lean_x(x, 632.0) - (iw + sw) * 0.5;
-            look::play_icons(frame, on, sx, 634.0, h, c.ink);
-            text(frame, f, &speed, sx + iw, 634.0, 92.0, c.ink, Align::Left);
-            look::levels(
-                frame,
-                f,
-                l,
-                lean_x(x, 716.0),
-                716.0,
-                (if four { 48.0 } else { 56.0 }, 46.0, 34.0),
-                pitch - 70.0,
-                c,
-                Align::Center,
-                1.0,
-            );
-            let size = GaugeSize {
-                w: if four { 7.0 } else { 13.0 },
-                h: 26.0,
-                gap: 3.0,
-                label_w: 112.0,
-                px: 32.0,
-            };
-            let skills = look::shown_skill(l, skill, *keyboard);
-            for (label, value, color, cy) in [
-                ("Fitness", skills[0], FITNESS, 803.0),
-                ("Technical", skills[1], TECHNICAL, 857.0),
-            ] {
-                if l.guest() {
-                    let line = GUEST_LINES[usize::from(cy > 830.0)];
-                    let cx = lean_x(x, cy);
-                    text(frame, f, line, cx, cy, 34.0, Color::WHITE, Align::Center);
-                    continue;
-                }
-                let gx = lean_x(x, cy) - size.total() * 0.5;
-                look::gauge(frame, f, label, value, gx, cy, size, color);
-            }
-            self.draw_lock_button(ctx, frame, v, p, if four { 44.0 } else { 50.0 });
         }
     }
 
@@ -1480,33 +1111,5 @@ mod tests {
             }
         }
         assert_eq!(row_slab(0.0).left, 420.0);
-    }
-
-    #[test]
-    fn lists_keep_the_choice_in_view() {
-        for n in 1..=12 {
-            for cursor in 0..n {
-                let rows = list_rows(0, cursor, n);
-                assert_eq!(rows.len(), n.min(LIST_ROWS));
-                assert!(rows.iter().any(|(i, _)| *i == cursor));
-                // Hardest first.
-                assert!(rows.windows(2).all(|w| w[0].0 == w[1].0 + 1));
-            }
-        }
-    }
-
-    #[test]
-    fn seats_follow_the_lean() {
-        assert_eq!(seat_at(2, [900.0, 550.0]), 0);
-        assert_eq!(seat_at(2, [1000.0, 550.0]), 1);
-        // At the top the split sits further right.
-        assert_eq!(seat_at(2, [1000.0, 120.0]), 0);
-        for n in [3, 4] {
-            for p in 0..n {
-                assert_eq!(seat_at(n, versus_button(p, n).center()), p);
-                assert_eq!(seat_at(n, reel_parts(p, n).up.center()), p);
-            }
-        }
-        assert_eq!(seat_at(4, [1919.0, 980.0]), 3);
     }
 }
