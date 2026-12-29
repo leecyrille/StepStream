@@ -311,16 +311,16 @@ Average fps with no frame limit, and the 1% low (the average over the slowest 1%
 | Pi 4 with 4 GB, each game at its best | StepStream | OutFox | ITGmania | StepMania |
 |---|---|---|---|---|
 | 1920x1080, still picture | 162 / 74 | 50 / 33 | 50 / 37 | 49 / 37 |
-| 1920x1080, video | 126 / 53 | 40 / 23 | 27 / 24 | out of memory |
+| 1920x1080, video | 126 / 53 | 40 / 23 | 27 / 24 | being tested again |
 | 1920x1080, visualizer | 150 / 61 | | | |
 | 1280x720, still picture | 303 / 155 | 102 / 66 | 92 / 70 | 84 / 62 |
-| 1280x720, video | 232 / 87 | 76 / 47 | 43 / 30 | out of memory |
+| 1280x720, video | 232 / 87 | 76 / 47 | 43 / 30 | being tested again |
 | 1280x720, visualizer | 287 / 135 | | | |
 | RAM at 1920x1080, still picture | 215 MB | 1,217 MB | 177 MB | 202 MB |
-| RAM at 1920x1080, video | 377 MB | 1,256 MB | 284 MB | out of memory |
+| RAM at 1920x1080, video | 377 MB | 1,256 MB | 284 MB | being tested again |
 | RAM at 1920x1080, visualizer | 193 MB | | | |
 | RAM at 1280x720, still picture | 180 MB | 479 MB | 129 MB | 128 MB |
-| RAM at 1280x720, video | 335 MB | 494 MB | 194 MB | out of memory |
+| RAM at 1280x720, video | 335 MB | 494 MB | 194 MB | being tested again |
 | RAM at 1280x720, visualizer | 157 MB | | | |
 
 With 4 GB and the settings they come with, on average (StepStream's are the ones above):
@@ -328,9 +328,9 @@ With 4 GB and the settings they come with, on average (StepStream's are the ones
 | As installed | OutFox | ITGmania | StepMania |
 |---|---|---|---|
 | 1920x1080, still picture | 25 | 27 | 22 |
-| 1920x1080, video | 20 | 20 | out of memory |
+| 1920x1080, video | 20 | 20 | being tested again |
 | 1280x720, still picture | 63 | 51 | 41 |
-| 1280x720, video | 46 | 29 | out of memory |
+| 1280x720, video | 46 | 29 | being tested again |
 
 </details>
 

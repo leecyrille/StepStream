@@ -30,13 +30,13 @@ FOUR_GB = {
         "StepStream": [("Picture", (161.7, 73.6, 215)), ("Video", (126.2, 52.6, 377)), ("Visualizer", (149.8, 60.8, 193))],
         "OutFox": [("Picture", (49.7, 33.3, 1217)), ("Video", (39.8, 23.1, 1256)), ("Visualizer", "N/A, none during songs")],
         "ITGmania": [("Picture", (50.2, 36.8, 177)), ("Video", (27.4, 23.6, 284)), ("Visualizer", NO_VISUALIZER)],
-        "StepMania": [("Picture", (48.8, 37.1, 202)), ("Video", "N/A, ran out of memory"), ("Visualizer", NO_VISUALIZER)],
+        "StepMania": [("Picture", (48.8, 37.1, 202)), ("Video", AGAIN), ("Visualizer", NO_VISUALIZER)],
     },
     "720p": {
         "StepStream": [("Picture", (302.6, 155.2, 180)), ("Video", (232.4, 86.8, 335)), ("Visualizer", (286.8, 134.9, 157))],
         "OutFox": [("Picture", (101.9, 65.8, 479)), ("Video", (76.4, 47.4, 494)), ("Visualizer", "N/A, none during songs")],
         "ITGmania": [("Picture", (92.3, 69.7, 129)), ("Video", (43.4, 30.1, 194)), ("Visualizer", NO_VISUALIZER)],
-        "StepMania": [("Picture", (83.6, 61.5, 128)), ("Video", "N/A, ran out of memory"), ("Visualizer", NO_VISUALIZER)],
+        "StepMania": [("Picture", (83.6, 61.5, 128)), ("Video", AGAIN), ("Visualizer", NO_VISUALIZER)],
     },
 }
 # file name: (heading, the line under it, the results)
