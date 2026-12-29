@@ -1579,9 +1579,12 @@ Video backgrounds (High tier, unless `video.song_background = visualizer_only`):
   copies no pixels; each frame the screen shows the newest frame due at
   the song clock: late frames are dropped (when far behind, every other frame isn't even copied
   so the decoder catches up), early ones held, so it never drifts.
-- FFmpeg by itself took about 100 MB for a 720p video. So it gets at most 6 threads (2 on a computer with little
-  memory), one for the filters, and from version 5.1 on a queue of one finished picture instead of eight
-  (`Thrift` in `video.rs`; older versions stop at that option, so the game asks for the version once per run).
+- FFmpeg by itself took 101 MB for a 720p video on a Raspberry Pi 4. So it gets at most 6 threads (2 on a computer with
+  little memory), one for the filters, and from version 5.1 on a queue of one finished picture instead of eight
+  (`Thrift` in `video.rs`; older versions stop at that option, so the game asks for the version once per run). That is
+  77 MB there with 2 threads, which decode 80 pictures a second; one thread takes 67 MB and decodes 67. The Pi's own
+  decoder (`h264_v4l2m2m`) takes 45 MB and half the processor time, but only 8 pictures a second of a 1080p video at
+  60 fps came out with 1 GB, and most pictures weren't the same as in software (Dec 2026). So it isn't used.
 - The GPU turns a frame into colours once (`stepcraft-render/src/yuv.rs`): through a table of
   64x64x64 finished colours, made when the video starts, which holds the tone map for the background brightness
   (the same curve as images) as well. FFmpeg making RGBA and the processor darkening it took about one of four
