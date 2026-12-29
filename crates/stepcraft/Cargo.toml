@@ -62,14 +62,16 @@ windows-sys = { version = "0.61", features = [
   "Win32_System_WindowsProgramming",
   # How much memory there is (src/memory.rs).
   "Win32_System_SystemInformation",
+  # Which monitor the game is on (src/vrr/windows.rs).
+  "Win32_Graphics_Gdi",
   # stepstream:// links (src/song_link).
   "Win32_System_Registry",
   "Win32_UI_WindowsAndMessaging",
 ] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# The keep-awake thread's idle priority (src/pace.rs) and the memory
-# allocator's settings (src/memory.rs).
+# The keep-awake thread's idle priority (src/pace.rs), the memory
+# allocator's settings (src/memory.rs) and variable refresh (src/vrr/linux.rs).
 libc = "0.2"
 
 [dev-dependencies]

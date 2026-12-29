@@ -1798,7 +1798,8 @@ frame used to fill the screen 2.7 times, all of it blended.
 ### Holding the frame rate
 Lee, Dec 2026: "we really need a lock on the 60FPS", at the display's own rate up to 120 and beyond.
 `crates/stepcraft/src/pace.rs`, `settings.video.auto_detail` (Settings > Display > Hold the frame
-rate, on by default). The target is `target_fps`, at most the display's rate with vsync on.
+rate, on by default). The target is `target_fps`, at most the display's rate with vsync on (or the cap under
+"VSync").
 - With vsync, a frame starts with the wait for the display (`Renderer::wait_for_display`), and only then reads the
   pads and the clock. The wait used to come after them, so a frame showed the notes and presses of up to one frame
   earlier (7 ms at 144 Hz, 17 ms at 60 Hz). Judgments use the time of the press and don't depend on this.
@@ -1814,6 +1815,37 @@ rate, on by default). The target is `target_fps`, at most the display's rate wit
   `<config>/performance.json` for that GPU, screen size, frame rate and game version; a new version
   tries everything again. "No videos" is remembered apart from the visualizer's steps.
 - The log (debug) says every 5 s how many frames came late and the longest one.
+
+### VSync
+Lee, Dec 28, 2026: "can we detect if a monitor supports variable refresh and automatically set Vsync?"
+`crates/stepcraft/src/vrr/`, `settings.video.vsync` (Settings > Display > VSync): Auto (default), On, Off, saved as
+`"auto"`, `true` and `false`.
+- Auto is VSync on. While the display follows the game's frames (G-SYNC, FreeSync), the game also holds itself a little
+  under the highest rate, and the log says "VSync: Variable". A frame is then shown the moment it is done. At the full
+  rate frames queue up for the next refresh as on any display, which costs delay
+  ([Blur Busters' tests](https://www.blurbusters.com/gsync/gsync101-input-lag-tests-and-settings/14/)). So VSync doesn't
+  go off there: without it, frames tear near the highest rate.
+- The cap (`vrr::cap`) is 3 fps under the display's rate, the least that Blur Busters found to work, and 0.28 ms a frame
+  from 104 Hz on, as NVIDIA's Reflex does: 57 at 60 Hz, 116 at 120, 138 at 144, 224 at 240. The low frame rate warning
+  and "Hold the frame rate" go by the cap. The wait comes before the pads and the clock are read, as the one for the display.
+- The present mode is then `Fifo`, not `AutoVsync`: that one takes `FifoRelaxed` where it can, which shows late frames
+  at once and so tears.
+- What counts is that variable refresh is **in use now**, not that the display could do it: on a fixed 144 Hz, 138 fps means
+  six repeated frames a second. Without a clear yes Auto is the same as On.
+  - Windows, NVIDIA: `NvAPI_Disp_GetVRRInfo` (`bIsVRREnabled`). Lee's PC on the desktop, G-SYNC on: possible and
+    in the display's mode, but not enabled.
+  - Windows, AMD and Intel: not asked. AMD's ADLX says whether FreeSync is switched on, not whether it is in use, and
+    there was no such card to try it on.
+  - Linux: the kernel's `vrr_capable` and `VRR_ENABLED`, which the desktop sets for what it shows. NVIDIA's driver under X11
+    doesn't use them.
+- The question goes to a thread, 2 s after the game comes to the front or a song ends and then every 10 s, never during a
+  song: it takes NVIDIA's driver 5 to 9 ms. After 8 changes of the answer in one run it stays VSync as usual.
+- An On from before there was an Auto becomes Auto once (`updates.rs`), because it can't be told from the old default. An
+  On picked after that stays, and Off always did.
+- `stepcraft display` prints what the driver says (with nothing in full screen usually "not in use").
+  `STEPCRAFT_VRR=1` or `0` is taken for the driver's answer.
+- Tried (Dec 29): the cap, in a container with a made-up 60 Hz (57.0 fps, every frame within 0.2 ms). Not tried: a real
+  variable refresh display with the game in front, so whether G-SYNC reports itself there and how it feels.
 
 ### Little memory
 Lee, Dec 28, 2026: "we can suggest setting it to visualizer only automatically if they have low RAM?"

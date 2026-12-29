@@ -4,7 +4,7 @@ use stepcraft_config::bindings::{
 };
 use stepcraft_config::{
     ConfigChange, ConfigError, ConfigFile, ConfigStore, Launcher, PlayMode, Score, ScoreKey,
-    SpeedMod, ValueKind,
+    SpeedMod, ValueKind, Vsync,
 };
 
 fn open(dir: &std::path::Path) -> ConfigStore {
@@ -85,7 +85,7 @@ fn get_and_set_settings_by_path() {
     // Persisted.
     let again = open(dir.path());
     assert_eq!(again.machine().video.resolution.to_string(), "1280x720");
-    assert!(!again.settings().video.vsync);
+    assert_eq!(again.settings().video.vsync, Vsync::Off);
     assert_eq!(again.machine().audio.device.as_deref(), Some("Speakers"));
 }
 
@@ -458,6 +458,8 @@ fn settings_of_old_releases_survive() {
             let (a, b) = (read(&release.join(f)), read(&dir.path().join(f)));
             lost(f, &a.into(), Some(&b.into()), &mut out);
         }
+        // The one value an update changes on purpose (`updates.rs`).
+        out.retain(|l| l != r#"settings.toml.video.vsync: true is now Some(String("auto"))"#);
         // Every control does what it did, and nothing else.
         let key = |b: &toml::Value| {
             (
@@ -790,6 +792,37 @@ fn old_default_brightness_is_updated_once() {
         .set("launchers.C450.background_brightness", json!(0.5))
         .unwrap();
     assert_eq!(bright(&open(dir.path()), "C450"), 0.5);
+}
+
+#[test]
+fn vsync_that_was_on_becomes_auto_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let vsync = |s: &ConfigStore| s.settings().video.vsync;
+    let set = |v: Value| {
+        let mut s = open(dir.path());
+        s.set("settings.video.vsync", v.clone()).unwrap();
+        assert_eq!(s.get("settings.video.vsync").unwrap(), v);
+    };
+    assert_eq!(vsync(&open(dir.path())), Vsync::Auto, "a new install");
+    // What is picked now stays.
+    for (v, is) in [
+        (json!(true), Vsync::On),
+        (json!(false), Vsync::Off),
+        (json!("auto"), Vsync::Auto),
+    ] {
+        set(v);
+        assert_eq!(vsync(&open(dir.path())), is);
+    }
+    // From before there was an Auto.
+    for (v, is) in [(true, Vsync::Auto), (false, Vsync::Off)] {
+        set(json!(v));
+        let saved = std::fs::read_to_string(dir.path().join("settings.toml")).unwrap();
+        assert!(saved.contains(&format!("vsync = {v}")), "{saved}");
+        std::fs::remove_file(dir.path().join("updates.json")).unwrap();
+        assert_eq!(vsync(&open(dir.path())), is);
+    }
+    let e = open(dir.path()).set("settings.video.vsync", json!("yes"));
+    assert!(matches!(e, Err(ConfigError::Invalid { .. })));
 }
 
 #[test]
