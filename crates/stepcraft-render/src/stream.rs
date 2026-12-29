@@ -33,6 +33,20 @@ struct State {
     frames: u64,
 }
 
+impl State {
+    /// For buffers of `bytes` from now on.
+    fn hold(&mut self, bytes: u64) {
+        if self.bytes != bytes {
+            // A new size: the old buffers go as they come back.
+            *self = State {
+                bytes,
+                frames: self.frames,
+                ..State::default()
+            };
+        }
+    }
+}
+
 /// The producer's end of a stream of RGBA8 frames (cheap to clone).
 #[derive(Clone)]
 pub struct FrameStream {
@@ -104,6 +118,31 @@ impl FrameStream {
         Some(Upload(Arc::new(self.lend(ready))))
     }
 
+    /// Makes all the buffers for [`upload_video`](Self::upload_video) now
+    /// instead of one by one with the first frames. Call from any thread.
+    pub fn reserve_video(&self, size: [u32; 2]) {
+        let bytes = planes(size).iter().map(Plane::room).sum();
+        for _ in 0..self.buffers {
+            let Ok(mut s) = self.state.lock() else { return };
+            s.hold(bytes);
+            if s.made < self.buffers {
+                let b = self.make(&mut s);
+                s.free.push(b);
+            }
+        }
+    }
+
+    /// One more buffer.
+    fn make(&self, s: &mut State) -> wgpu::Buffer {
+        s.made += 1;
+        self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("frame stream"),
+            size: s.bytes,
+            usage: wgpu::BufferUsages::MAP_WRITE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: true,
+        })
+    }
+
     fn lend(&self, frame: Ready) -> Lent {
         Lent {
             frame,
@@ -120,27 +159,12 @@ impl FrameStream {
         let bytes = planes.iter().map(Plane::room).sum();
         let (buffer, number) = {
             let mut s = self.state.lock().ok()?;
-            if s.bytes != bytes {
-                // A new size: the old buffers go as they come back.
-                *s = State {
-                    bytes,
-                    frames: s.frames,
-                    ..State::default()
-                };
-            }
+            s.hold(bytes);
             s.frames += 1;
             let number = s.frames;
             let buffer = match s.free.pop() {
                 Some(b) => b,
-                None if s.made < self.buffers => {
-                    s.made += 1;
-                    self.device.create_buffer(&wgpu::BufferDescriptor {
-                        label: Some("frame stream"),
-                        size: bytes,
-                        usage: wgpu::BufferUsages::MAP_WRITE | wgpu::BufferUsages::COPY_SRC,
-                        mapped_at_creation: true,
-                    })
-                }
+                None if s.made < self.buffers => self.make(&mut s),
                 None => return None,
             };
             (buffer, number)

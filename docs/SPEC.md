@@ -616,7 +616,8 @@ players; with 3-4 there is only room for StepStream's rating. A chart without a 
 shows its pack meter in the bright spot.
 Ratings are made when a simfile is read and kept in `song-cache.json` with the rating
 algorithm version; a new version re-reads every simfile in the background scan (the
-wheel shows the old ratings meanwhile). Labels show whatever the filter; adaptive
+wheel shows the old ratings meanwhile). The first songs show on the wheel after 0.4 s, more after another 0.6 s, 0.9 s
+and so on, up to 10 s apart: with thousands of songs each time takes a few frames. Labels show whatever the filter; adaptive
 profiles' range (round(Overall) - 1 to + 2) is about Solid + Spicy.
 
 Between the header and the banner each player has a slim profile strip (Lee, Dec 20):
@@ -1588,6 +1589,9 @@ Video backgrounds (High tier, unless `video.song_background = visualizer_only`):
   missing when the frame is due (slow screens, late frames) are done at once. The two halves are layers of one
   texture: a Raspberry Pi 4 copies whole layers with a unit made for it, and anything less with its 3D cores,
   which are what limits its frame rate.
+- The video's textures and upload buffers (22 MB) are made and used once with the song screen's first frame, before
+  FFmpeg has a picture: made with the video's first frame, 1 to 2 s later, they held the game up for 80 ms on a
+  Raspberry Pi 4 and for 425 ms on one with 1 GB.
 - A video that starts within 1 s of the music shows its first frame through the
   lead-in; one starting later shows the fallback until it starts.
 - Leaving the screen kills and reaps FFmpeg. Missing FFmpeg (logged once per run)
@@ -2101,8 +2105,8 @@ answers GPU timer queries with 0, so the quality plan would think every preset i
 
 Graphics memory (Dec 28): the graphics library takes memory from the driver in blocks, and a Pi 4 needs about 1 ms
 for each MB. A picture as big as the screen, made at the first 100 combo, took a block of 128 MB there: one frame of 127 ms.
-So nothing big may be made during a song, and the blocks are small (`renderer.rs`, `MemoryHints::MemoryUsage`: 4 to
-64 MB instead of 64 to 256), on graphics cards too: the big ones held 224 MB for the 63 MB a song uses. The log shows
+So nothing big may be made during a song, and the blocks are small (`renderer.rs`, `MemoryHints::Manual`: 4 to
+16 MB instead of 64 to 256; a bigger texture gets its own), on graphics cards too: the big ones held 224 MB for the 63 MB a song uses. The log shows
 both numbers every 5 seconds with `RUST_LOG=info,stepcraft=debug`.
 
 The start of a song (Dec 28): the loading screen gets the glowing letters of the song's screen ready, because blurring

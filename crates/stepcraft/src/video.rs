@@ -321,8 +321,6 @@ pub fn can_play() -> bool {
 }
 
 enum Msg {
-    /// What the frames are to be shown in; comes before the first.
-    Colors(VideoColors),
     Frame(u64, Upload),
     /// The stream ended (FFmpeg exited or the pipe broke) with its error text.
     End(String),
@@ -342,7 +340,8 @@ pub struct VideoPlayer {
     pending: Option<(u64, Upload)>,
     shown: Option<u64>,
     pace: Pace,
-    colors: Option<VideoColors>,
+    /// What the frames are to be shown in: there before the first one.
+    colors: Arc<Mutex<Option<VideoColors>>>,
     screen: Option<VideoScreen>,
     visible: bool,
     failed: bool,
@@ -414,17 +413,26 @@ impl VideoPlayer {
         let over = Arc::new(AtomicBool::new(false));
         let uploads = Arc::new(OnceLock::<FrameStream>::new());
         let frame_bytes = (FRAME_SIZE[0] * FRAME_SIZE[1] * 3 / 2) as usize;
+        let colors = Arc::new(Mutex::new(None));
         let thread = {
             let (wanted, over) = (Arc::clone(&wanted), Arc::clone(&over));
-            let uploads = Arc::clone(&uploads);
+            let (uploads, colors) = (Arc::clone(&uploads), Arc::clone(&colors));
             std::thread::Builder::new()
                 .name("stepcraft-video".into())
                 .spawn(move || {
                     let tone = FastToneMap::for_brightness(brightness);
-                    let colors = VideoColors::new(|px| tone.apply(px));
-                    if tx.send(Msg::Colors(colors)).is_err() {
-                        return;
-                    }
+                    *colors.lock().unwrap() = Some(VideoColors::new(|px| tone.apply(px)));
+                    // All the memory now, while the song is still opening.
+                    let uploads = loop {
+                        if over.load(Ordering::Acquire) {
+                            return;
+                        }
+                        match uploads.get() {
+                            Some(u) => break u,
+                            None => std::thread::sleep(Duration::from_millis(1)),
+                        }
+                    };
+                    uploads.reserve_video(FRAME_SIZE);
                     let mut index = 0u64;
                     let mut skipped = false;
                     let mut buf = vec![0u8; frame_bytes];
@@ -449,7 +457,7 @@ impl VideoPlayer {
                             if over.load(Ordering::Acquire) {
                                 return;
                             }
-                            match uploads.get().and_then(|u| u.upload_video(FRAME_SIZE, &buf)) {
+                            match uploads.upload_video(FRAME_SIZE, &buf) {
                                 Some(f) => break f,
                                 None => std::thread::sleep(Duration::from_millis(1)),
                             }
@@ -478,7 +486,7 @@ impl VideoPlayer {
             pending: None,
             shown: None,
             pace: Pace::default(),
-            colors: None,
+            colors,
             screen: None,
             visible: false,
             failed: false,
@@ -488,9 +496,14 @@ impl VideoPlayer {
     }
 
     /// Brings the texture up to song time `t`: drops late frames, holds
-    /// early ones, uploads the newest one due.
+    /// early ones, uploads the newest one due. The first call makes all the
+    /// video needs, so it should come before the song moves.
     pub fn update(&mut self, t: f64, renderer: &mut Renderer) {
-        self.uploads.get_or_init(|| renderer.upload_stream(UPLOADS));
+        if self.screen.is_none() {
+            self.screen = Some(renderer.create_video(FRAME_SIZE));
+            self.uploads.get_or_init(|| renderer.upload_stream(UPLOADS));
+        }
+        self.color(renderer);
         let Some(want) = self.clock.frame_at(t) else {
             self.visible = false;
             return;
@@ -510,9 +523,8 @@ impl VideoPlayer {
             latest = Some((i, frame));
         }
         if let Some((i, frame)) = latest {
-            if let Some(colors) = self.colors.take() {
-                self.screen = Some(renderer.create_video(FRAME_SIZE, &colors));
-            }
+            // They may have come since the start of this call.
+            self.color(renderer);
             if let Some(screen) = &mut self.screen {
                 renderer.show_video(&frame, screen);
                 self.shown = Some(i);
@@ -525,6 +537,13 @@ impl VideoPlayer {
             renderer.prepare_video(frame, screen, left);
         }
         self.visible = self.shown.is_some();
+    }
+
+    /// Hands over the colours once they are there.
+    fn color(&self, renderer: &Renderer) {
+        if let (Some(c), Some(s)) = (self.colors.lock().unwrap().take(), &self.screen) {
+            renderer.color_video(s, &c);
+        }
     }
 
     /// The next decoded frame, if one is ready (or, when capturing, once
@@ -552,10 +571,6 @@ impl VideoPlayer {
             }
         };
         match msg {
-            Msg::Colors(c) => {
-                self.colors = Some(c);
-                self.receive(want, newest)
-            }
             Msg::Frame(i, frame) => Some((i, frame)),
             Msg::End(e) => {
                 self.end(e);
