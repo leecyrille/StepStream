@@ -1611,7 +1611,7 @@ Video backgrounds (High tier, unless `video.song_background = visualizer_only`):
   so the decoder catches up), early ones held, so it never drifts.
 - FFmpeg by itself took 101 MB for a 720p video on a Raspberry Pi 4. So it gets at most 6 threads (2 on a computer with
   little memory), one for the filters, and from version 5.1 on a queue of one finished picture instead of eight
-  (`Thrift` in `video.rs`; older versions stop at that option, so the game asks for the version once per run). That is
+  (`Thrift` in `video.rs`; older versions stop at that option, so the game asks for the version when it starts). That is
   77 MB there with 2 threads, which decode 80 pictures a second; one thread takes 67 MB and decodes 67. The Pi's own
   decoder (`h264_v4l2m2m`) takes 45 MB and half the processor time, but only 8 pictures a second of a 1080p video at
   60 fps came out with 1 GB, and most pictures weren't the same as in software (Dec 2026). So it isn't used.
@@ -1896,14 +1896,15 @@ Lee, Dec 28, 2026: "can we detect if a monitor supports variable refresh and aut
 
 ### Little memory
 Lee, Dec 28, 2026: "we can suggest setting it to visualizer only automatically if they have low RAM?"
-- On a computer with under 1.5 GB of memory (under 2.5 GB on Windows, which needs more for itself) the menus ask once:
+- On a computer with under 800 MB of memory (under 2.5 GB on Windows, which needs more for itself) the menus ask once:
   "Use the visualizer instead of videos?", **Use the visualizer** / **Keep videos**. Yes sets
   `video.song_background = visualizer_only`; Back means no. Nothing changes without an answer.
 - Not asked: when it is set to that already, on the Low tier, without FFmpeg (no videos play then), in a kiosk, and in
   runs that drive themselves. It comes before the benchmark's offer and never during a song.
 - The answer is kept in `<config>/memory.json` with the memory size, so a computer with another size is asked again.
 - Why: on a Raspberry Pi 4 at 1080p the game adds 381 MB with a picture, 370 MB with the visualizer and 548 MB with a
-  video (Dec 2026). The limits are estimates from that, until the game has been measured with 1 GB.
+  video (Dec 2026). It asked under 1.5 GB at first. A Raspberry Pi 4 with 1 GB (it says 906 MB) has since been measured:
+  videos play well there, and go by themselves if memory gets low (below). Windows is still an estimate.
 - The graphics drivers of systems the game doesn't use aren't loaded: it asks Vulkan first, and Direct3D and OpenGL
   only if that finds no graphics card (on Linux: no graphics chip either). `connect` in
   `stepcraft-render/src/renderer.rs`.
@@ -1929,11 +1930,11 @@ Lee, Dec 28, 2026: "we can suggest setting it to visualizer only automatically i
   MB left at its lowest, 209 with a picture, 81 while a song is stretched to 80%, 129 with four players and a video
   (Dec 2026).
 - The song menu keeps at most 160 MB of banners and backgrounds for when they are shown again, 40 MB on a computer
-  that counts as little.
+  with little memory: under 1.5 GB, or 2.5 GB on Windows.
 - When the graphics driver gets no more memory, the game closes with a message (a box on Windows, the log elsewhere).
   It can't carry on: the graphics library gives up the whole device then. Seen on a Raspberry Pi 4 limited to 1 GB
   with Batocera's menu still loaded, where it used to crash.
-- `STEPCRAFT_MEMORY_MB=900` pretends a size, to see it. Code: `crates/stepcraft/src/memory.rs`; the card is `offer.rs`.
+- `STEPCRAFT_MEMORY_MB=700` pretends a size, to see it. Code: `crates/stepcraft/src/memory.rs`; the card is `offer.rs`.
 
 ### Visualizer quality
 Decided with Lee (Dec 2026); the reasons are kept in

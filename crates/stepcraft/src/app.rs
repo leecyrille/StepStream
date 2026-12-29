@@ -1716,6 +1716,8 @@ pub fn run(args: PlayArgs) -> Result<()> {
     let mut store = open_store(args.config_dir.as_ref())?;
     let mut links = crate::song_link::open::Links::start(&args, store.dir());
     log::info!("config in {}", store.dir().display());
+    // Looks FFmpeg up and asks for its version, before a song needs it.
+    crate::video::can_play();
     crate::moments::measure_saved(&mut store);
     crate::rescore::fill_saved(&mut store);
     crate::rescore::mark_paused(&mut store);

@@ -34,11 +34,15 @@ pub fn keep_little() {
     }
 }
 
-/// Computers with less than this are asked, MB. An estimate until the game
-/// has been measured with 1 GB: beside the system, a computer sold with 1 GB
-/// has little more left than a video takes. Windows needs more for itself, so
-/// there one with 2 GB is asked too.
+/// Computers with less than this get by with less, MB: fewer threads for
+/// videos, fewer pictures kept. Windows needs more for itself.
 const LITTLE_MB: u64 = if cfg!(windows) { 2560 } else { 1536 };
+
+/// Computers with less than this are asked, MB. A Raspberry Pi 4 with 1 GB
+/// (it says 906) plays videos well and has 100 MB left; when it hasn't, the
+/// video goes by itself ([`Watch`]). Windows can't say what is left and
+/// hasn't been measured, so there one with 2 GB is asked.
+const ASK_MB: u64 = if cfg!(windows) { 2560 } else { 800 };
 
 /// Where the answer is kept, in the config folder.
 const FILE: &str = "memory.json";
@@ -66,7 +70,7 @@ fn sold_gb(mb: u64) -> u64 {
 /// The memory to suggest the visualizer for, in GB as sold, if this computer
 /// has little, its songs could play videos and nobody has answered yet.
 pub fn due(store: &ConfigStore, total_mb: Option<u64>, can_play_videos: bool) -> Option<u64> {
-    let mb = total_mb.filter(|mb| *mb > 0 && *mb < LITTLE_MB)?;
+    let mb = total_mb.filter(|mb| *mb > 0 && *mb < ASK_MB)?;
     let videos = store.settings().video.song_background != SongBackground::VisualizerOnly
         && store.machine().video.quality == Quality::High
         && can_play_videos;
@@ -297,11 +301,14 @@ mod tests {
     fn only_little_memory_is_asked() {
         let dir = tempfile::tempdir().unwrap();
         let s = store(dir.path());
-        assert_eq!(due(&s, Some(906), true), Some(1));
+        assert_eq!(due(&s, Some(700), true), Some(1));
         assert_eq!(due(&s, Some(3800), true), None);
+        // A Raspberry Pi with 1 GB plays videos well.
+        #[cfg(not(windows))]
+        assert_eq!(due(&s, Some(906), true), None);
         assert_eq!(due(&s, None, true), None);
         // No FFmpeg: there are no videos to do without.
-        assert_eq!(due(&s, Some(906), false), None);
+        assert_eq!(due(&s, Some(700), false), None);
     }
 
     #[test]
@@ -314,7 +321,7 @@ mod tests {
         // Going back to videos later is the player's choice.
         s.set("settings.video.song_background", json!("videos_or_images"))
             .unwrap();
-        assert_eq!(due(&s, Some(906), true), None);
+        assert_eq!(due(&s, Some(700), true), None);
     }
 
     #[test]
@@ -324,7 +331,7 @@ mod tests {
         let before = s.settings().video.song_background;
         answer(&mut s, 1, false);
         assert_eq!(s.settings().video.song_background, before);
-        assert_eq!(due(&s, Some(906), true), None);
+        assert_eq!(due(&s, Some(700), true), None);
     }
 
     #[test]
@@ -333,10 +340,10 @@ mod tests {
         let mut s = store(dir.path());
         s.set("settings.video.song_background", json!("visualizer_only"))
             .unwrap();
-        assert_eq!(due(&s, Some(906), true), None);
+        assert_eq!(due(&s, Some(700), true), None);
         s.set("settings.video.song_background", json!("videos_or_images"))
             .unwrap();
         s.set("settings.video.quality", json!("low")).unwrap();
-        assert_eq!(due(&s, Some(906), true), None);
+        assert_eq!(due(&s, Some(700), true), None);
     }
 }
