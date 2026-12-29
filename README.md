@@ -260,21 +260,20 @@ In a 50 second song at 120 Hz, at most 5 frames in 600 came late.
 **For 120 fps on a Pi 4:** use a display with a 1280x720 120 Hz mode, and choose that mode in Batocera, which
 usually picks 60 Hz by itself. The steps are in [docs/BATOCERA.md](docs/BATOCERA.md#75-90-or-120-hz). Songs with a video ran at
 about 105 to 113 there until the video was switched off, which happens by itself after a few seconds.
-At 1920x1080 and 60 Hz, songs with a picture or the visualizer dropped no frame in about a minute. With a video, three
-runs of a minute missed 0, 0 and 1 frames. The game's own
-switching off of the video, described above, was turned off for those runs.
+At 1920x1080 and 60 Hz, songs with a picture or the visualizer dropped no frame in about a minute. With a video it
+dropped 0, 0 and 1 in three tries. For those we stopped the game from turning a slow video off.
 
 #### Next to OutFox, ITGmania and StepMania on the same Pi
 
-All four games played the same song on the same **Raspberry Pi 4 with 4 GB of RAM, overclocked to 2.1 GHz** (graphics
-750 MHz). The other three are up to twice as fast with other settings than the ones they come with, so the chart shows each
-game at its best. It doesn't mean StepStream is the fastest everywhere: on a small office PC, OutFox was better in the
-slowest moments of a song with a video. That PC, a Windows PC and how to make the other games faster are on
-[stepstreamgame.com/benchmarks](https://stepstreamgame.com/benchmarks).
+StepStream is on its default settings. For StepMania, ITGmania and OutFox we picked the fastest settings and set the Pi's CPU to
+full performance, because that makes them up to about twice as fast.
+
+[stepstreamgame.com/benchmarks](https://stepstreamgame.com/benchmarks) has the settings we used and results from two PCs. StepStream
+isn't ahead everywhere: on a small office PC, OutFox had the better 1% low with a video.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts/pi4-compare-dark.svg">
-  <img src="docs/charts/pi4-compare-light.svg" alt="Bar charts of frame rates on a Raspberry Pi 4 at 1920x1080 with no frame limit: with a still picture, a video and a visualizer. The same numbers are in the table below." width="100%">
+  <img src="docs/charts/pi4-compare-light.svg" alt="Bar chart of frame rates on a Raspberry Pi 4 at 1920x1080 with no frame limit: each game with a picture, a video and a visualizer. The same numbers are in the table below." width="100%">
 </picture>
 
 <details>
@@ -302,21 +301,20 @@ With the settings they come with, on average (StepStream's are the ones above):
 
 </details>
 
-We measured this ourselves on December 28, 2026, so read it with these in mind:
+<details>
+<summary>How we tested</summary>
 
-- **Overclocked:** a standard Pi 4 of this revision (1.4) runs at 1.8 GHz with the graphics at 500 MHz, and older ones at
-  1.5 GHz. We haven't measured at standard speed. The Pi is passively cooled and never slowed down from heat.
-- **Same for all four:** the song (Useful Engine), the arrow speed, autoplay and 30 seconds of play, nearly always three
-  times, with vertical sync off. Each game counted its own frames.
-- **No limit is only for measuring:** these numbers show how much room there is, not how smooth it looks. Leave vertical sync
-  on when you play. At 1080p without it, in an earlier version, only 34 of about 120 frames per second reached the screen. Held to 60, all 60 did,
-  with a picture or the visualizer.
-- **At its best:** the other games had their fastest graphics settings, and Batocera's power mode was High Performance.
-  StepStream ran as installed.
-- **Different:** each game drew its own default theme, so they don't draw the same things. StepStream was tuned on this
-  very Pi.
+On December 28, 2026:
+
+- **Same song for all:** Useful Engine on autoplay for 30 seconds, nearly always three times, at the same arrow speed.
+- **Overclocked Pi:** a stock Pi 4 runs at 1.5 or 1.8 GHz, and we haven't tested that. Ours has no fan and never slowed down from heat.
+- **Our own game:** we make StepStream and tuned it on this very Pi. It keeps the CPU from slowing down by itself, so we left
+  Batocera's power mode alone for it.
+- **Different looks:** each game used its own theme, so they don't draw exactly the same things.
 - **Versions:** StepStream 20261228_1826; OutFox alpha 0.5.0 pre-043, its official Pi build; ITGmania
   1.3.0 and StepMania 5.1.0 (source of November 8, 2026), which have no Pi build, so we compiled them from their official source.
+
+</details>
 
 **Availability:** the arm64 packages above run on a Pi 4. The steady frame rate and these settings are newer than
 version 0.3.0. If you already had StepStream on a Pi, your saved settings stay as they are: set the
