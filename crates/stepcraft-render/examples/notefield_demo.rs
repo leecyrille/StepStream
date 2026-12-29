@@ -174,7 +174,7 @@ impl State {
             }
         }
 
-        let vsync = self.renderer.config().vsync;
+        let vsync = self.renderer.config().vsync != Vsync::Off;
         let exit_after_shot = self.shot_at.is_some_and(|t| time >= t);
         if exit_after_shot {
             self.renderer.request_screenshot();
@@ -421,7 +421,8 @@ impl ApplicationHandler for App {
                         "5" => state.set_mode(Mode::Versus(4)),
                         "6" => state.set_mode(Mode::VersusDouble),
                         "v" | "V" => {
-                            let v = !state.renderer.config().vsync;
+                            let on = state.renderer.config().vsync != Vsync::Off;
+                            let v = if on { Vsync::Off } else { Vsync::On };
                             state.renderer.set_vsync(v);
                         }
                         "+" | "=" => state.speed = (state.speed + 0.25).min(8.0),

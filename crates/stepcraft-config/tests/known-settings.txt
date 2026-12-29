@@ -192,5 +192,8 @@ settings.video.visualizer_resolution = "720p"
 settings.video.visualizer_resolution = "auto"
 settings.video.visualizer_shuffle
 settings.video.vsync
+settings.video.vsync = "auto"
+settings.video.vsync = false
+settings.video.vsync = true
 settings.visualizer_app.remember
 settings.visualizer_app.sources

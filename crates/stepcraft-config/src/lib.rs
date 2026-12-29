@@ -75,7 +75,7 @@ pub use settings::{
     InputSettings, JudgeTiming, LauncherSettings, MachineSettings, MachineVisualizerApp, MenuStyle,
     OptimizerSettings, OptimizerVideo, Quality, Resolution, Settings, SongBackground, SpinAxis,
     SpinDevice, TargetFps, UpdateMode, UpdateSettings, VideoSettings, VisualizerKind,
-    VisualizerPresets, VisualizerResolution,
+    VisualizerPresets, VisualizerResolution, Vsync,
 };
 pub use sides::{Filed, Pair, SideAnswers, SideSettings};
 pub use speed::SpeedMod;

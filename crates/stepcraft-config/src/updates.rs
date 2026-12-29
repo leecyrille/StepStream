@@ -9,6 +9,7 @@
 use std::collections::BTreeSet;
 
 use crate::bindings::Action;
+use crate::settings::Vsync;
 use crate::store::ConfigFile;
 use crate::{ConfigError, ConfigStore, Result, UpdateMode};
 
@@ -17,6 +18,11 @@ pub const FILE: &str = "updates.json";
 
 /// Dec 28, 2026: backgrounds at 45% instead of 50%.
 const BRIGHTNESS: &str = "background-brightness-45";
+
+/// Dec 29, 2026: VSync got an Auto, the new default. An On in an older file
+/// is nearly always the default nobody touched, and Auto is the same as On
+/// unless the display has a variable refresh rate. Off stays Off.
+const VSYNC: &str = "vsync-auto";
 
 /// Actions that came later, and get their default controls once.
 const CONTROLS: [(&str, Action); 3] = [
@@ -43,6 +49,10 @@ impl ConfigStore {
         let before = done.len();
         if done.insert(BRIGHTNESS.to_string()) && self.launchers.update_old_brightness() {
             self.save(ConfigFile::Launchers)?;
+        }
+        if done.insert(VSYNC.to_string()) && self.settings.video.vsync == Vsync::On {
+            self.settings.video.vsync = Vsync::Auto;
+            self.save(ConfigFile::Settings)?;
         }
         let mut controls = false;
         for (name, action) in CONTROLS {

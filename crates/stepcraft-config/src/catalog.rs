@@ -212,7 +212,13 @@ fn offset_k() -> ValueKind {
 /// Settings shared by all machines, relative to `settings.`.
 pub(crate) const SHARED: &[Desc] = &[
     d("video.fullscreen", bool_k, "Run fullscreen."),
-    d("video.vsync", bool_k, "Wait for vertical sync."),
+    d(
+        "video.vsync",
+        || ValueKind::Choice {
+            values: vec!["auto".into(), true.into(), false.into()],
+        },
+        "Wait for vertical sync: \"auto\" (default; on, and while the graphics driver says that the display follows the game's frames, as with G-SYNC or FreeSync, a few frames a second under its refresh rate, which takes away the wait), true (on) or false (off: pictures can tear).",
+    ),
     d(
         "video.accuracy_position",
         || ValueKind::Choice {

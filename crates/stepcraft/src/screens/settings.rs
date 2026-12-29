@@ -22,7 +22,7 @@ use stepcraft_config::bindings::{
 use stepcraft_config::{
     assets, AccuracyPosition, CoachVoice, HeavyPresets, JudgeTiming, LightsDriver, MenuStyle,
     OptimizerVideo, Quality, Resolution, SongBackground, SpinAxis, SpinDevice, TargetFps,
-    ThemeColors, UpdateMode, VisualizerKind, VisualizerPresets, VisualizerResolution,
+    ThemeColors, UpdateMode, VisualizerKind, VisualizerPresets, VisualizerResolution, Vsync,
 };
 use stepcraft_input::{control_name, known_device, DeviceInfo};
 use stepcraft_pack_optimizer::job::{self, Phase};
@@ -590,7 +590,18 @@ impl SettingsScreen {
                     "Fullscreen",
                     v(on_off(s.video.fullscreen)),
                 ),
-                row(RowId::Vsync, "VSync", v(on_off(s.video.vsync))),
+                row(
+                    RowId::Vsync,
+                    "VSync",
+                    v(match s.video.vsync {
+                        Vsync::Auto => match ctx.frame_cap() {
+                            Some(cap) => format!("Auto: variable refresh, {cap:.0} fps"),
+                            None => "Auto: on".into(),
+                        },
+                        Vsync::On => "On".into(),
+                        Vsync::Off => "Off".into(),
+                    }),
+                ),
                 row(
                     RowId::Resolution,
                     "Resolution",
@@ -1421,6 +1432,9 @@ impl SettingsScreen {
         more.push(("Screen".to_string(), res.to_string()));
         if let Some(hz) = ctx.display_hz {
             more[0].1.push_str(&format!(" at {hz:.0} Hz"));
+            if ctx.vrr.on() {
+                more[0].1.push_str(", variable refresh");
+            }
         }
         let pads: Vec<String> = ctx
             .devices
@@ -2179,10 +2193,10 @@ impl SettingsScreen {
                 self.set(ctx, "settings.input.raw_hid", json!(on));
             }
             RowId::Vsync => {
-                let on = !s.video.vsync;
-                if self.set(ctx, "settings.video.vsync", json!(on)) {
-                    ctx.requests.push(Request::Vsync(on));
-                }
+                const ALL: [Vsync; 3] = [Vsync::Auto, Vsync::On, Vsync::Off];
+                let i = ALL.iter().position(|v| *v == s.video.vsync).unwrap_or(0) as i32;
+                let next = ALL[(i + dir).rem_euclid(3) as usize];
+                self.set(ctx, "settings.video.vsync", json!(next));
             }
             RowId::Resolution => {
                 let mut list: Vec<Resolution> = [

@@ -50,13 +50,30 @@ impl BackendChoice {
     }
 }
 
+/// How finished frames get to the display.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Vsync {
+    /// At the display's pace, without tearing. Where the driver offers it, a
+    /// frame that comes too late is shown at once and tears.
+    #[default]
+    On,
+    /// For a display that waits for the game's frames (G-SYNC, FreeSync).
+    /// Never tears: there is no "too late" on such a display, and showing
+    /// frames at once would only give tearing back near its highest rate.
+    /// The game has to stay under that rate itself, or this waits like
+    /// [`Vsync::On`].
+    Variable,
+    /// At once: tears, with the least delay.
+    Off,
+}
+
 /// Renderer settings.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RenderConfig {
     /// Virtual canvas size everything is drawn in (1920x1080, or 1280x720 on low tiers).
     pub canvas: [u32; 2],
-    /// Wait for vertical blank (no tearing). Off = lowest latency.
-    pub vsync: bool,
+    /// Wait for the display.
+    pub vsync: Vsync,
     /// Graphics API.
     pub backend: BackendChoice,
     /// Frames the GPU may queue ahead (1 = lowest latency, 2 = smoother on weak GPUs).
@@ -81,7 +98,7 @@ impl Default for RenderConfig {
     fn default() -> Self {
         Self {
             canvas: [1920, 1080],
-            vsync: true,
+            vsync: Vsync::On,
             backend: BackendChoice::Auto,
             max_frame_latency: 2,
             low_power: false,
@@ -746,8 +763,8 @@ impl Renderer {
         }
     }
 
-    /// Turn vsync on or off.
-    pub fn set_vsync(&mut self, vsync: bool) {
+    /// Changes how frames get to the display.
+    pub fn set_vsync(&mut self, vsync: Vsync) {
         self.config.vsync = vsync;
         if let Some(s) = self.surface.as_mut() {
             s.config.present_mode = present_mode(vsync);
@@ -762,7 +779,7 @@ impl Renderer {
     /// wait comes after them, in [`Frame::end`](crate::Frame::end), and what
     /// is shown is older by as much.
     pub fn wait_for_display(&mut self) {
-        if !self.config.vsync || self.memory.seen() {
+        if self.config.vsync == Vsync::Off || self.memory.seen() {
             return;
         }
         if let Some(s) = self.surface.as_mut().filter(|s| s.next.is_none()) {
@@ -2048,11 +2065,12 @@ fn encoder(device: &wgpu::Device) -> wgpu::CommandEncoder {
     })
 }
 
-fn present_mode(vsync: bool) -> wgpu::PresentMode {
-    if vsync {
-        wgpu::PresentMode::AutoVsync
-    } else {
-        wgpu::PresentMode::AutoNoVsync
+fn present_mode(vsync: Vsync) -> wgpu::PresentMode {
+    match vsync {
+        Vsync::On => wgpu::PresentMode::AutoVsync,
+        // Every driver has this one.
+        Vsync::Variable => wgpu::PresentMode::Fifo,
+        Vsync::Off => wgpu::PresentMode::AutoNoVsync,
     }
 }
 

@@ -723,9 +723,9 @@ bindings). Back + Start quits from anywhere.
   inside, Up/Down picks a row, Left/Right changes it, Start presses buttons,
   removes a binding or starts "+ Add" (press the new button or key within 6 s).
   Sections: controls (P1-P4, Game / Menu layer), timing offset, display
-  (fullscreen, vsync, resolution, quality, song background, pace % position), audio (device, buffer, global and
-  visual offset), songs (folders: add by typing a path, move up / down, remove,
-  rescan), theme (note skin, player colours and every theme colour as hex), mouse
+  (fullscreen, vsync with an Auto for displays with a variable refresh rate, resolution, quality, song
+  background, pace % position), audio (device, buffer, global and visual offset), songs (folders: add by
+  typing a path, move up / down, remove, rescan), theme (note skin, player colours and every theme colour as hex), mouse
   & spinner. Timing offset opens the offset tester
   (tap along to a metronome; the average error suggests a global offset, hold
   Start or click Apply to save it).

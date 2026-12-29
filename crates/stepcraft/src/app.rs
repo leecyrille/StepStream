@@ -21,7 +21,7 @@ use stepcraft_input::{
     control_name, footer_hint, spin_rows, ActionEvent, DeviceInfo, InputBackend, InputPipeline,
     MouseInfo, MouseMotion, RawEvent, Spinner, Stamp, Timestamp, WheelAccel,
 };
-use stepcraft_render::{Color, RenderConfig, Renderer};
+use stepcraft_render::{Color, RenderConfig, Renderer, Vsync};
 
 use crate::assets;
 use crate::cli::{open_store, PlayArgs};
@@ -319,7 +319,6 @@ pub struct RawPress {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Request {
     Fullscreen(bool),
-    Vsync(bool),
     Resolution(u32, u32),
     /// Audio device or buffer changed.
     ReopenAudio,
@@ -401,6 +400,8 @@ pub struct Ctx {
     pub library_gen: u64,
     /// The display's refresh rate (None: unknown).
     pub display_hz: Option<f32>,
+    /// Whether the display follows the game's frames.
+    pub vrr: crate::vrr::Watch,
     /// Frame rate and the low frame rate warning.
     pub fps: crate::fps::FpsMeter,
     /// What gives way to hold the frame rate.
@@ -573,6 +574,7 @@ impl Ctx {
             scan: None,
             library_gen: 0,
             display_hz: None,
+            vrr: Default::default(),
             vis_bench: None,
             vis_offer: None,
             memory_offer: None,
@@ -848,13 +850,37 @@ impl Ctx {
         self.store.settings().video.target_fps.fps(self.display_hz)
     }
 
+    /// The target the low frame rate warning goes by: not more than the game
+    /// lets itself draw.
+    fn shown_target(&self) -> f32 {
+        let target = self.target_fps();
+        self.frame_cap().map_or(target, |cap| target.min(cap))
+    }
+
+    /// How frames get to the display now.
+    pub fn vsync(&self) -> Vsync {
+        let setting = self.store.settings().video.vsync;
+        crate::vrr::vsync(setting, self.vrr.on(), self.display_hz)
+    }
+
+    /// The frame rate the game holds itself under, on a display that follows
+    /// its frames.
+    pub fn frame_cap(&self) -> Option<f32> {
+        match self.vsync() {
+            Vsync::Variable => self.display_hz.map(crate::vrr::cap),
+            _ => None,
+        }
+    }
+
     /// The frame rate it can hold: with vsync never more than the display's.
     fn paced_fps(&self) -> f32 {
         let target = self.target_fps();
-        match self.display_hz {
-            Some(hz) if self.store.settings().video.vsync => target.min(hz),
-            _ => target,
-        }
+        let most = match self.vsync() {
+            Vsync::Off => None,
+            Vsync::On => self.display_hz,
+            Vsync::Variable => self.frame_cap(),
+        };
+        most.map_or(target, |most| target.min(most))
     }
 
     /// The quality tier in effect: Low where the machine turned out too slow
@@ -1776,7 +1802,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
     }
     let (pw, ph) = window.size_in_pixels();
     let rcfg = RenderConfig {
-        vsync: store.settings().video.vsync,
+        vsync: crate::vrr::vsync(store.settings().video.vsync, false, None),
         clear_color: Color::BLACK,
         ..RenderConfig::default()
     };
@@ -1948,6 +1974,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
     let mut kiosk_watch = crate::kiosk::Watch::start(last_frame);
     let mut kiosk_idle = crate::kiosk::Idle::Here;
     let mut attract_clock = crate::screens::attract::Clock::new(last_frame);
+    let mut limiter = crate::vrr::Limiter::default();
 
     'main: loop {
         // Nobody sees a minimized game, but it used a tenth of a graphics
@@ -1958,6 +1985,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
         }
         // First of all, so that the frame shows what is pressed and where the
         // music is as late as possible.
+        limiter.wait(ctx.frame_cap());
         renderer.wait_for_display();
         // ---- events -------------------------------------------------------------
         let now_s = sdl_seconds();
@@ -2172,10 +2200,23 @@ pub fn run(args: PlayArgs) -> Result<()> {
         }
         let playing = matches!(screen, Screen::Gameplay(_));
         if playing {
-            let target = ctx.target_fps();
+            let target = ctx.shown_target();
             ctx.fps.frame(frame_start, target);
         } else {
             ctx.fps.reset();
+        }
+        ctx.vrr.frame(crate::vrr::Now {
+            time: frame_start,
+            auto: ctx.store.settings().video.vsync == stepcraft_config::Vsync::Auto,
+            free: !ctx.unfocused
+                && screen.song_shown().is_none()
+                && screen.layer() == stepcraft_config::bindings::BindingLayer::Menu,
+            hz: ctx.display_hz,
+        });
+        let vsync = ctx.vsync();
+        if vsync != renderer.config().vsync {
+            log::info!("VSync: {vsync:?}, at most {:?} fps", ctx.frame_cap());
+            renderer.set_vsync(vsync);
         }
         let paced = ctx.paced_fps();
         late.frame(ctx.dt, paced);
@@ -2333,7 +2374,6 @@ pub fn run(args: PlayArgs) -> Result<()> {
                                     ctx.launchers_changed = true;
                                 }
                                 apply_audio_settings(&ctx.store, &ctx.audio);
-                                renderer.set_vsync(ctx.store.settings().video.vsync);
                                 if song_roots(&ctx.store, &ctx.args.songs) != ctx.scanned_roots
                                     || scan_options(&ctx.store) != ctx.scanned_options
                                 {
@@ -2531,7 +2571,6 @@ pub fn run(args: PlayArgs) -> Result<()> {
                         }
                     }
                 }
-                Request::Vsync(on) => renderer.set_vsync(on),
                 Request::Resolution(w, h) => {
                     set_fullscreen_size(&mut window, &ctx.store.machine());
                     if matches!(window.fullscreen_state(), sdl3::video::FullscreenType::Off) {
@@ -2686,7 +2725,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
                 && ctx.store.settings().video.fps_warning
                 && ctx.args.record.is_none()
             {
-                crate::fps::draw_warning(&ctx.fps, ctx.target_fps(), &ctx.fonts, &mut frame);
+                crate::fps::draw_warning(&ctx.fps, ctx.shown_target(), &ctx.fonts, &mut frame);
             }
             if let crate::kiosk::Idle::Warning(left) = kiosk_idle {
                 crate::kiosk::draw_warning(&mut frame, &ctx.fonts, left);
