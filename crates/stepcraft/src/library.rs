@@ -634,8 +634,11 @@ impl ScanControl {
     }
 }
 
-/// How often a running scan reports the songs found so far.
-const PARTIAL_EVERY: std::time::Duration = std::time::Duration::from_millis(400);
+/// When a running scan first reports the songs found so far. Each report
+/// makes the wheel anew, which takes longer the more songs there are, so the
+/// next one comes half as much later again, up to [`PARTIAL_LONGEST`].
+const PARTIAL_FIRST: std::time::Duration = std::time::Duration::from_millis(400);
+const PARTIAL_LONGEST: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// The cache file, empty when there is none to use. One from before it named
 /// its song folders gets them from `roots`.
@@ -902,8 +905,8 @@ impl SongLibrary {
     }
 
     /// [`SongLibrary::scan_with`], controllable from another thread:
-    /// `partial` gets a snapshot of the songs found so far every
-    /// [`PARTIAL_EVERY`] while new simfiles are parsed (so a big first scan
+    /// `partial` gets a snapshot of the songs found so far now and then
+    /// ([`PARTIAL_FIRST`]) while new simfiles are parsed (so a big first scan
     /// fills the wheel as it goes), and `ctl` pauses or cancels it (`None`
     /// when cancelled; the cache is then left as it was).
     pub fn scan_progress(
@@ -1082,6 +1085,7 @@ impl SongLibrary {
             let next = AtomicUsize::new(0);
             let (tx, rx) = std::sync::mpsc::channel::<(usize, Result<CacheEntry, String>)>();
             let mut last_partial = std::time::Instant::now();
+            let mut every = PARTIAL_FIRST;
             let mut fresh = false;
             let finished = std::thread::scope(|sc| {
                 for _ in 0..threads {
@@ -1114,7 +1118,7 @@ impl SongLibrary {
                 }
                 drop(tx);
                 loop {
-                    match rx.recv_timeout(PARTIAL_EVERY) {
+                    match rx.recv_timeout(PARTIAL_FIRST) {
                         Ok((slot, r)) => {
                             ctl.parsed.fetch_add(1, Ordering::Relaxed);
                             match r {
@@ -1132,9 +1136,10 @@ impl SongLibrary {
                         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
                         Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
                     }
-                    if fresh && last_partial.elapsed() >= PARTIAL_EVERY {
+                    if fresh && last_partial.elapsed() >= every {
                         partial(snapshot(&slots, stats, true));
                         last_partial = std::time::Instant::now();
+                        every = (every * 3 / 2).min(PARTIAL_LONGEST);
                         fresh = false;
                     }
                 }

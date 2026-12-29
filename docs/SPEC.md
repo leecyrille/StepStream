@@ -616,7 +616,8 @@ players; with 3-4 there is only room for StepStream's rating. A chart without a 
 shows its pack meter in the bright spot.
 Ratings are made when a simfile is read and kept in `song-cache.json` with the rating
 algorithm version; a new version re-reads every simfile in the background scan (the
-wheel shows the old ratings meanwhile). Labels show whatever the filter; adaptive
+wheel shows the old ratings meanwhile). The first songs show on the wheel after 0.4 s, more after another 0.6 s, 0.9 s
+and so on, up to 10 s apart: with thousands of songs each time takes a few frames. Labels show whatever the filter; adaptive
 profiles' range (round(Overall) - 1 to + 2) is about Solid + Spicy.
 
 Between the header and the banner each player has a slim profile strip (Lee, Dec 20):
