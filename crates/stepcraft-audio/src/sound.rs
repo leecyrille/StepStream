@@ -76,15 +76,28 @@ impl Sound {
         start: f64,
         length: Option<f64>,
     ) -> Result<Self> {
+        Self::decode_while(path.as_ref(), target_rate, start, length, || true)
+    }
+
+    /// [`decode_range`](Self::decode_range) for as long as `wanted` says so;
+    /// after that, what there is.
+    pub(crate) fn decode_while(
+        path: &Path,
+        target_rate: u32,
+        start: f64,
+        length: Option<f64>,
+        wanted: impl Fn() -> bool,
+    ) -> Result<Self> {
         // Never the whole song in `f32`: that takes four times the memory of
         // what is kept, and a computer with 1 GB hasn't got it.
         let mut out = Growing::default();
         let mut resampler: Option<Resampler> = None;
         let mut put = |f: &[f32]| out.push(f);
-        decode_pieces(path.as_ref(), start.max(0.0), length, |piece, ch, rate| {
+        decode_pieces(path, start.max(0.0), length, |piece, ch, rate| {
             resampler
                 .get_or_insert_with(|| Resampler::new(2, rate, target_rate))
                 .push(&to_stereo(piece, ch), &mut put);
+            wanted()
         })?;
         if let Some(r) = resampler {
             r.finish(&mut put);
@@ -104,17 +117,24 @@ impl Sound {
     ) -> Result<Self> {
         let length = length.max(0.0);
         let end = (start + length).max(0.0);
-        let (data, channels, rate) = decode_raw(path.as_ref(), 0.0, Some(end))?;
-        let ch = channels.max(1);
-        let from = (start * f64::from(rate)).round() as i64;
-        let frames = (length * f64::from(rate)).round() as usize;
-        let mut clip = vec![0.0f32; frames * ch];
-        for (i, out) in clip.chunks_exact_mut(ch).enumerate() {
-            let at = usize::try_from(from + i as i64).ok();
-            if let Some(f) = at.and_then(|k| data.get(k * ch..(k + 1) * ch)) {
-                out.copy_from_slice(f);
+        // Only the clip is kept, not all before it.
+        let mut clip: Vec<f32> = Vec::new();
+        let mut at = 0i64;
+        let (ch, rate) = decode_pieces(path.as_ref(), 0.0, Some(end), |piece, ch, rate| {
+            let from = (start * f64::from(rate)).round() as i64;
+            for f in piece.chunks_exact(ch) {
+                if at >= from {
+                    if clip.is_empty() {
+                        // Before 0.
+                        clip.resize((at - from) as usize * ch, 0.0);
+                    }
+                    clip.extend_from_slice(f);
+                }
+                at += 1;
             }
-        }
+            true
+        })?;
+        clip.resize((length * f64::from(rate)).round() as usize * ch, 0.0);
         Ok(Self::from_interleaved(&clip, ch, rate, target_rate))
     }
 
@@ -153,7 +173,7 @@ impl Sound {
 }
 
 /// A [`Sound`]'s samples while they come in, before the loudest is known.
-struct Growing {
+pub(crate) struct Growing {
     samples: Vec<i16>,
     /// What 32767 stands for.
     peak: f32,
@@ -169,7 +189,21 @@ impl Default for Growing {
 }
 
 impl Growing {
-    fn push(&mut self, new: &[f32]) {
+    /// With room for this many samples.
+    pub(crate) fn with_room(samples: usize) -> Self {
+        Self {
+            samples: Vec::with_capacity(samples),
+            ..Self::default()
+        }
+    }
+
+    /// What is there so far.
+    pub(crate) fn samples(&self) -> impl Iterator<Item = f32> + '_ {
+        let step = self.peak / f32::from(i16::MAX);
+        self.samples.iter().map(move |s| f32::from(*s) * step)
+    }
+
+    pub(crate) fn push(&mut self, new: &[f32]) {
         const MOST: f32 = i16::MAX as f32;
         let loudest = new.iter().fold(0.0f32, |m, s| m.max(s.abs()));
         if loudest > self.peak && loudest.is_finite() {
@@ -186,7 +220,7 @@ impl Growing {
             .extend(new.iter().map(|s| (s * scale).round() as i16));
     }
 
-    fn done(mut self, sample_rate: u32) -> Sound {
+    pub(crate) fn done(mut self, sample_rate: u32) -> Sound {
         self.samples.truncate(self.samples.len() & !1);
         self.samples.shrink_to_fit();
         Sound {
@@ -222,26 +256,14 @@ fn to_stereo(samples: &[f32], channels: usize) -> Vec<f32> {
     }
 }
 
-/// Decode to interleaved `f32` at the file's own rate. Returns (samples, channels, rate).
-pub(crate) fn decode_raw(
-    path: &Path,
-    start: f64,
-    length: Option<f64>,
-) -> Result<(Vec<f32>, usize, u32)> {
-    let mut out = Vec::new();
-    let (channels, rate) = decode_pieces(path, start, length, |piece, _, _| {
-        out.extend_from_slice(piece);
-    })?;
-    Ok((out, channels, rate))
-}
-
-/// [`decode_raw`] in pieces of a packet or so: `out` gets the samples, the
-/// channels and the rate.
+/// Decode to interleaved `f32` at the file's own rate, in pieces of a packet
+/// or so: `out` gets the samples, the channels and the rate, and says whether
+/// to go on. Returns the channels and the rate.
 fn decode_pieces(
     path: &Path,
     start: f64,
     length: Option<f64>,
-    mut out: impl FnMut(&[f32], usize, u32),
+    mut out: impl FnMut(&[f32], usize, u32) -> bool,
 ) -> Result<(usize, u32)> {
     let err = |message: String| AudioError::Decode {
         path: path.to_path_buf(),
@@ -369,7 +391,9 @@ fn decode_pieces(
         }
         let sure = held.len().saturating_sub(padding * channels);
         if sure > 0 {
-            out(&held[..sure], channels, rate);
+            if !out(&held[..sure], channels, rate) {
+                break;
+            }
             held.drain(..sure);
         }
     }

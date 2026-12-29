@@ -21,8 +21,8 @@
 
 mod vocoder;
 
-use crate::sound::Sound;
-use vocoder::{vocode, Band};
+use crate::sound::{Growing, Sound};
+use vocoder::vocode;
 
 /// The time map runs at normal speed this long before and after an attack.
 const HOLD_SECONDS: f64 = 0.035;
@@ -37,12 +37,21 @@ const ATTACK_RISE: f32 = 2.5;
 const ATTACK_LOUDNESS: f32 = 0.2;
 
 /// Frames where drum hits and other sharp attacks start.
-fn attacks(mono: &[f32], sample_rate: f64) -> Vec<usize> {
+fn attacks(sound: &Sound) -> Vec<usize> {
+    let sample_rate = f64::from(sound.sample_rate().max(1));
+    let mono = |i: usize| {
+        let (l, r) = sound.frame(i as i64);
+        0.5 * (l + r)
+    };
     let block = ((ATTACK_BLOCK_SECONDS * sample_rate) as usize).max(1);
     // The difference signal weights the highs, where attacks stand out.
-    let energy: Vec<f32> = mono
-        .chunks(block)
-        .map(|c| c.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum::<f32>() / block as f32)
+    let energy: Vec<f32> = (0..sound.frames())
+        .step_by(block)
+        .map(|start| {
+            let end = (start + block).min(sound.frames());
+            let rises = (start + 1..end).map(|i| (mono(i) - mono(i - 1)).powi(2));
+            rises.sum::<f32>() / block as f32
+        })
         .collect();
     let mean = energy.iter().sum::<f32>() / energy.len().max(1) as f32;
     let floor = mean * 0.05 + 1e-10;
@@ -118,29 +127,13 @@ impl Sound {
         if (rate - 1.0).abs() < 1e-6 {
             return self.clone();
         }
-        let input: Vec<f32> = self.samples().collect();
-        let input = input.as_slice();
+        let hits = attacks(self);
         let sr = f64::from(self.sample_rate().max(1));
-        let mono: Vec<f32> = input.chunks_exact(2).map(|s| 0.5 * (s[0] + s[1])).collect();
-        let hits = attacks(&mono, sr);
-        let map = TimeMap::new(&hits, mono.len(), sr, rate);
-        let frames = (mono.len() as f64 / rate).ceil() as usize;
-        drop(mono);
-        let (mut out, high) = std::thread::scope(|s| {
-            let low = s.spawn(|| vocode(input, sr, &map, &hits, frames, Band::Low));
-            let high = vocode(input, sr, &map, &hits, frames, Band::High);
-            (low.join(), high)
-        });
-        let out = match &mut out {
-            Ok(low) => {
-                for (o, h) in low.iter_mut().zip(&high) {
-                    *o += h;
-                }
-                std::mem::take(low)
-            }
-            Err(_) => high,
-        };
-        Sound::from_stereo(out, self.sample_rate())
+        let map = TimeMap::new(&hits, self.frames(), sr, rate);
+        let frames = (self.frames() as f64 / rate).ceil() as usize;
+        let mut out = Growing::with_room(frames * 2);
+        vocode(self, &map, &hits, frames, |samples| out.push(samples));
+        out.done(self.sample_rate())
     }
 }
 

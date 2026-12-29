@@ -1846,6 +1846,9 @@ Lee, Dec 28, 2026: "we can suggest setting it to visualizer only automatically i
 - A song is unpacked in small pieces (`decode_pieces`, `Resampler` and `Growing` in `stepcraft-audio`). The whole song
   used to be in memory four times over for a moment, 217 MB for one of 3:46 that takes 44 MB. Linux ended the game for
   that on a Raspberry Pi 4 with 1 GB, started from Batocera's menu.
+  The song menu's previews and the loops for setting the song speed do the same. So does the time stretch for other
+  speeds than 100%: its pieces go into the song in 16 bits as they get ready (`vocode`), at most 130 MB for that song at
+  80% instead of 415, in less time.
 - Lee, Dec 29, 2026: "we push to make it work well on 1GB." When memory gets low, the game leaves things out in this
   order, so that Linux never has to end a program (`Watch` in `memory.rs`; only where the system says how much is
   free, so not on Windows):
