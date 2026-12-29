@@ -22,62 +22,150 @@ pub fn resample_interleaved(
     from_rate: u32,
     to_rate: u32,
 ) -> Vec<f32> {
-    assert!(channels > 0, "channel count must be positive");
-    if from_rate == to_rate || input.is_empty() || from_rate == 0 || to_rate == 0 {
-        return input.to_vec();
-    }
-    let in_frames = input.len() / channels;
-    let ratio = to_rate as f64 / from_rate as f64;
-    let out_frames = ((in_frames as f64) * ratio).round() as usize;
-
-    // Cutoff relative to the input Nyquist (1.0 = no lowpass beyond input Nyquist).
-    let cutoff = ratio.min(1.0) * 0.95;
-    // When down-sampling the kernel is stretched by 1/cutoff in input samples.
-    let half_width = (HALF_TAPS as f64 / cutoff).ceil() as usize;
-    let taps = 2 * half_width;
-
-    // table[phase][k] for k in 0..taps, phase p in 0..=PHASES (extra row for interpolation).
-    // Tap k sits at input offset (k - half_width + 1) relative to floor(pos);
-    // its distance to the exact position is (k - half_width + 1) - frac.
-    let mut table = vec![0f32; (PHASES + 1) * taps];
-    for p in 0..=PHASES {
-        let frac = p as f64 / PHASES as f64;
-        let row = &mut table[p * taps..(p + 1) * taps];
-        for (k, w) in row.iter_mut().enumerate() {
-            let x = (k as f64 - half_width as f64 + 1.0) - frac;
-            *w = (kernel(x, cutoff, half_width as f64)) as f32;
-        }
-    }
-
-    let mut out = vec![0f32; out_frames * channels];
-    let step = from_rate as f64 / to_rate as f64;
-    let mut acc = vec![0f32; channels];
-    for (o, out_frame) in out.chunks_exact_mut(channels).enumerate() {
-        let pos = o as f64 * step;
-        let base = pos.floor();
-        let frac = pos - base;
-        let base = base as isize;
-        let pf = frac * PHASES as f64;
-        let p0 = pf.floor() as usize;
-        let t = (pf - p0 as f64) as f32;
-        let r0 = &table[p0 * taps..(p0 + 1) * taps];
-        let r1 = &table[(p0 + 1) * taps..(p0 + 2) * taps];
-        acc.iter_mut().for_each(|a| *a = 0.0);
-        let first = base - half_width as isize + 1;
-        for k in 0..taps {
-            let idx = first + k as isize;
-            if idx < 0 || idx as usize >= in_frames {
-                continue;
-            }
-            let w = r0[k] + (r1[k] - r0[k]) * t;
-            let frame = &input[idx as usize * channels..idx as usize * channels + channels];
-            for (a, s) in acc.iter_mut().zip(frame) {
-                *a += w * s;
-            }
-        }
-        out_frame.copy_from_slice(&acc);
-    }
+    let mut out = Vec::new();
+    let mut r = Resampler::new(channels, from_rate, to_rate);
+    r.push(input, &mut |f| out.extend_from_slice(f));
+    r.finish(&mut |f| out.extend_from_slice(f));
     out
+}
+
+/// Resamples a sound that comes in pieces. What comes out is the same as for
+/// the whole sound at once, and only the frames around the current one are
+/// kept: a whole song in `f32`, twice, was most of the memory that the start
+/// of a song took (Dec 2026).
+pub struct Resampler {
+    channels: usize,
+    from_rate: u32,
+    to_rate: u32,
+    /// `None`: the rates are equal.
+    kernel: Option<Kernel>,
+    /// Input that is still needed; it starts at frame `start`.
+    held: Vec<f32>,
+    start: usize,
+    /// The next frame to put out.
+    next: usize,
+    acc: Vec<f32>,
+    /// What one piece became.
+    done: Vec<f32>,
+}
+
+struct Kernel {
+    half_width: usize,
+    /// `table[phase][k]` for `k` in `0..taps`, phase in `0..=PHASES` (one more
+    /// row for the interpolation). Tap `k` sits at input offset
+    /// `k - half_width + 1` from the frame at or before the exact position.
+    table: Vec<f32>,
+}
+
+/// Input frames that are no longer needed go once there are this many.
+const SPENT: usize = 1 << 14;
+
+impl Resampler {
+    pub fn new(channels: usize, from_rate: u32, to_rate: u32) -> Self {
+        assert!(channels > 0, "channel count must be positive");
+        let same = from_rate == to_rate || from_rate == 0 || to_rate == 0;
+        let kernel = (!same).then(|| {
+            // Cutoff relative to the input Nyquist (1.0 = no lowpass beyond input Nyquist).
+            let cutoff = (f64::from(to_rate) / f64::from(from_rate)).min(1.0) * 0.95;
+            // When down-sampling the kernel is stretched by 1/cutoff in input samples.
+            let half_width = (HALF_TAPS as f64 / cutoff).ceil() as usize;
+            let taps = 2 * half_width;
+            let mut table = vec![0f32; (PHASES + 1) * taps];
+            for (p, row) in table.chunks_exact_mut(taps).enumerate() {
+                let frac = p as f64 / PHASES as f64;
+                for (k, w) in row.iter_mut().enumerate() {
+                    let x = (k as f64 - half_width as f64 + 1.0) - frac;
+                    *w = (kernel(x, cutoff, half_width as f64)) as f32;
+                }
+            }
+            Kernel { half_width, table }
+        });
+        Self {
+            channels,
+            from_rate,
+            to_rate,
+            kernel,
+            held: Vec::new(),
+            start: 0,
+            next: 0,
+            acc: vec![0.0; channels],
+            done: Vec::new(),
+        }
+    }
+
+    /// Frames that `frames` of input become.
+    pub fn frames_out(&self, frames: usize) -> usize {
+        if self.kernel.is_none() {
+            return frames;
+        }
+        let ratio = f64::from(self.to_rate) / f64::from(self.from_rate);
+        (frames as f64 * ratio).round() as usize
+    }
+
+    /// The next piece, in whole frames. `out` gets the frames that are done.
+    pub fn push(&mut self, input: &[f32], out: &mut impl FnMut(&[f32])) {
+        if self.kernel.is_none() {
+            out(input);
+            return;
+        }
+        self.held.extend_from_slice(input);
+        self.run(None, out);
+    }
+
+    /// The input is over: the rest.
+    pub fn finish(mut self, out: &mut impl FnMut(&[f32])) {
+        let frames = self.start + self.held.len() / self.channels;
+        let all = self.frames_out(frames);
+        self.run(Some(all), out);
+    }
+
+    /// Up to frame `end`, or as far as the input reaches.
+    fn run(&mut self, end: Option<usize>, out: &mut impl FnMut(&[f32])) {
+        let Some(Kernel { half_width, table }) = &self.kernel else {
+            return;
+        };
+        let (half_width, taps, channels) = (*half_width, 2 * half_width, self.channels);
+        let in_frames = self.start + self.held.len() / channels;
+        let step = f64::from(self.from_rate) / f64::from(self.to_rate);
+        let mut first = 0;
+        self.done.clear();
+        while end.is_none_or(|end| self.next < end) {
+            let pos = self.next as f64 * step;
+            let base = pos.floor();
+            let frac = pos - base;
+            let base = base as usize;
+            if end.is_none() && base + half_width >= in_frames {
+                break;
+            }
+            let pf = frac * PHASES as f64;
+            let p0 = pf.floor() as usize;
+            let t = (pf - p0 as f64) as f32;
+            let r0 = &table[p0 * taps..(p0 + 1) * taps];
+            let r1 = &table[(p0 + 1) * taps..(p0 + 2) * taps];
+            self.acc.fill(0.0);
+            first = base as isize - half_width as isize + 1;
+            for k in 0..taps {
+                let idx = first + k as isize;
+                if idx < 0 || idx as usize >= in_frames {
+                    continue;
+                }
+                let w = r0[k] + (r1[k] - r0[k]) * t;
+                let at = (idx as usize - self.start) * channels;
+                for (a, s) in self.acc.iter_mut().zip(&self.held[at..at + channels]) {
+                    *a += w * s;
+                }
+            }
+            self.done.extend_from_slice(&self.acc);
+            self.next += 1;
+        }
+        out(&self.done);
+        // The next frame starts no earlier than the last one.
+        let spent = usize::try_from(first).map_or(0, |f| f.saturating_sub(self.start));
+        if spent >= SPENT {
+            self.held.drain(..spent * channels);
+            self.start += spent;
+        }
+    }
 }
 
 /// Blackman-windowed sinc lowpass, `x` in input samples.
@@ -131,6 +219,35 @@ mod tests {
     fn identity_when_rates_match() {
         let x = sine(48_000, 440.0, 1000);
         assert_eq!(resample_interleaved(&x, 1, 48_000, 48_000), x);
+    }
+
+    #[test]
+    fn pieces_give_the_same_as_the_whole() {
+        let x: Vec<f32> = (0..200_000u32)
+            .map(|i| (i.wrapping_mul(2_654_435_761) >> 16) as f32 / 65_536.0 - 0.5)
+            .collect();
+        for (from, to) in [(44_100, 48_000), (96_000, 44_100), (48_000, 48_000)] {
+            let whole = resample_interleaved(&x, 2, from, to);
+            assert_eq!(
+                whole.len() / 2,
+                Resampler::new(2, from, to).frames_out(100_000)
+            );
+            let mut r = Resampler::new(2, from, to);
+            let mut out = Vec::new();
+            let mut most = 0;
+            for (i, piece) in x.chunks(2 * 1153).enumerate() {
+                // Of every size, empty ones too.
+                let cut = (i * 2) % piece.len();
+                for piece in [&piece[..cut], &piece[cut..]] {
+                    r.push(piece, &mut |f| out.extend_from_slice(f));
+                }
+                most = most.max(r.held.len());
+            }
+            r.finish(&mut |f| out.extend_from_slice(f));
+            assert!(out == whole, "{from} to {to}");
+            assert!(most < 2 * (SPENT + 4000), "{most} samples kept");
+        }
+        assert!(resample_interleaved(&[], 2, 44_100, 48_000).is_empty());
     }
 
     #[test]
