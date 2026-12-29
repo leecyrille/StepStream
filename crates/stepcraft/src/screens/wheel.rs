@@ -710,7 +710,8 @@ impl WheelScreen {
             anim_v: 0.0,
             bar_held: false,
             loader: ImageLoader::new(2),
-            textures: TextureCache::new(BANNER_CACHE),
+            textures: TextureCache::new(BANNER_CACHE)
+                .within(crate::memory::picture_room(crate::memory::total_mb())),
             backdrop: Backdrop::default(),
             logo: LogoFade::default(),
             logo_row: None,

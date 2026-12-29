@@ -1609,6 +1609,12 @@ Video backgrounds (High tier, unless `video.song_background = visualizer_only`):
   copies no pixels; each frame the screen shows the newest frame due at
   the song clock: late frames are dropped (when far behind, every other frame isn't even copied
   so the decoder catches up), early ones held, so it never drifts.
+- FFmpeg by itself took 101 MB for a 720p video on a Raspberry Pi 4. So it gets at most 6 threads (2 on a computer with
+  little memory), one for the filters, and from version 5.1 on a queue of one finished picture instead of eight
+  (`Thrift` in `video.rs`; older versions stop at that option, so the game asks for the version when it starts). That is
+  77 MB there with 2 threads, which decode 80 pictures a second; one thread takes 67 MB and decodes 67. The Pi's own
+  decoder (`h264_v4l2m2m`) takes 45 MB and half the processor time, but only 8 pictures a second of a 1080p video at
+  60 fps came out with 1 GB, and most pictures weren't the same as in software (Dec 2026). So it isn't used.
 - The GPU turns a frame into colours once (`stepcraft-render/src/yuv.rs`): through a table of
   64x64x64 finished colours, made when the video starts, which holds the tone map for the background brightness
   (the same curve as images) as well. FFmpeg making RGBA and the processor darkening it took about one of four
@@ -1890,14 +1896,15 @@ Lee, Dec 28, 2026: "can we detect if a monitor supports variable refresh and aut
 
 ### Little memory
 Lee, Dec 28, 2026: "we can suggest setting it to visualizer only automatically if they have low RAM?"
-- On a computer with under 1.5 GB of memory (under 2.5 GB on Windows, which needs more for itself) the menus ask once:
+- On a computer with under 800 MB of memory (under 2.5 GB on Windows, which needs more for itself) the menus ask once:
   "Use the visualizer instead of videos?", **Use the visualizer** / **Keep videos**. Yes sets
   `video.song_background = visualizer_only`; Back means no. Nothing changes without an answer.
 - Not asked: when it is set to that already, on the Low tier, without FFmpeg (no videos play then), in a kiosk, and in
   runs that drive themselves. It comes before the benchmark's offer and never during a song.
 - The answer is kept in `<config>/memory.json` with the memory size, so a computer with another size is asked again.
 - Why: on a Raspberry Pi 4 at 1080p the game adds 381 MB with a picture, 370 MB with the visualizer and 548 MB with a
-  video (Dec 2026). The limits are estimates from that, until the game has been measured with 1 GB.
+  video (Dec 2026). It asked under 1.5 GB at first. A Raspberry Pi 4 with 1 GB (it says 906 MB) has since been measured:
+  videos play well there, and go by themselves if memory gets low (below). Windows is still an estimate.
 - The graphics drivers of systems the game doesn't use aren't loaded: it asks Vulkan first, and Direct3D and OpenGL
   only if that finds no graphics card (on Linux: no graphics chip either). `connect` in
   `stepcraft-render/src/renderer.rs`.
@@ -1907,10 +1914,28 @@ Lee, Dec 28, 2026: "we can suggest setting it to visualizer only automatically i
 - A song is unpacked in small pieces (`decode_pieces`, `Resampler` and `Growing` in `stepcraft-audio`). The whole song
   used to be in memory four times over for a moment, 217 MB for one of 3:46 that takes 44 MB. Linux ended the game for
   that on a Raspberry Pi 4 with 1 GB, started from Batocera's menu.
+  The song menu's previews and the loops for setting the song speed do the same. So does the time stretch for other
+  speeds than 100%: its pieces go into the song in 16 bits as they get ready (`vocode`), at most 130 MB for that song at
+  80% instead of 415, in less time.
+- Lee, Dec 29, 2026: "we push to make it work well on 1GB." When memory gets low, the game leaves things out in this
+  order, so that Linux never has to end a program (`Watch` in `memory.rs`; only where the system says how much is
+  free, so not on Windows):
+  1. A song starts without its video when less than 100 MB are free from its loading screen until the music starts
+     (the song before may take a moment to go): the fallback background is shown.
+  2. A video stops for the rest of its song when less than 30 MB are free for half a second.
+  3. If Linux has to end a program all the same, it takes the video's FFmpeg first (`first_to_go`), not the game or
+     Batocera's menu.
+
+  Free is what Linux calls available, less the memory it keeps for the display (CMA, half of a 1 GB Raspberry Pi):
+  graphics drivers can't have that. A song with a video on a Pi with 1 GB, started from Batocera's menu, has 105 to 126
+  MB left at its lowest, 209 with a picture, 81 while a song is stretched to 80%, 129 with four players and a video
+  (Dec 2026).
+- The song menu keeps at most 160 MB of banners and backgrounds for when they are shown again, 40 MB on a computer
+  with little memory: under 1.5 GB, or 2.5 GB on Windows.
 - When the graphics driver gets no more memory, the game closes with a message (a box on Windows, the log elsewhere).
   It can't carry on: the graphics library gives up the whole device then. Seen on a Raspberry Pi 4 limited to 1 GB
   with Batocera's menu still loaded, where it used to crash.
-- `STEPCRAFT_MEMORY_MB=900` pretends a size, to see it. Code: `crates/stepcraft/src/memory.rs`; the card is `offer.rs`.
+- `STEPCRAFT_MEMORY_MB=700` pretends a size, to see it. Code: `crates/stepcraft/src/memory.rs`; the card is `offer.rs`.
 
 ### Visualizer quality
 Decided with Lee (Dec 2026); the reasons are kept in
@@ -2183,6 +2208,12 @@ The song's background picture and banner are decoded and darkened on threads of 
 (`gameplay/pictures.rs`), which took the drawing thread most of half a second there; the loading screen is black behind
 its text until the picture is there. The debug log (`RUST_LOG=stepcraft=debug`) has a line for every frame of 40 ms or
 more that says where the time went, and one for what opening a song took.
+
+The log names the size, format and presentation mode of the pictures the display really gets ("pictures for the
+display"), at the start and when they change. At 4K without a limit on an RTX 2080 Ti the same game runs at about 1,450
+or about 2,900 fps, depending on how Windows takes the finished pictures (Dec 2026); it changed within a run when another
+window came to the front. The graphics card is half idle in the slow state, so at normal frame rates it makes no
+difference. Compare only runs from the same state.
 
 What made the difference, for the next slow GPU: the processor's clock dropping between
 frames (see "Holding the frame rate"); the tone layer drawn at canvas size on a 720p screen; one

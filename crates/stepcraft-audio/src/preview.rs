@@ -180,15 +180,9 @@ fn decode_window(
     length: f64,
     stop: &AtomicBool,
 ) -> Option<Result<Sound>> {
-    let raw = crate::sound::decode_raw(path, start.max(0.0), Some(length));
-    if stop.load(Ordering::Relaxed) {
-        return None;
-    }
-    Some(
-        raw.map(|(data, channels, rate)| {
-            Sound::from_interleaved(&data, channels, rate, sample_rate)
-        }),
-    )
+    let wanted = || !stop.load(Ordering::Relaxed);
+    let full = Sound::decode_while(path, sample_rate, start, Some(length), wanted);
+    wanted().then_some(full)
 }
 
 /// The frame of `full` that lines up with `clip`'s first frame, searched

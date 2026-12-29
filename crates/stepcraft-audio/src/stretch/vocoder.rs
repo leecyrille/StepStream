@@ -13,11 +13,14 @@
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 use std::ops::Range;
+use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
+use std::thread::Scope;
 
 use rustfft::{num_complex::Complex32, Fft, FftPlanner};
 
 use super::TimeMap;
+use crate::sound::{Growing, Sound};
 
 const ZERO: Complex32 = Complex32::new(0.0, 0.0);
 const ONE: Complex32 = Complex32::new(1.0, 0.0);
@@ -112,7 +115,7 @@ impl Frames {
     /// from `first` on, times `gain`.
     fn read(
         &mut self,
-        input: &[f32],
+        input: &Sound,
         centre: isize,
         gain: &[f32],
         first: usize,
@@ -120,12 +123,8 @@ impl Frames {
     ) {
         let start = centre - (self.size / 2) as isize;
         for (i, w) in self.window.iter().enumerate() {
-            let at = start + i as isize;
-            let s = usize::try_from(at)
-                .ok()
-                .and_then(|a| input.get(a * 2..a * 2 + 2))
-                .map_or(ZERO, |s| Complex32::new(s[0] * w, s[1] * w));
-            self.buf[i] = s;
+            let (l, r) = input.frame((start + i as isize) as i64);
+            self.buf[i] = Complex32::new(l * w, r * w);
         }
         self.there
             .process_with_scratch(&mut self.buf, &mut self.scratch);
@@ -140,8 +139,8 @@ impl Frames {
         }
     }
 
-    /// Adds the sound of a spectrum (from bin `first` on) around output frame `centre`.
-    fn add(&mut self, spectrum: &[[Complex32; 2]], first: usize, centre: isize, out: &mut [f32]) {
+    /// Adds the sound of a spectrum (from bin `first` on) to `out`, a frame long.
+    fn add(&mut self, spectrum: &[[Complex32; 2]], first: usize, out: &mut [f32]) {
         let n = self.size;
         self.buf.fill(ZERO);
         for (i, [l, r]) in spectrum.iter().enumerate() {
@@ -157,16 +156,10 @@ impl Frames {
             .process_with_scratch(&mut self.buf, &mut self.scratch);
         // The squared windows of overlapping frames add up to 1.5.
         let gain = 1.0 / (n as f32 * 1.5);
-        let start = centre - (n / 2) as isize;
-        for (i, w) in self.window.iter().enumerate() {
-            let Some(o) = usize::try_from(start + i as isize)
-                .ok()
-                .and_then(|a| out.get_mut(a * 2..a * 2 + 2))
-            else {
-                continue;
-            };
-            o[0] += self.buf[i].re * w * gain;
-            o[1] += self.buf[i].im * w * gain;
+        let sound = self.buf.iter().zip(&self.window);
+        for (o, (x, w)) in out.chunks_exact_mut(2).zip(sound) {
+            o[0] += x.re * w * gain;
+            o[1] += x.im * w * gain;
         }
     }
 }
@@ -206,78 +199,199 @@ fn frame_size(sample_rate: f64, seconds: f64) -> usize {
     1 << (seconds * sample_rate).max(64.0).log2().round() as u32
 }
 
-/// One band of `input` at the times `map` gives, `out_frames` long. The
-/// highs of a long song are done in a few pieces side by side, joined at
-/// `attacks` (input frames), where nobody can hear a join.
+/// Samples of a piece on their way to the song, in the order they play.
+enum Part {
+    Whole(Vec<f32>),
+    /// In 16 bits, for those that wait long: as good as the song itself is
+    /// kept, and half the memory.
+    Small(Growing),
+    /// What reaches into the next piece, or past the end. The last part.
+    Rest(Vec<f32>),
+}
+
+/// Samples passed on at a time (both channels).
+const PART: usize = 1 << 15;
+/// Parts of the lows that may wait for the highs.
+const LOWS_WAITING: usize = 8;
+
+/// One band of the song, coming in from the threads that make it.
+struct Stream {
+    pieces: std::vec::IntoIter<Receiver<Part>>,
+    now: Option<Receiver<Part>>,
+    /// What the last piece still adds to this one.
+    rest: Vec<f32>,
+    /// Samples to leave out: from before the song's start.
+    skip: usize,
+    /// Came in and not taken yet.
+    ready: Vec<f32>,
+}
+
+impl Stream {
+    /// One band of `input` at the times `map` gives, `out_frames` long. The
+    /// highs of a long song are done in a few pieces side by side, joined at
+    /// `attacks` (input frames), where nobody can hear a join.
+    fn start<'s, 'e>(
+        s: &'s Scope<'s, 'e>,
+        input: &'e Sound,
+        map: &'e TimeMap,
+        attacks: &[usize],
+        out_frames: usize,
+        band: Band,
+    ) -> Self {
+        let sample_rate = f64::from(input.sample_rate().max(1));
+        let size = frame_size(sample_rate, band.seconds());
+        let hop = size / OVERLAP;
+        // The first frame ends just inside the song, the last starts there.
+        let steps = out_frames.div_ceil(hop) + 3;
+        let pieces = match band {
+            Band::Low => 1,
+            // Leaves half the processor to the game.
+            Band::High => (std::thread::available_parallelism().map_or(1, |n| n.get()) / 2)
+                .min(MAX_PIECES)
+                .min((out_frames as f64 / sample_rate / PIECE_SECONDS) as usize)
+                .max(1),
+        };
+        let mut ends: Vec<usize> = (1..pieces)
+            .map(|i| {
+                let want = steps * i / pieces;
+                let step = |a: usize| (a as f64 / map.rate / hop as f64).round() as usize + 1;
+                attacks
+                    .iter()
+                    .map(|a| step(*a))
+                    .min_by_key(|s| s.abs_diff(want))
+                    .filter(|s| s.abs_diff(want) < steps / pieces / 4)
+                    .unwrap_or(want)
+            })
+            .collect();
+        ends.push(steps);
+        let mut start = 0;
+        let mut pieces = Vec::new();
+        for end in ends {
+            let range = start..end;
+            start = end;
+            // The lows come in order and are used up at once. A later piece
+            // of the highs waits for the ones before it.
+            let rx = if band == Band::Low {
+                let (tx, rx) = mpsc::sync_channel(LOWS_WAITING);
+                s.spawn(move || {
+                    piece(input, sample_rate, map, size, range, band, |p| {
+                        tx.send(p).is_ok()
+                    });
+                });
+                rx
+            } else {
+                let (tx, rx) = mpsc::channel();
+                s.spawn(move || {
+                    piece(input, sample_rate, map, size, range, band, |p| {
+                        let p = match p {
+                            Part::Whole(v) => {
+                                let mut small = Growing::with_room(v.len());
+                                small.push(&v);
+                                Part::Small(small)
+                            }
+                            p => p,
+                        };
+                        tx.send(p).is_ok()
+                    });
+                });
+                rx
+            };
+            pieces.push(rx);
+        }
+        let mut pieces = pieces.into_iter();
+        Stream {
+            now: pieces.next(),
+            pieces,
+            rest: Vec::new(),
+            skip: (size / 2 + hop) * 2,
+            ready: Vec::new(),
+        }
+    }
+
+    /// Waits for the next part. `false` at the end.
+    fn fetch(&mut self) -> bool {
+        let Some(now) = &self.now else { return false };
+        let mut new = match now.recv() {
+            Ok(Part::Whole(v)) => v,
+            Ok(Part::Small(g)) => g.samples().collect(),
+            Ok(Part::Rest(mut v)) => {
+                for (v, r) in v.iter_mut().zip(self.rest.drain(..)) {
+                    *v += r;
+                }
+                self.rest = v;
+                self.now = self.pieces.next();
+                if self.now.is_some() {
+                    return true;
+                }
+                std::mem::take(&mut self.rest)
+            }
+            // Its thread is gone.
+            Err(_) => {
+                self.now = self.pieces.next();
+                return true;
+            }
+        };
+        let n = self.rest.len().min(new.len());
+        for (v, r) in new.iter_mut().zip(self.rest.drain(..n)) {
+            *v += r;
+        }
+        let skip = self.skip.min(new.len());
+        self.skip -= skip;
+        self.ready.extend_from_slice(&new[skip..]);
+        true
+    }
+}
+
+/// `input` at the times `map` gives, `out_frames` long: the samples go to
+/// `out` in order, a few at a time. A song takes 90 MB in `f32`, and this
+/// used to hold it five times over, which a computer with 1 GB hasn't got.
 pub(super) fn vocode(
-    input: &[f32],
-    sample_rate: f64,
+    input: &Sound,
     map: &TimeMap,
     attacks: &[usize],
     out_frames: usize,
-    band: Band,
-) -> Vec<f32> {
-    let size = frame_size(sample_rate, band.seconds());
-    let hop = size / OVERLAP;
-    // The first frame ends just inside the song, the last starts there.
-    let steps = out_frames.div_ceil(hop) + 3;
-    let pieces = match band {
-        Band::Low => 1,
-        // Leaves half the processor to the game.
-        Band::High => (std::thread::available_parallelism().map_or(1, |n| n.get()) / 2)
-            .min(MAX_PIECES)
-            .min((out_frames as f64 / sample_rate / PIECE_SECONDS) as usize)
-            .max(1),
-    };
-    let mut ends: Vec<usize> = (1..pieces)
-        .map(|i| {
-            let want = steps * i / pieces;
-            let step = |a: usize| (a as f64 / map.rate / hop as f64).round() as usize + 1;
-            attacks
-                .iter()
-                .map(|a| step(*a))
-                .min_by_key(|s| s.abs_diff(want))
-                .filter(|s| s.abs_diff(want) < steps / pieces / 4)
-                .unwrap_or(want)
-        })
-        .collect();
-    ends.push(steps);
-    let mut out = vec![0.0f32; out_frames * 2];
+    mut out: impl FnMut(&[f32]),
+) {
     std::thread::scope(|s| {
-        let mut start = 0;
-        let running: Vec<_> = ends
-            .into_iter()
-            .map(|end| {
-                let range = start..end;
-                start = end;
-                let from = range.start;
-                let piece = s.spawn(move || piece(input, sample_rate, map, size, range, band));
-                (from, piece)
-            })
-            .collect();
-        for (from, piece) in running {
-            // Frames before the song's start are cut off.
-            let skip = (size / 2 + hop).saturating_sub(from * hop);
-            let at = (from * hop).saturating_sub(size / 2 + hop);
-            let piece = piece.join().unwrap_or_default();
-            for (o, v) in out.iter_mut().skip(at * 2).zip(piece.iter().skip(skip * 2)) {
-                *o += v;
+        let start = |band| Stream::start(s, input, map, attacks, out_frames, band);
+        let (mut low, mut high) = (start(Band::Low), start(Band::High));
+        let mut left = out_frames * 2;
+        while left > 0 {
+            while low.ready.is_empty() && low.fetch() {}
+            while high.ready.is_empty() && high.fetch() {}
+            let n = low.ready.len().min(high.ready.len()).min(left);
+            if n == 0 {
+                break;
             }
+            for (l, h) in low.ready[..n].iter_mut().zip(&high.ready) {
+                *l += h;
+            }
+            out(&low.ready[..n]);
+            low.ready.drain(..n);
+            high.ready.drain(..n);
+            left -= n;
+        }
+        // A thread gone: silence, so that the length is right.
+        while left > 0 {
+            let n = left.min(PART);
+            out(&[0.0; PART][..n]);
+            left -= n;
         }
     });
-    out
 }
 
 /// The sound of the output frames `steps` alone, from where the first one
-/// starts. Step `k` is centred on output frame `(k - 1) * hop`.
+/// starts. Step `k` is centred on output frame `(k - 1) * hop`. Stops when
+/// `out` says that nobody listens.
 fn piece(
-    input: &[f32],
+    input: &Sound,
     sample_rate: f64,
     map: &TimeMap,
     size: usize,
     steps: Range<usize>,
     band: Band,
-) -> Vec<f32> {
+    mut out: impl FnMut(Part) -> bool,
+) {
     let mut fr = Frames::new(size);
     let hop = fr.hop() as isize;
     let gain: Vec<f32> = (0..=size / 2)
@@ -287,9 +401,11 @@ fn piece(
     let first = gain.iter().position(|g| *g > 0.0).unwrap_or(0);
     let last = gain.iter().rposition(|g| *g > 0.0).map_or(first, |k| k + 1);
     let gain = &gain[first..last];
-    let mut out = vec![0.0f32; (steps.len() * fr.hop() + size) * 2];
     let mut turns = Turns::new(last - first);
     let mut seg = 0;
+    // The frame being added to, and what no later one reaches.
+    let mut open = vec![0.0f32; size * 2];
+    let mut done: Vec<f32> = Vec::with_capacity(PART + size * 2);
     for (i, k) in steps.enumerate() {
         let from = map.at(((k as isize - 1) * hop) as f64, &mut seg).round() as isize;
         fr.read(input, from, gain, first, &mut turns.now);
@@ -298,14 +414,21 @@ fn piece(
             turns.find();
         }
         turns.apply();
-        fr.add(
-            &turns.put,
-            first,
-            i as isize * hop + (size / 2) as isize,
-            &mut out,
-        );
+        fr.add(&turns.put, first, &mut open);
+        let ready = fr.hop() * 2;
+        done.extend_from_slice(&open[..ready]);
+        open.copy_within(ready.., 0);
+        let end = open.len() - ready;
+        open[end..].fill(0.0);
+        if done.len() >= PART {
+            let part = std::mem::replace(&mut done, Vec::with_capacity(PART + size * 2));
+            if !out(Part::Whole(part)) {
+                return;
+            }
+        }
     }
-    out
+    open.truncate((size - fr.hop()) * 2);
+    let _ = out(Part::Whole(done)) && out(Part::Rest(open));
 }
 
 /// How far each spot of the spectrum is turned, frame after frame.
@@ -408,24 +531,18 @@ mod tests {
     fn frames_add_up_to_the_input() {
         // Untouched frames of both bands give the sound back, each channel
         // on its own side.
-        let input: Vec<f32> = (0..8192)
+        let input: Vec<f32> = (0..200_000)
             .flat_map(|i| {
                 let t = i as f32 / 8000.0;
                 [(t * 2500.0).sin() * 0.5, (t * 19000.0).sin() * 0.3]
             })
             .collect();
-        let map = TimeMap::new(&[], input.len() / 2, 8000.0, 1.0);
-        let mut out = vocode(&input, 8000.0, &map, &[], input.len() / 2, Band::Low);
-        for (o, h) in out.iter_mut().zip(vocode(
-            &input,
-            8000.0,
-            &map,
-            &[],
-            input.len() / 2,
-            Band::High,
-        )) {
-            *o += h;
-        }
+        let frames = input.len() / 2;
+        let sound = Sound::from_stereo(input.clone(), 8000);
+        let map = TimeMap::new(&[], frames, 8000.0, 1.0);
+        let mut out = Vec::new();
+        vocode(&sound, &map, &[], frames, |v| out.extend_from_slice(v));
+        assert_eq!(out.len(), input.len());
         for (i, (a, b)) in input.iter().zip(&out).enumerate() {
             assert!((a - b).abs() < 1e-3, "{a} vs {b} at {i}");
         }
