@@ -1588,6 +1588,9 @@ Video backgrounds (High tier, unless `video.song_background = visualizer_only`):
   missing when the frame is due (slow screens, late frames) are done at once. The two halves are layers of one
   texture: a Raspberry Pi 4 copies whole layers with a unit made for it, and anything less with its 3D cores,
   which are what limits its frame rate.
+- The video's textures and upload buffers (22 MB) are made and used once with the song screen's first frame, before
+  FFmpeg has a picture: made with the video's first frame, 1 to 2 s later, they held the game up for 80 ms on a
+  Raspberry Pi 4 and for 425 ms on one with 1 GB.
 - A video that starts within 1 s of the music shows its first frame through the
   lead-in; one starting later shows the fallback until it starts.
 - Leaving the screen kills and reaps FFmpeg. Missing FFmpeg (logged once per run)

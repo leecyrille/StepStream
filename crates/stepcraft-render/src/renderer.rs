@@ -1090,9 +1090,11 @@ impl Renderer {
         Some(size)
     }
 
-    /// A place to show a video's frames of `size` (even width and height)
-    /// in `colors`: black until the first one.
-    pub fn create_video(&mut self, size: [u32; 2], colors: &VideoColors) -> VideoScreen {
+    /// A place to show a video's frames of `size` (even width and height):
+    /// black until the first one. It needs its colours
+    /// ([`color_video`](Self::color_video)) before that. Makes everything
+    /// the video needs, so call it while nothing moves yet.
+    pub fn create_video(&mut self, size: [u32; 2]) -> VideoScreen {
         let pictures = [(); 2].map(|()| {
             let picture = self.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("video picture"),
@@ -1113,13 +1115,18 @@ impl Renderer {
             (self.add_texture(picture.clone(), size, 1, true), picture)
         });
         VideoScreen::new(
-            (&self.device, &self.queue),
+            &self.device,
+            self.early.get_or_insert_with(|| encoder(&self.device)),
             &self.yuv,
             &self.sampler,
-            colors,
             pictures,
             size,
         )
+    }
+
+    /// The colours for the video's frames.
+    pub fn color_video(&self, screen: &VideoScreen, colors: &VideoColors) {
+        screen.color(&self.queue, colors);
     }
 
     /// Frees what [`create_video`](Self::create_video) made.

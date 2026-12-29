@@ -21,6 +21,13 @@ use crate::stream::Ready;
 /// Colours along each side of the table.
 const SIDE: u32 = 64;
 
+/// The table's size.
+const CUBE: wgpu::Extent3d = wgpu::Extent3d {
+    width: SIDE,
+    height: SIDE,
+    depth_or_array_layers: SIDE,
+};
+
 /// One plane of a frame, in memory and in an upload buffer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Plane {
@@ -220,6 +227,7 @@ pub struct VideoScreen {
     views: [wgpu::TextureView; 2],
     size: [u32; 2],
     planes: [wgpu::Texture; 3],
+    table: wgpu::Texture,
     group: wgpu::BindGroup,
     /// The frame being made ready and its steps done.
     next: Option<(u64, u32)>,
@@ -233,10 +241,10 @@ impl VideoScreen {
 
     /// For frames of `size` drawn into `pictures`.
     pub(crate) fn new(
-        (device, queue): (&wgpu::Device, &wgpu::Queue),
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
         pipeline: &YuvPipeline,
         sampler: &wgpu::Sampler,
-        colors: &VideoColors,
         pictures: [(TextureId, wgpu::Texture); 2],
         size: [u32; 2],
     ) -> Self {
@@ -261,22 +269,7 @@ impl VideoScreen {
         };
         let planes = [halves, extent(u.size), extent(v.size)]
             .map(|s| new(d2, s, wgpu::TextureFormat::R8Unorm));
-        let cube = wgpu::Extent3d {
-            width: SIDE,
-            height: SIDE,
-            depth_or_array_layers: SIDE,
-        };
-        let table = new(d3, cube, wgpu::TextureFormat::Rgba8Unorm);
-        queue.write_texture(
-            table.as_image_copy(),
-            &colors.0,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(SIDE * 4),
-                rows_per_image: Some(SIDE),
-            },
-            cube,
-        );
+        let table = new(d3, CUBE, wgpu::TextureFormat::Rgba8Unorm);
         let view = |t: &wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor::default());
         let views = [&planes[0], &planes[1], &planes[2], &table].map(view);
         let mut entries: Vec<_> = (0..)
@@ -295,14 +288,36 @@ impl VideoScreen {
             layout: &pipeline.layout,
             entries: &entries,
         });
-        Self {
+        let mut screen = Self {
             pictures: [pictures[0].0, pictures[1].0],
             views: [view(&pictures[0].1), view(&pictures[1].1)],
             size,
             planes,
+            table,
             group,
             next: None,
+        };
+        // Everything is used once now (the empty table makes it black), so
+        // that the first real frame finds nothing left to set up.
+        for _ in 0..2 {
+            screen.draw(pipeline, encoder);
+            screen.views.swap(0, 1);
         }
+        screen
+    }
+
+    /// The colours for the frames from now on.
+    pub(crate) fn color(&self, queue: &wgpu::Queue, colors: &VideoColors) {
+        queue.write_texture(
+            self.table.as_image_copy(),
+            &colors.0,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(SIDE * 4),
+                rows_per_image: Some(SIDE),
+            },
+            CUBE,
+        );
     }
 
     /// Does the next step for `frame`, starting over if another one was being
@@ -419,8 +434,10 @@ mod tests {
         for brightness in [1.0, 0.7, 0.45, 0.2] {
             let tone = ToneMap::for_brightness(brightness);
             let colors = VideoColors::new(|px| tone.apply_rgba8(px));
-            let mut screen = r.create_video(SIZE, &colors);
+            let mut screen = r.create_video(SIZE);
+            r.color_video(&screen, &colors);
             let stream = r.upload_stream(2);
+            stream.reserve_video(SIZE);
             for [u, v] in [[128, 128], [100, 150], [160, 110], [90, 120], [128, 200]] {
                 // Every brightness in one colour: from left to right in the
                 // upper half, from right to left in the lower one.
