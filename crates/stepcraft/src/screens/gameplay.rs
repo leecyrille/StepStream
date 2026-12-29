@@ -1087,7 +1087,8 @@ impl GameplayScreen {
             && ctx.pace.videos();
         let video_source = use_video
             .then(|| crate::video::find_video(&meta.dir, &song, &song.timing))
-            .flatten();
+            .flatten()
+            .filter(|_| crate::memory::Watch::room_for_video());
         let video = video_source
             .as_ref()
             .and_then(|v| start_video(v, start, preset.background_brightness, ctx.args.capture));
@@ -2404,7 +2405,7 @@ impl GameplayScreen {
             self.repeat_arrow(ctx.now);
             self.update_busiest(ctx);
         }
-        self.update_video(ctx.pace.videos(), r);
+        self.update_video(ctx.pace.videos() && ctx.memory.videos(), r);
         if matches!(self.state, State::Playing) {
             self.beat_signals();
         }

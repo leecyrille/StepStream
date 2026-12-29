@@ -142,12 +142,21 @@ struct Entry {
     last_used: u64,
 }
 
-/// Uploaded textures by key, least recently used freed past `capacity`.
+impl Entry {
+    fn bytes(&self) -> usize {
+        self.size[0] as usize * self.size[1] as usize * 4
+    }
+}
+
+/// Uploaded textures by key, least recently used freed past `capacity` or
+/// `room`.
 pub struct TextureCache<K> {
     entries: HashMap<K, Entry>,
     /// Keys whose image failed to load (not retried).
     failed: HashSet<K>,
     capacity: usize,
+    /// Bytes.
+    room: usize,
     tick: u64,
 }
 
@@ -157,8 +166,20 @@ impl<K: Eq + Hash + Clone> TextureCache<K> {
             entries: HashMap::new(),
             failed: HashSet::new(),
             capacity: capacity.max(1),
+            room: usize::MAX,
             tick: 0,
         }
+    }
+
+    /// At most this many bytes, whatever their number.
+    pub fn within(mut self, room: usize) -> Self {
+        self.room = room;
+        self
+    }
+
+    fn full(&self) -> bool {
+        self.entries.len() > self.capacity
+            || self.entries.values().map(Entry::bytes).sum::<usize>() > self.room
     }
 
     /// Call once per frame before drawing; entries touched this frame are
@@ -212,7 +233,7 @@ impl<K: Eq + Hash + Clone> TextureCache<K> {
         ) {
             renderer.free_texture(old.texture);
         }
-        while self.entries.len() > self.capacity {
+        while self.full() {
             let Some(victim) = self
                 .entries
                 .iter()

@@ -1577,6 +1577,9 @@ Video backgrounds (High tier, unless `video.song_background = visualizer_only`):
   copies no pixels; each frame the screen shows the newest frame due at
   the song clock: late frames are dropped (when far behind, every other frame isn't even copied
   so the decoder catches up), early ones held, so it never drifts.
+- FFmpeg by itself took about 100 MB for a 720p video. So it gets at most 6 threads (2 on a computer with little
+  memory), one for the filters, and from version 5.1 on a queue of one finished picture instead of eight
+  (`Thrift` in `video.rs`; older versions stop at that option, so the game asks for the version once per run).
 - The GPU turns a frame into colours once (`stepcraft-render/src/yuv.rs`): through a table of
   64x64x64 finished colours, made when the video starts, which holds the tone map for the background brightness
   (the same curve as images) as well. FFmpeg making RGBA and the processor darkening it took about one of four
@@ -1843,6 +1846,18 @@ Lee, Dec 28, 2026: "we can suggest setting it to visualizer only automatically i
 - A song is unpacked in small pieces (`decode_pieces`, `Resampler` and `Growing` in `stepcraft-audio`). The whole song
   used to be in memory four times over for a moment, 217 MB for one of 3:46 that takes 44 MB. Linux ended the game for
   that on a Raspberry Pi 4 with 1 GB, started from Batocera's menu.
+- Lee, Dec 29, 2026: "we push to make it work well on 1GB." When memory gets low, the game leaves things out in this
+  order, so that Linux never has to end a program (`Watch` in `memory.rs`; only where the system says how much is
+  free, so not on Windows):
+  1. A song starts without its video when less than 130 MB are free: the fallback background is shown.
+  2. A video stops for the rest of its song when less than 40 MB are free for half a second.
+  3. If Linux has to end a program all the same, it takes the video's FFmpeg first (`first_to_go`), not the game or
+     Batocera's menu.
+
+  Free is what Linux calls available, less the memory it keeps for the display (CMA, half of a 1 GB Raspberry Pi):
+  graphics drivers can't have that.
+- The song menu keeps at most 160 MB of banners and backgrounds for when they are shown again, 40 MB on a computer
+  that counts as little.
 - When the graphics driver gets no more memory, the game closes with a message (a box on Windows, the log elsewhere).
   It can't carry on: the graphics library gives up the whole device then. Seen on a Raspberry Pi 4 limited to 1 GB
   with Batocera's menu still loaded, where it used to crash.

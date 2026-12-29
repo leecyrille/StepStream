@@ -108,6 +108,118 @@ pub fn words(gb: u64) -> Words {
     }
 }
 
+/// Free memory in MB below which the game leaves things out: enough for what
+/// comes at once, and before Linux throws out programs' own code to make
+/// room, which makes everything stutter.
+const LOW_MB: u64 = 40;
+
+/// Free memory in MB a video needs to start: what it takes (FFmpeg's and the
+/// graphics chip's part, 90 to 100 MB), with [`LOW_MB`] left.
+const VIDEO_MB: u64 = 130;
+
+/// Seconds between two looks at the free memory.
+const LOOK_EVERY: f64 = 0.25;
+
+/// Watches the free memory, so that a song's video goes before Linux ends a
+/// program. Only where the system says how much is free (Linux).
+#[derive(Debug, Default)]
+pub struct Watch {
+    next: f64,
+    /// Low twice in a row: once may be a program that just starts.
+    low: u8,
+    tight: bool,
+}
+
+impl Watch {
+    /// Call once a frame with the time in seconds.
+    pub fn frame(&mut self, now: f64, in_song: bool) {
+        if !in_song {
+            self.tight = false;
+        }
+        if now < self.next {
+            return;
+        }
+        self.next = now + LOOK_EVERY;
+        if let Some(mb) = free_mb() {
+            self.look(mb, in_song);
+        }
+    }
+
+    fn look(&mut self, free: u64, in_song: bool) {
+        self.low = if free < LOW_MB { self.low + 1 } else { 0 }.min(2);
+        if self.low == 2 && in_song && !self.tight {
+            self.tight = true;
+            log::warn!("{free} MB of memory left: no video for the rest of this song");
+        }
+    }
+
+    /// Whether the song may go on with its video.
+    pub fn videos(&self) -> bool {
+        !self.tight
+    }
+
+    /// Whether there is room for a video to start.
+    pub fn room_for_video() -> bool {
+        let Some(mb) = free_mb().filter(|mb| *mb < VIDEO_MB) else {
+            return true;
+        };
+        log::warn!("{mb} MB of memory left: this song goes without its video");
+        false
+    }
+}
+
+fn is_little(total_mb: Option<u64>) -> bool {
+    total_mb.is_some_and(|mb| mb < LITTLE_MB)
+}
+
+/// Whether this computer has little memory.
+pub fn little() -> bool {
+    is_little(total_mb())
+}
+
+/// Bytes of pictures the song wheel keeps for when they are shown again.
+pub fn picture_room(total_mb: Option<u64>) -> usize {
+    (if is_little(total_mb) { 40 } else { 160 }) << 20
+}
+
+/// If Linux runs out of memory all the same, it ends this program (one the
+/// game can do without) before any other.
+pub fn first_to_go(child: &std::process::Child) {
+    #[cfg(target_os = "linux")]
+    {
+        let file = format!("/proc/{}/oom_score_adj", child.id());
+        if let Err(e) = std::fs::write(file, "1000") {
+            log::debug!("oom_score_adj: {e}");
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = child;
+}
+
+#[cfg(windows)]
+fn free_mb() -> Option<u64> {
+    // Windows makes room by itself, in a file on the disk.
+    None
+}
+
+#[cfg(not(windows))]
+fn free_mb() -> Option<u64> {
+    parse_free(&std::fs::read_to_string("/proc/meminfo").ok()?)
+}
+
+/// What programs and the graphics driver can still get. Memory kept for the
+/// display (CMA, half of a 1 GB Raspberry Pi) counts as free there, but a
+/// graphics driver can't have it.
+#[cfg_attr(windows, allow(dead_code))]
+fn parse_free(text: &str) -> Option<u64> {
+    let kb = |name: &str| -> Option<u64> {
+        let rest = text.lines().find_map(|l| l.strip_prefix(name))?;
+        rest.split_whitespace().next()?.parse().ok()
+    };
+    let free = kb("MemAvailable:")?;
+    Some(free.saturating_sub(kb("CmaFree:").unwrap_or(0)) / 1024)
+}
+
 /// This computer's memory in MB.
 pub fn total_mb() -> Option<u64> {
     if let Some(v) = std::env::var_os(PRETEND_ENV) {
@@ -155,6 +267,30 @@ mod tests {
         assert_eq!(parse_meminfo(pi), Some(906));
         assert_eq!(parse_meminfo("MemFree: 1 kB\n"), None);
         assert!(system_mb().is_some_and(|mb| mb > 0));
+    }
+
+    #[test]
+    fn memory_for_the_display_isnt_free() {
+        let pi = "MemTotal: 927916 kB\nMemAvailable: 219136 kB\nCmaFree: 14336 kB\n";
+        assert_eq!(parse_free(pi), Some(200));
+        assert_eq!(parse_free("MemAvailable: 2048 kB\n"), Some(2));
+        assert_eq!(parse_free("MemFree: 2048 kB\n"), None);
+    }
+
+    #[test]
+    fn the_video_goes_when_memory_stays_low() {
+        let mut w = Watch::default();
+        w.look(LOW_MB - 1, true);
+        w.look(LOW_MB, true);
+        w.look(LOW_MB - 1, true);
+        assert!(w.videos());
+        w.look(LOW_MB - 1, true);
+        assert!(!w.videos());
+        // Not back in the same song, but in the next one.
+        w.look(500, true);
+        assert!(!w.videos());
+        w.frame(0.0, false);
+        assert!(w.videos());
     }
 
     #[test]

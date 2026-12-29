@@ -204,10 +204,19 @@ impl Pace {
 /// FFmpeg's arguments to decode `source` from `seek` seconds as looping raw
 /// YUV 4:2:0 frames (BT.601, limited range) of `size`, at `fps`, cropped to
 /// cover the frame.
-pub fn decode_args(source: &VideoSource, seek: f64, size: [u32; 2], fps: f64) -> Vec<String> {
+pub fn decode_args(
+    source: &VideoSource,
+    seek: f64,
+    size: [u32; 2],
+    fps: f64,
+    thrift: Thrift,
+) -> Vec<String> {
     let mut a: Vec<String> = ["-hide_banner", "-nostdin", "-v", "error"]
         .map(String::from)
         .to_vec();
+    // Each thread holds pictures of its own.
+    a.extend(["-filter_threads".into(), "1".into()]);
+    a.extend(["-threads".into(), thrift.threads.to_string()]);
     if seek > 0.0 {
         a.extend(["-ss".into(), format!("{seek:.3}")]);
     }
@@ -233,13 +242,58 @@ pub fn decode_args(source: &VideoSource, seek: f64, size: [u32; 2], fps: f64) ->
             &vf.join(","),
             "-pix_fmt",
             "yuv420p",
-            "-f",
-            "rawvideo",
-            "pipe:1",
         ]
         .map(String::from),
     );
+    if thrift.short_queue {
+        a.extend(["-thread_queue_size".into(), "1".into()]);
+    }
+    a.extend(["-f", "rawvideo", "pipe:1"].map(String::from));
     a
+}
+
+/// What keeps FFmpeg small: by itself it takes about 100 MB for a 720p video.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Thrift {
+    /// Threads that decode.
+    threads: usize,
+    /// Hold one finished picture for the game to fetch, not eight (1.4 MB
+    /// each). FFmpeg before 5.1 stops at this option.
+    short_queue: bool,
+}
+
+impl Thrift {
+    fn here() -> Self {
+        let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+        Thrift {
+            threads: Self::threads(cores, crate::memory::little()),
+            short_queue: SHORT_QUEUE.load(Ordering::Relaxed),
+        }
+    }
+
+    /// FFmpeg by itself starts one for each core, and one more. Two decode a
+    /// 720p video on a Raspberry Pi 4 with ease.
+    fn threads(cores: usize, little_memory: bool) -> usize {
+        cores.clamp(1, if little_memory { 2 } else { 6 })
+    }
+}
+
+/// Whether the FFmpeg here is known to have a short queue for its output.
+static SHORT_QUEUE: AtomicBool = AtomicBool::new(false);
+
+/// Whether `ffmpeg -version`'s text is of version 5.1 or later. Builds
+/// without a version number (from the newest code) don't count.
+fn has_short_queue(text: &str) -> bool {
+    let Some(v) = text.strip_prefix("ffmpeg version ") else {
+        return false;
+    };
+    let mut n = v
+        .trim_start_matches('n')
+        .split(|c: char| !c.is_ascii_digit())
+        .map(|n| n.parse::<u32>().ok());
+    let major = n.next().flatten();
+    let minor = n.next().flatten().unwrap_or(0);
+    major.is_some_and(|major| major < 1000 && (major, minor) >= (5, 1))
 }
 
 /// [`ToneMap`] through look-up tables, for whole video frames: the same
@@ -311,8 +365,30 @@ static NO_FFMPEG_LOGGED: AtomicBool = AtomicBool::new(false);
 fn ffmpeg_path() -> Option<PathBuf> {
     static FOUND: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
     FOUND
-        .get_or_init(|| stepcraft_pack_optimizer::ffmpeg::find_ffmpeg(None).ok())
+        .get_or_init(|| {
+            let found = stepcraft_pack_optimizer::ffmpeg::find_ffmpeg(None).ok()?;
+            ask_version(found.clone());
+            Some(found)
+        })
         .clone()
+}
+
+/// Asks FFmpeg for its version, on a thread: that takes a moment.
+fn ask_version(ffmpeg: PathBuf) {
+    let ask = move || {
+        let out = stepcraft_pack_optimizer::ffmpeg::command(&ffmpeg)
+            .arg("-version")
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output();
+        if let Ok(out) = out {
+            let text = String::from_utf8_lossy(&out.stdout);
+            SHORT_QUEUE.store(has_short_queue(&text), Ordering::Relaxed);
+            log::info!("{}", text.lines().next().unwrap_or("FFmpeg says nothing"));
+        }
+    };
+    let name = "stepcraft-ffmpeg-version".into();
+    let _ = std::thread::Builder::new().name(name).spawn(ask);
 }
 
 /// Whether songs' videos can play at all here.
@@ -374,7 +450,7 @@ impl VideoPlayer {
             anyhow::bail!("FFmpeg not found");
         };
         let (clock, seek) = VideoClock::plan(source, play_from, FPS);
-        let args = decode_args(source, seek, FRAME_SIZE, FPS);
+        let args = decode_args(source, seek, FRAME_SIZE, FPS, Thrift::here());
         let mut child = stepcraft_pack_optimizer::ffmpeg::command(&ffmpeg)
             .args(&args)
             .stdin(Stdio::null())
@@ -382,6 +458,7 @@ impl VideoPlayer {
             .stderr(Stdio::piped())
             .spawn()
             .with_context(|| format!("starting {}", ffmpeg.display()))?;
+        crate::memory::first_to_go(&child);
         let mut stdout = child.stdout.take().context("ffmpeg stdout")?;
         let mut stderr = child.stderr.take().context("ffmpeg stderr")?;
         // Keep the tail of FFmpeg's messages without ever letting the pipe
@@ -651,6 +728,11 @@ mod tests {
         }
     }
 
+    const FULL: Thrift = Thrift {
+        threads: 5,
+        short_queue: false,
+    };
+
     #[test]
     fn video_extensions() {
         assert!(is_video(Path::new("a/Song.AVI")));
@@ -718,7 +800,7 @@ mod tests {
 
     #[test]
     fn decode_arguments() {
-        let a = decode_args(&src(0.0, 1.0), 0.0, [1280, 720], 30.0);
+        let a = decode_args(&src(0.0, 1.0), 0.0, [1280, 720], 30.0, FULL);
         let s = a.join(" ");
         assert!(!s.contains("-ss"), "{s}");
         assert!(s.contains("-stream_loop -1 -i bg.mp4"), "{s}");
@@ -727,10 +809,42 @@ mod tests {
              :out_color_matrix=bt601:out_range=tv,crop=1280:720"
         ));
         assert!(s.ends_with("-pix_fmt yuv420p -f rawvideo pipe:1"), "{s}");
-        let a = decode_args(&src(0.0, 2.0), 12.5, [640, 360], 30.0);
+        let a = decode_args(&src(0.0, 2.0), 12.5, [640, 360], 30.0, FULL);
         let s = a.join(" ");
         assert!(s.contains("-ss 12.500 -stream_loop -1"), "{s}");
         assert!(s.contains("-vf setpts=PTS/2,fps=30,scale=640:360"), "{s}");
+        assert!(!s.contains("queue"), "{s}");
+        let short = Thrift {
+            short_queue: true,
+            ..FULL
+        };
+        let a = decode_args(&src(0.0, 1.0), 0.0, [1280, 720], 30.0, short);
+        let s = a.join(" ");
+        assert!(s.contains("-threads 5 -stream_loop"), "{s}");
+        assert!(
+            s.ends_with("-thread_queue_size 1 -f rawvideo pipe:1"),
+            "{s}"
+        );
+    }
+
+    #[test]
+    fn threads_and_queue_fit_the_computer() {
+        assert_eq!(Thrift::threads(4, false), 4);
+        assert_eq!(Thrift::threads(16, false), 6);
+        assert_eq!(Thrift::threads(4, true), 2);
+        assert_eq!(Thrift::threads(1, true), 1);
+        for (v, short) in [
+            ("ffmpeg version 7.1.1 Copyright", true),
+            ("ffmpeg version n5.1-2-g12", true),
+            ("ffmpeg version 6.1.1-3ubuntu5", true),
+            ("ffmpeg version 4.4.2-0ubuntu0.22.04.1", false),
+            ("ffmpeg version 5.0.1", false),
+            ("ffmpeg version N-109542-g2ffd3a5", false),
+            ("ffmpeg version 2023-01-01-git", false),
+            ("", false),
+        ] {
+            assert_eq!(has_short_queue(v), short, "{v}");
+        }
     }
 
     #[test]

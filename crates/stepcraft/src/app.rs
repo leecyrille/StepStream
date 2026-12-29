@@ -405,6 +405,8 @@ pub struct Ctx {
     pub fps: crate::fps::FpsMeter,
     /// What gives way to hold the frame rate.
     pub pace: crate::pace::Pace,
+    /// The free memory.
+    pub memory: crate::memory::Watch,
     /// The visualizer benchmark running in a child process.
     pub vis_bench: Option<crate::visualizer::offer::Job>,
     /// The benchmark offer on screen (first run on a GPU / new size).
@@ -585,6 +587,7 @@ impl Ctx {
             vis_tag: None,
             fps: Default::default(),
             pace: Default::default(),
+            memory: Default::default(),
             fonts,
             args,
             session,
@@ -2191,6 +2194,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
             // A recording costs frames itself.
             auto: ctx.store.settings().video.auto_detail && ctx.args.record.is_none(),
         });
+        ctx.memory.frame(frame_start, screen.song_shown().is_some());
         renderer.set_layer_detail(ctx.pace.detail().layer());
         // In a song there is no mouse, but setting up a practice has one.
         let no_mouse = matches!(&screen, Screen::Gameplay(g) if !g.takes_mouse());
