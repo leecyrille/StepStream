@@ -1580,6 +1580,7 @@ impl GameplayScreen {
                     taught: false,
                     online: None,
                     not_ranked: None,
+                    paused: !p.replay.pauses.is_empty(),
                     filed: stepcraft_config::Filed {
                         player: p.preset.name.clone(),
                         ..Default::default()
@@ -1936,6 +1937,7 @@ impl GameplayScreen {
                     grade: r.grade.label().to_string(),
                     speed_mod: Some(p.preset.speed_mod.to_string()),
                     music_rate: rate_mod.then_some(r.song_speed as f32),
+                    paused: r.paused,
                     achieved: stepcraft_config::now_unix(),
                 };
                 let key = ScoreKey {

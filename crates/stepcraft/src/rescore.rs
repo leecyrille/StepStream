@@ -234,6 +234,9 @@ fn read_value(v: &serde_json::Value) -> Option<Logged> {
         grade: result["grade"].as_str().unwrap_or_default().to_string(),
         speed_mod: setup["speed_mod"].as_str().map(str::to_string),
         music_rate: rate_mod.then_some(rate as f32),
+        paused: v["replay"]["pauses"]
+            .as_array()
+            .is_some_and(|p| !p.is_empty()),
         achieved: v["time"].as_u64()?,
     };
     let timing = moments::timing_of(v);
@@ -429,6 +432,49 @@ pub fn fill_saved(store: &mut ConfigStore) -> bool {
     true
 }
 
+/// Marks the bests from before Dec 28, 2026 whose song was paused, as the play
+/// log says (it does since Dec 26), and gives those levels their best without
+/// a pause, if there is one. Once; returns whether it was still to do.
+pub fn mark_paused(store: &mut ConfigStore) -> bool {
+    if store.profile().timed.pauses {
+        return false;
+    }
+    let logged = read_logs(store);
+    let paused: Vec<&Logged> = logged.iter().filter(|l| l.scores[0].1.paused).collect();
+    let p = store.profile();
+    let hit: Vec<ScoreEntry> = [&p.scores, &p.timed.itg, &p.timed.ddr]
+        .into_iter()
+        .flatten()
+        .filter(|e| !e.score.paused && paused.iter().any(|l| l.made(e)))
+        .cloned()
+        .collect();
+    let saved = if hit.is_empty() {
+        store.update_timed_scores(|p| p.timed.pauses = true)
+    } else {
+        store.update_results(|p| {
+            p.timed.pauses = true;
+            let timed = &mut p.timed;
+            for e in [&mut p.scores, &mut timed.itg, &mut timed.ddr]
+                .into_iter()
+                .flatten()
+            {
+                e.score.paused |= paused.iter().any(|l| l.made(e));
+            }
+            for l in logged.iter().filter(|l| !l.scores[0].1.paused) {
+                let same = |e: &ScoreEntry| l.same_best(e) && l.key.steps == e.key.steps;
+                if hit.iter().any(same) {
+                    p.record_timed_scores(&l.profile, l.key.clone(), l.scores.clone());
+                }
+            }
+        })
+    };
+    match saved {
+        Ok(()) => log::info!("{} bests were of paused songs", hit.len()),
+        Err(e) => log::warn!("bests of paused songs: {e}"),
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -551,6 +597,61 @@ mod tests {
         let lost = best(&store, "P/lost").unwrap();
         assert!((lost - score().percent).abs() < 2.0 && lost != score().percent);
         assert_eq!(best(&store, "P/gone"), None);
+    }
+
+    #[test]
+    fn old_bests_of_paused_songs_make_room() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = ConfigStore::open_with_platform(dir.path(), "windows").unwrap();
+        let key = |song: &str| ScoreKey {
+            song: song.into(),
+            style: "dance-single".into(),
+            difficulty: "Hard".into(),
+            rate_mod: false,
+            speed: SpeedTier::Any,
+            side: Some(PlayStyle::Pad),
+            steps: "s1:a".into(),
+        };
+        let at = |percent: f64, achieved: u64| Score {
+            percent,
+            achieved,
+            ..score()
+        };
+        for (song, s) in [
+            ("P/both", at(80.0, 100)),
+            ("P/only", at(75.0, 300)),
+            ("P/clean", at(60.0, 400)),
+        ] {
+            let all = JudgeTiming::ALL.map(|t| (t, s.clone())).to_vec();
+            store.record_timed_scores("Ann", key(song), all).unwrap();
+        }
+        let line = |song: &str, time: u64, percent: f64, pauses: &str| {
+            let events = serde_json::to_string(&super::tests::song()).unwrap();
+            format!(
+                r#"{{"v":11,"time":{time},"profile":"Ann","chart":{{"song":"{song}","style":"dance-single","difficulty":"Hard","steps":"s1:a"}},"setup":{{"speed_mod":"1X","music_rate":1.0,"timing":"itg"}},"result":{{"percent":{percent},"failed":false,"unsaved":false,"judgments":[1,1,0,1,1,1],"holds_ok":1,"holds_ng":0,"max_combo":1}},"events":{events},"replay":{{"charts":[],"pauses":{pauses},"presses":[]}}}}"#
+            )
+        };
+        let pause = r#"[{"i":2,"t":9.0,"to":6.0,"seconds":4.0}]"#;
+        std::fs::create_dir_all(dir.path().join("plays")).unwrap();
+        let log = [
+            line("P/both", 100, 80.0, pause),
+            line("P/both", 200, 50.0, "[]"),
+            line("P/only", 300, 75.0, pause),
+            line("P/clean", 400, 60.0, "[]"),
+        ];
+        std::fs::write(dir.path().join("plays/2026-12.jsonl"), log.join("\n")).unwrap();
+        assert!(mark_paused(&mut store));
+        assert!(!mark_paused(&mut store));
+        // It survives a restart, and isn't done again.
+        let mut store = ConfigStore::open_with_platform(dir.path(), "windows").unwrap();
+        assert!(!mark_paused(&mut store));
+        let best = |song: &str| {
+            let s = store.profile().best_for("Ann", &key(song)).unwrap();
+            (s.achieved, s.paused)
+        };
+        assert_eq!(best("P/both"), (200, false));
+        assert_eq!(best("P/only"), (300, true));
+        assert_eq!(best("P/clean"), (400, false));
     }
 
     /// A best goes to the steps it was made on, and edited steps start with

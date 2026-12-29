@@ -211,6 +211,8 @@ pub struct PlayerResult {
     pub online: Option<String>,
     /// Why it wasn't sent, for a player on the leaderboards ("PAUSED").
     pub not_ranked: Option<&'static str>,
+    /// The song was paused on the way.
+    pub paused: bool,
     /// Where the result was saved, to move it to the profile's other side.
     pub filed: stepcraft_config::Filed,
     /// To be asked whether that was the right side.
@@ -223,6 +225,9 @@ fn online_tag(ctx: &Ctx, p: &PlayerResult, players: usize) -> Option<String> {
     use crate::online::{places::ordinal, PlayState};
     if let Some(why) = p.not_ranked {
         return Some(format!("NOT RANKED \u{b7} {why}"));
+    }
+    if p.paused {
+        return Some("PAUSED".into());
     }
     Some(match ctx.online.play_state(p.online.as_deref()?)? {
         PlayState::Sending => "ONLINE \u{b7} SENDING".into(),
@@ -3424,6 +3429,8 @@ fn new_tag(p: &PlayerResult, music_rate: f64) -> Option<String> {
         let gain = o
             .previous_best
             .as_ref()
+            // The first without a pause can be lower than one with.
+            .filter(|b| p.paused || !b.paused)
             .map(|b| p.percent * 100.0 - b.percent);
         Some(match gain {
             Some(g) => format!("NEW {t}BEST{tail} +{g:.2}%"),

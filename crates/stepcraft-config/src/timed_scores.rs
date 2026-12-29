@@ -23,6 +23,8 @@ pub struct TimedScores {
     /// Unix seconds of the last score in here. StepMania bests newer than
     /// this were set by an older version of the game.
     pub seen: u64,
+    /// The bests from before Dec 28, 2026 say whether the song was paused.
+    pub pauses: bool,
     pub itg: Vec<ScoreEntry>,
     pub ddr: Vec<ScoreEntry>,
 }
