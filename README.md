@@ -274,6 +274,10 @@ full performance, because that makes them up to about twice as fast.
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts/pi4-compare-dark.svg">
   <img src="docs/charts/pi4-compare-light.svg" alt="Bar chart of frame rates on a Raspberry Pi 4 at 1920x1080 with no frame limit: each game with a picture, a video and a visualizer. The same numbers are in the table below." width="100%">
 </picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/pi4-compare-720p-dark.svg">
+  <img src="docs/charts/pi4-compare-720p-light.svg" alt="The same bar chart at 1280x720. The same numbers are in the table below." width="100%">
+</picture>
 
 <details>
 <summary>The numbers as a table</summary>
@@ -291,6 +295,9 @@ Average fps with no frame limit, and the 1% low (the average over the slowest 1%
 | RAM at 1920x1080, still picture | 215 MB | 1,217 MB | 177 MB | 202 MB |
 | RAM at 1920x1080, video | 377 MB | 1,256 MB | 284 MB | out of memory |
 | RAM at 1920x1080, visualizer | 193 MB | | | |
+| RAM at 1280x720, still picture | 180 MB | 479 MB | 129 MB | 128 MB |
+| RAM at 1280x720, video | 335 MB | 494 MB | 194 MB | out of memory |
+| RAM at 1280x720, visualizer | 157 MB | | | |
 
 With the settings they come with, on average (StepStream's are the ones above):
 
