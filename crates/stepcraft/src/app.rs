@@ -1923,6 +1923,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
     };
     pipeline.resolver.set_layer(screen.layer());
     startup_mark("first screen");
+    crate::memory::keep_program();
 
     let mut events = sdl.event_pump().map_err(|e| anyhow!("SDL events: {e}"))?;
     let t0 = sdl_seconds();
@@ -2530,6 +2531,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
         };
         ctx.takes_paste = false;
         let before_update = Instant::now();
+        let disk_waits = crate::memory::disk_waits();
         let next = match screen.update(&mut ctx, shown, &mut renderer) {
             Next::Stay => links.follow(&screen, &mut ctx),
             next => next,
@@ -2563,7 +2565,15 @@ pub fn run(args: PlayArgs) -> Result<()> {
                 ctx.set_text_input(false);
                 ctx.skins.preview = None;
                 mouse.spinner.stop();
-                screen = Screen::enter(other, &mut ctx, &mut renderer);
+                let next = Screen::enter(other, &mut ctx, &mut renderer);
+                let left = Instant::now();
+                screen = next;
+                if left.elapsed() >= SLOW_FRAME / 8 {
+                    log::debug!(
+                        "the screen before was taken down, ms: {:.1}",
+                        left.elapsed().as_secs_f64() * 1000.0
+                    );
+                }
             }
         }
         let before_rest = Instant::now();
@@ -2753,8 +2763,9 @@ pub fn run(args: PlayArgs) -> Result<()> {
                     ]);
                     if before_update.elapsed() >= SLOW_FRAME {
                         log::debug!(
-                            "slow frame ({} new letters), ms: {}",
+                            "slow frame ({} new letters, {} waits for the disk), ms: {}",
                             stats.letters,
+                            crate::memory::disk_waits() - disk_waits,
                             parts.show(1000.0)
                         );
                     }
