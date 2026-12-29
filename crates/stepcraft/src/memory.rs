@@ -108,14 +108,14 @@ pub fn words(gb: u64) -> Words {
     }
 }
 
-/// Free memory in MB below which the game leaves things out: enough for what
-/// comes at once, and before Linux throws out programs' own code to make
-/// room, which makes everything stutter.
-const LOW_MB: u64 = 40;
+/// Free memory in MB below which the game leaves things out, before Linux
+/// throws out programs' own code to make room, which makes everything
+/// stutter. A Raspberry Pi 4 ran at full speed with 37.
+const LOW_MB: u64 = 30;
 
-/// Free memory in MB a video needs to start: what it takes (FFmpeg's and the
-/// graphics chip's part, 90 to 100 MB), with [`LOW_MB`] left.
-const VIDEO_MB: u64 = 130;
+/// Free memory in MB a video needs to start: it takes about 70 (FFmpeg's and
+/// the graphics chip's part), with [`LOW_MB`] left.
+const VIDEO_MB: u64 = 100;
 
 /// Seconds between two looks at the free memory.
 const LOOK_EVERY: f64 = 0.25;
