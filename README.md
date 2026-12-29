@@ -266,8 +266,7 @@ dropped 0, 0 and 1 in three tries. For those we stopped the game from turning a 
 #### Next to OutFox, ITGmania and StepMania on the same Pi
 
 StepStream is on its default settings. For StepMania, ITGmania and OutFox we picked the fastest settings and set the Pi's CPU to
-full performance, because that makes them up to about twice as fast. The Pi 4 has 4 GB of RAM and is **overclocked to 2.1 GHz**
-(graphics 750 MHz).
+full performance, because that makes them up to about twice as fast.
 
 [stepstreamgame.com/benchmarks](https://stepstreamgame.com/benchmarks) has the settings we used and results from two PCs. StepStream
 isn't ahead everywhere: on a small office PC, OutFox had the better 1% low with a video.
@@ -302,16 +301,20 @@ With the settings they come with, on average (StepStream's are the ones above):
 
 </details>
 
-How we tested, on December 28, 2026:
+<details>
+<summary>How we tested</summary>
+
+On December 28, 2026:
 
 - **Same song for all:** Useful Engine on autoplay for 30 seconds, nearly always three times, at the same arrow speed.
-- **No fps limit:** we turned VSync off to see how fast the games can go. Leave it on when you play.
 - **Overclocked Pi:** a stock Pi 4 runs at 1.5 or 1.8 GHz, and we haven't tested that. Ours has no fan and never slowed down from heat.
 - **Our own game:** we make StepStream and tuned it on this very Pi. It keeps the CPU from slowing down by itself, so we left
   Batocera's power mode alone for it.
 - **Different looks:** each game used its own theme, so they don't draw exactly the same things.
 - **Versions:** StepStream 20261228_1826; OutFox alpha 0.5.0 pre-043, its official Pi build; ITGmania
   1.3.0 and StepMania 5.1.0 (source of November 8, 2026), which have no Pi build, so we compiled them from their official source.
+
+</details>
 
 **Availability:** the arm64 packages above run on a Pi 4. The steady frame rate and these settings are newer than
 version 0.3.0. If you already had StepStream on a Pi, your saved settings stay as they are: set the

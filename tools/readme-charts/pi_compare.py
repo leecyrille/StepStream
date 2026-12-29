@@ -20,7 +20,7 @@ THEMES = {
     "light": dict(bg="#ffffff", edge="#e7e7e7", ink="#191919", soft="#666666"),
     "dark": dict(bg="#191919", edge="#303030", ink="#efefef", soft="#a8a8a8"),
 }
-W, BAR, ROW, GROUP, LEFT, X0, TOP = 960, 30, 36, 16, 32, 226, 132
+W, BAR, ROW, GROUP, LEFT, X0, TOP = 960, 30, 36, 16, 32, 226, 104
 PX = (W - LEFT - X0) / max(r[0] for rows in GAMES.values() for _, r in rows if isinstance(r, tuple))  # pixels per fps
 
 
@@ -58,16 +58,16 @@ def draw(name, t):
             y += ROW
         y += GROUP
     y -= GROUP
-    h = y + 40
+    h = y + 66
     s = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {h}" width="{W}" height="{h}" role="img" '
          f'aria-label="{title} at 1920x1080, no frame limit, the other games with their fastest settings. {said}." '
          'font-family="-apple-system,BlinkMacSystemFont,\'Segoe UI\',\'Noto Sans\',Helvetica,Arial,sans-serif">',
          f'<rect x=".5" y=".5" width="{W - 1}" height="{h - 1}" rx="12" fill="{t["bg"]}" stroke="{t["edge"]}"/>',
-         text(LEFT, 48, title, t["ink"], 24, 700),
-         text(LEFT, 74, "Frames per second in a normal song at 1920x1080, with no limit. The other games have their fastest settings.", t["soft"], 15),
-         text(LEFT, 96, "AVG is the average. 1% is how fast the slowest 1% of the frames were.", t["soft"], 15),
+         text(LEFT, 48, "Raspberry Pi 4", t["ink"], 24, 700),
+         text(LEFT, 74, "4 GB of RAM, overclocked to 2.1 GHz (graphics 750 MHz), Batocera 43.1. Frames per second in a song.", t["soft"], 15),
          f'<path d="M{sixty:.1f} {TOP - 6}V{y}" stroke="{t["ink"]}" stroke-width="1.5" stroke-dasharray="4 4"/>', *bars,
-         text(sixty, y + 18, "60: the most that many TVs show", t["soft"], 14, 400, "middle"), "</svg>"]
+         text(sixty, y + 18, "60: the most that many TVs show", t["soft"], 14, 400, "middle"),
+         text(LEFT, y + 46, "* Tested at 1080p with no fps limit. Leave VSync on when you play. 4K is too much for a Pi 4, so Batocera switches to 1080p.", t["soft"], 13), "</svg>"]
     out = Path(__file__).resolve().parents[2] / "docs" / "charts" / f"pi4-compare-{name}.svg"
     out.write_text("".join(s) + "\n", encoding="utf-8", newline="\n")
 
