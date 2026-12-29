@@ -502,6 +502,7 @@ pub struct GameplayScreen {
     banner: Option<(TextureId, [u32; 2])>,
     /// The banner as the results show it, decoded as the song ends.
     results_banner: Option<stepcraft_render::Image>,
+    start_logged: bool,
     /// A mine went off this frame (its explosion plays once).
     mine_sound: bool,
     song_time: f64,
@@ -1194,6 +1195,7 @@ impl GameplayScreen {
             bg_light: 1.0,
             banner: None,
             results_banner: None,
+            start_logged: false,
             mine_sound: false,
             song_time: start,
             music_rate,
@@ -2343,6 +2345,17 @@ impl GameplayScreen {
     }
 
     /// The background video's frame for the song clock.
+    /// When the song's time 0 was heard, to compare with a recording of the
+    /// sound (docs/SPEC.md "Sound buffer").
+    fn log_start(&self, ctx: &Ctx) {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        log::debug!(
+            "song time 0 was heard at {:.4}, sound delay {:.1} ms",
+            now.map_or(0.0, |d| d.as_secs_f64()) - ctx.audio.song_time() / self.music_rate,
+            ctx.audio.output_latency() * 1000.0
+        );
+    }
+
     /// Starts the video that found too little memory, if there is room now.
     /// Once the music plays it is too late.
     fn start_waiting_video(&mut self) {
@@ -2445,6 +2458,10 @@ impl GameplayScreen {
             self.update_tempo(ctx);
             self.repeat_arrow(ctx.now);
             self.update_busiest(ctx);
+        }
+        if !self.start_logged && self.song_time > 5.0 {
+            self.start_logged = true;
+            self.log_start(ctx);
         }
         if self.video_waits {
             self.start_waiting_video();

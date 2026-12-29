@@ -987,7 +987,8 @@ pub struct MachineAudio {
     /// Output device name; `None` = system default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub device: Option<String>,
-    /// Buffer size in frames; 0 = driver default.
+    /// Buffer size in frames; 0 = automatic (see
+    /// [`MachineAudio::buffer_frames`]).
     pub buffer_size: u32,
     /// Shifts judging against the audio clock (ms, positive = notes later).
     pub global_offset_ms: f64,
@@ -1007,6 +1008,25 @@ pub struct MachineAudio {
     pub results_music_start_s: f64,
     /// How much the training coach says aloud.
     pub coach_voice: CoachVoice,
+}
+
+/// The sound buffer of small boards, in frames. With PipeWire's 512 (11 ms),
+/// a Raspberry Pi 4 had a gap in the sound every 1 to 2 minutes; with 1024
+/// none (Dec 2026).
+const SMALL_BOARD_BUFFER: u32 = 1024;
+
+impl MachineAudio {
+    /// The buffer to ask the sound driver for; `None` leaves it to the driver.
+    pub fn buffer_frames(&self) -> Option<u32> {
+        self.buffer_for(on_small_board())
+    }
+
+    fn buffer_for(&self, small_board: bool) -> Option<u32> {
+        match self.buffer_size {
+            0 => small_board.then_some(SMALL_BOARD_BUFFER),
+            n => Some(n),
+        }
+    }
 }
 
 impl Default for MachineAudio {
@@ -1150,6 +1170,16 @@ mod tests {
             MachineSettings::default_for("android").video.quality,
             Quality::Low
         );
+    }
+
+    #[test]
+    fn small_boards_get_a_longer_sound_buffer() {
+        let mut a = MachineAudio::default();
+        assert_eq!(a.buffer_for(false), None);
+        assert_eq!(a.buffer_for(true), Some(1024));
+        a.buffer_size = 256;
+        assert_eq!(a.buffer_for(false), Some(256));
+        assert_eq!(a.buffer_for(true), Some(256));
     }
 
     #[test]

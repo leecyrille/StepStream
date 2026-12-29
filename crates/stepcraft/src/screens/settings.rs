@@ -528,10 +528,10 @@ impl SettingsScreen {
                         format!("{v}%")
                     }
                 };
-                let buf = if m.audio.buffer_size == 0 {
-                    "Driver default".to_string()
-                } else {
-                    format!("{} frames", m.audio.buffer_size)
+                let buf = match m.audio.buffer_frames() {
+                    None => "Driver default".to_string(),
+                    Some(n) if m.audio.buffer_size == 0 => format!("Automatic ({n} frames)"),
+                    Some(n) => format!("{n} frames"),
                 };
                 vec![
                     row(RowId::AudioDevice, "Output device", v(dev)),
