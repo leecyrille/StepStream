@@ -267,7 +267,8 @@ dropped 0, 0 and 1 in three tries. For those we stopped the game from turning a 
 #### Next to OutFox, ITGmania and StepMania on the same Pi
 
 StepStream is on its default settings. For StepMania, ITGmania and OutFox we picked the fastest settings and set the Pi's CPU to
-full performance, because that makes them up to about twice as fast. In the 4 GB charts, those three ran with Batocera's menu paused.
+full performance, because that makes them up to about twice as fast. The 1 GB Pi is a 4 GB one
+limited to 1 GB, with Batocera's menu open and no swap. In the 4 GB charts, those three ran with Batocera's menu paused.
 
 [stepstreamgame.com/benchmarks](https://stepstreamgame.com/benchmarks) has the settings we used and results from two PCs.
 
@@ -295,17 +296,17 @@ Average fps with no frame limit, and the 1% low (the average over the slowest 1%
 
 | Pi 4 limited to 1 GB, each game at its best | StepStream | OutFox | ITGmania | StepMania |
 |---|---|---|---|---|
-| 1920x1080, still picture | 160 / 69 | being tested again | 47 / 34 | 48 / 28 |
-| 1920x1080, video | 122 / 43 | being tested again | 27 / 19 | being tested again |
+| 1920x1080, still picture | 160 / 69 | out of memory | 47 / 34 | 48 / 28 |
+| 1920x1080, video | 122 / 43 | not tried | 27 / 19 | out of memory |
 | 1920x1080, visualizer | 149 / 56 | | | |
-| 1280x720, still picture | 296 / 128 | being tested again | 89 / 54 | 80 / 46 |
-| 1280x720, video | 215 / 56 | being tested again | 40 / 22 | being tested again |
+| 1280x720, still picture | 296 / 128 | out of memory | 89 / 54 | 80 / 46 |
+| 1280x720, video | 215 / 56 | not tried | 40 / 22 | out of memory |
 | 1280x720, visualizer | 277 / 97 | | | |
 | RAM at 1920x1080, still picture | 190 MB | | 174 MB | 209 MB |
-| RAM at 1920x1080, video | 297 MB | | 274 MB | being tested again |
+| RAM at 1920x1080, video | 297 MB | | 274 MB | out of memory |
 | RAM at 1920x1080, visualizer | 184 MB | | | |
 | RAM at 1280x720, still picture | 153 MB | | 131 MB | 126 MB |
-| RAM at 1280x720, video | 253 MB | | 234 MB | being tested again |
+| RAM at 1280x720, video | 253 MB | | 234 MB | out of memory |
 | RAM at 1280x720, visualizer | 137 MB | | | |
 
 | Pi 4 with 4 GB, each game at its best | StepStream | OutFox | ITGmania | StepMania |
@@ -343,7 +344,8 @@ On December 28 (4 GB) and 29 (1 GB), 2026:
 - **RAM:** how much less memory was free during the song than before the game started, with graphics and everything the game
   starts to play a video. With 4 GB, StepStream's was measured with a test build from the same day, and ITGmania's and StepMania's
   with the CPU at its normal setting.
-- **1 GB:** our Pi has 4 GB. For the 1 GB charts we limited it, and we haven't tried a real 1 GB board.
+- **1 GB:** we haven't tried a real 1 GB board, or 1 GB with Raspberry Pi OS, which might leave more room for a game. OutFox with a
+  picture and StepMania with a video didn't get to playing a song in 18 tries altogether, with their default and with their fastest settings.
 - **Overclocked Pi:** a stock Pi 4 runs at 1.5 or 1.8 GHz and is slower. Ours has no fan and never slowed down from heat.
 - **Our own game:** we make StepStream and tuned it on this very Pi. It keeps the CPU from slowing down by itself, so we left
   Batocera's power mode alone for it.
