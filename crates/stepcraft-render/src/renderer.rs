@@ -168,6 +168,10 @@ struct SurfaceState {
     next: Option<(wgpu::SurfaceTexture, Duration)>,
     config: wgpu::SurfaceConfiguration,
     renewal: Renewal,
+    /// How this display can show pictures.
+    modes: Vec<wgpu::PresentMode>,
+    /// The size and mode last written to the log.
+    logged: Option<([u32; 2], wgpu::PresentMode)>,
 }
 
 /// Whether the graphics driver ran out of memory.
@@ -252,6 +256,22 @@ impl SurfaceState {
         self.surface.configure(device, &self.config);
     }
 
+    /// What the display really gets, once for each size and mode.
+    fn log(&mut self, picture: &wgpu::Texture) {
+        let size = [picture.width(), picture.height()];
+        let now = Some((size, self.config.present_mode));
+        if self.logged != now {
+            self.logged = now;
+            log::info!(
+                "pictures for the display: {}x{}, {:?}, {:?}",
+                size[0],
+                size[1],
+                picture.format(),
+                real_mode(self.config.present_mode, &self.modes)
+            );
+        }
+    }
+
     /// The picture to draw the next frame into, once the display takes it.
     fn acquire(&mut self, device: &wgpu::Device) -> Option<wgpu::SurfaceTexture> {
         if self.config.width == 0 || self.config.height == 0 {
@@ -271,6 +291,7 @@ impl SurfaceState {
                 }
             };
             if !self.renewal.wanted(suboptimal, Instant::now()) {
+                self.log(&t.texture);
                 return Some(t);
             }
             log::info!("the display would rather have other pictures: making them anew");
@@ -695,6 +716,8 @@ impl Renderer {
                 next: None,
                 config: surface_config,
                 renewal: Renewal::default(),
+                modes: caps.present_modes,
+                logged: None,
             });
         }
         r.fit_atlas();
@@ -2072,6 +2095,18 @@ fn present_mode(vsync: Vsync) -> wgpu::PresentMode {
         Vsync::Variable => wgpu::PresentMode::Fifo,
         Vsync::Off => wgpu::PresentMode::AutoNoVsync,
     }
+}
+
+/// The mode wgpu picks for one of its automatic ones.
+fn real_mode(mode: wgpu::PresentMode, able: &[wgpu::PresentMode]) -> wgpu::PresentMode {
+    use wgpu::PresentMode::*;
+    let choice: &[_] = match mode {
+        AutoVsync => &[FifoRelaxed],
+        AutoNoVsync => &[Immediate, Mailbox],
+        _ => return mode,
+    };
+    let first = choice.iter().find(|m| able.contains(m));
+    first.copied().unwrap_or(Fifo)
 }
 
 /// No transparent pixel in `rgba`.

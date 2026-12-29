@@ -2172,6 +2172,12 @@ The song's background picture and banner are decoded and darkened on threads of 
 its text until the picture is there. The debug log (`RUST_LOG=stepcraft=debug`) has a line for every frame of 40 ms or
 more that says where the time went, and one for what opening a song took.
 
+The log names the size, format and presentation mode of the pictures the display really gets ("pictures for the
+display"), at the start and when they change. At 4K without a limit on an RTX 2080 Ti the same game runs at about 1,450
+or about 2,900 fps, depending on how Windows takes the finished pictures (Dec 2026); it changed within a run when another
+window came to the front. The graphics card is half idle in the slow state, so at normal frame rates it makes no
+difference. Compare only runs from the same state.
+
 What made the difference, for the next slow GPU: the processor's clock dropping between
 frames (see "Holding the frame rate"); the tone layer drawn at canvas size on a 720p screen; one
 shader for everything, where each branch costs on every pixel (now one for pictures, one for
