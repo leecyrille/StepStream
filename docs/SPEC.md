@@ -1137,7 +1137,9 @@ The same song in two folders is shown once, from the folder listed first. Same m
 the same SHA-256 of the .ssc/.sm with CRLF normalized to LF; or, failing that, the
 same charts (style, difficulty, meter) with either the same pack, title and artist or the
 same pack folder and song folder (case-insensitive). The folders find a player's older copy of a song
-that got a new title since, like Nothing Happened. Hashes are kept in the song cache so rescans stay fast. The
+that got a new title since, like Nothing Happened. The first folder's copy still wins, so the game itself knows our own
+songs that were renamed (`RENAMED` in `library.rs`) and shows an old copy under the new title, wherever it lies: updates
+bring no songs, so an updated game may only have the old copy. Add a line there when one of our songs is renamed. Hashes are kept in the song cache so rescans stay fast. The
 Songs header shows "N songs · M duplicates hidden".
 
 A folder that can't be opened (a USB stick left at home, a computer that is off) keeps its
