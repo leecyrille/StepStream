@@ -315,7 +315,7 @@ We measured this ourselves on December 28, 2026, so read it with these in mind:
   StepStream ran as installed.
 - **Different:** each game drew its own default theme, so they don't draw the same things. StepStream was tuned on this
   very Pi.
-- **Versions:** StepStream RELEASE_LABEL; OutFox alpha 0.5.0 pre-043, its official Pi build; ITGmania
+- **Versions:** StepStream 20261228_1826; OutFox alpha 0.5.0 pre-043, its official Pi build; ITGmania
   1.3.0 and StepMania 5.1.0 (source of November 8, 2026), which have no Pi build, so we compiled them from their official source.
 
 **Availability:** the arm64 packages above run on a Pi 4. The steady frame rate and these settings are newer than
