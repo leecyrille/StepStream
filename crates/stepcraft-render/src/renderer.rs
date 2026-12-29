@@ -472,11 +472,16 @@ impl Renderer {
             label: Some("stepcraft"),
             required_features: if direct { mappable } else { Default::default() },
             required_limits: limits.clone(),
-            // Memory comes from the driver in blocks of 4 to 64 MB. The usual
-            // 64 to 256 MB left 160 of 224 MB empty (Dec 2026), and one more
-            // block in the middle of a song was a frame of 127 ms on a
-            // Raspberry Pi 4, which needs about 1 ms for each MB.
-            memory_hints: wgpu::MemoryHints::MemoryUsage,
+            // Memory comes from the driver in blocks of 4 to 16 MB (bigger
+            // textures get their own). The usual 64 to 256 MB left 160 of
+            // 224 MB empty (Dec 2026), and one more block in the middle of a
+            // song was a frame of 127 ms on a Raspberry Pi 4, which needs
+            // about 1 ms for each MB. Blocks grow with their number: up to
+            // 64 MB, the short time in which two screens' pictures exist
+            // took 80 MB that then stayed nearly empty.
+            memory_hints: wgpu::MemoryHints::Manual {
+                suballocated_device_memory_block_size: (8 << 20)..(16 << 20),
+            },
             ..Default::default()
         }))
         .map_err(|e| RenderError::Device(e.to_string()))?;
