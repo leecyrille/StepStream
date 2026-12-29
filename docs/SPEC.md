@@ -1589,6 +1589,8 @@ display's own resolution (Lee, Dec 2026: "keep everything crisp"):
 - Except on Linux on the Low tier, and on a Raspberry Pi 4 or older on any tier, full screen on a display bigger than
   `settings.video.resolution`: the game draws at that resolution. SDL switches the
   display's mode, or on Wayland has the compositor stretch the picture.
+  Everywhere else that setting is only the size of the window when the game isn't full screen, and the
+  Settings screen calls it "Window size".
 - Song pictures are kept at up to 1920 px and background videos at 720p. The
   visualizer has a resolution of its own (see "Visualizer quality").
 
