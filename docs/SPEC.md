@@ -1831,6 +1831,9 @@ Lee, Dec 28, 2026: "we can suggest setting it to visualizer only automatically i
 - Memory that is no longer used goes back to the system at once. On Linux the allocator would keep the blocks of
   pictures decoded while a song loads, for each thread that decoded one (110 MB), so the game sets a fixed limit of
   1 MB for blocks it may keep (`memory::keep_little`).
+- When the graphics driver gets no more memory, the game closes with a message (a box on Windows, the log elsewhere).
+  It can't carry on: the graphics library gives up the whole device then. Seen on a Raspberry Pi 4 limited to 1 GB
+  with Batocera's menu still loaded, where it used to crash.
 - `STEPCRAFT_MEMORY_MB=900` pretends a size, to see it. Code: `crates/stepcraft/src/memory.rs`; the card is `offer.rs`.
 
 ### Visualizer quality
