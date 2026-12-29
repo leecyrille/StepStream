@@ -471,6 +471,7 @@ Out of focus (Lee, Dec 24): when the game window loses the focus, a playing song
 and all sound is muted (a 30 ms fade). The sound comes back with the focus; the song stays
 paused until someone taps Start, and can't be resumed from a pad while the window is still
 out of focus. A song that starts meanwhile (Nonstop) starts paused. Menus carry on, muted.
+Minimized, the game draws at most 20 frames a second (it drew at the display's full rate until Dec 2026).
 A window that never had the focus isn't "out of focus", and scripted runs (autoplay,
 recordings, injected input, timed screenshots or quit) ignore it.
 Mid-song Back must be held (Lee, Dec 20; 2 s since Dec 24, was 3 s; `gameplay.hold_back_exit_ms`, and

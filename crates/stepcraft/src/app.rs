@@ -1489,6 +1489,10 @@ fn set_raw_hid(input: &mut SdlBackend, on: bool) {
     }
 }
 
+/// The rest before each frame while the window is minimized. Short enough
+/// that nobody waits for the game when it comes back.
+const MINIMIZED_FRAME: Duration = Duration::from_millis(50);
+
 /// The debug log says where the time of frames this slow went.
 const SLOW_FRAME: Duration = Duration::from_millis(40);
 
@@ -1946,6 +1950,12 @@ pub fn run(args: PlayArgs) -> Result<()> {
     let mut attract_clock = crate::screens::attract::Clock::new(last_frame);
 
     'main: loop {
+        // Nobody sees a minimized game, but it used a tenth of a graphics
+        // card. A song that plays on keeps its frames.
+        let moving = screen.song_shown().is_some_and(|g| g.moving());
+        if ctx.unfocused && !moving && window.is_minimized() {
+            std::thread::sleep(MINIMIZED_FRAME);
+        }
         // First of all, so that the frame shows what is pressed and where the
         // music is as late as possible.
         renderer.wait_for_display();
