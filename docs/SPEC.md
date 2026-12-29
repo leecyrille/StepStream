@@ -1920,7 +1920,7 @@ Lee, Dec 28, 2026: "we can suggest setting it to visualizer only automatically i
 - Lee, Dec 29, 2026: "we push to make it work well on 1GB." When memory gets low, the game leaves things out in this
   order, so that Linux never has to end a program (`Watch` in `memory.rs`; only where the system says how much is
   free, so not on Windows):
-  1. A song starts without its video when less than 100 MB are free from its loading screen until the music starts
+  1. A song starts without its video when less than 65 MB are free from its loading screen until the music starts
      (the song before may take a moment to go): the fallback background is shown.
   2. A video stops for the rest of its song when less than 30 MB are free for half a second.
   3. If Linux has to end a program all the same, it takes the video's FFmpeg first (`first_to_go`), not the game or
@@ -1929,7 +1929,9 @@ Lee, Dec 28, 2026: "we can suggest setting it to visualizer only automatically i
   Free is what Linux calls available, less the memory it keeps for the display (CMA, half of a 1 GB Raspberry Pi):
   graphics drivers can't have that. A song with a video on a Pi with 1 GB, started from Batocera's menu, has 105 to 126
   MB left at its lowest, 209 with a picture, 81 while a song is stretched to 80%, 129 with four players and a video
-  (Dec 2026).
+  by what Linux calls available (Dec 2026). In the game's way of counting, a song opened with 84 to 137 MB there, and
+  its video took 31 of them at most, because FFmpeg's memory may come from the part for the display. So 65 MB are enough
+  to start one: with the first limit of 130, only 4 of 13 songs in a row kept their video.
 - The song menu keeps at most 160 MB of banners and backgrounds for when they are shown again, 40 MB on a computer
   with little memory: under 1.5 GB, or 2.5 GB on Windows.
 - When the graphics driver gets no more memory, the game closes with a message (a box on Windows, the log elsewhere).
