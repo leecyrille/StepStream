@@ -50,12 +50,12 @@ A song can call up visualizer presets at certain beats. Add a line like this in 
 `#STEPSTREAMPRESETS:128=Train,160=;`
 
 It shows the preset named Train from beat 128, then goes back to the usual ones at beat 160. Use the
-file name of any preset you have, or one of the seven that come with the game: `Train`, `Train tunnel`,
-`Black ship`, `Cthulhu`, `Dragon wakes`, `Dragon fight` and `Dragon falls`.
+file name of any preset you have, or one of the four that come with the game: `Train`, `Train tunnel`,
+`Black ship` and `Cthulhu`.
 StepMania and ITGmania skip this line too.
 
 A song can also bring presets of its own: put the `.milk` files in the song's folder, and the pictures they use in a
-folder named `textures` beside them. Call them up by name with the line above. Without that line they show for the whole song.
+folder named `textures` beside them. Call them up by name with the line above. Beowulf's Last Fight does this for its dragon. Without that line they show for the whole song.
 
 ## Use songs you already have
 

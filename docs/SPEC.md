@@ -1744,26 +1744,27 @@ between:
   On an Intel HD 630 at 1080p a frame takes 26 ms (Cthulhu) and 18 ms (Black ship) against 61 ms for Train; at 540p 13, 13 and 19 ms
   (Dec 28, the presets alone, before both were made a little brighter; the smoke over the ship, added after, costs about
   6% more in a software renderer and wasn't measured on that chip).
-- Three more are for Beowulf's Last Fight (Lee, Dec 28: "the dragon should violently thrash, attack, and blow fire, with cool
-  looking visualizer colors on its scales and the fire should look like some kind of cool visualizer effect for fire").
-  **Dragon wakes** opens one huge eye, then burns the farms. **Dragon fight** breathes and lunges on "Swing", "Burn", "Down"
-  and "Run", and opens the eye again on "Who will stand with me?". **Dragon falls** walks through the wall of fire,
-  bites, takes the knife and burns to embers. They are one drawing with three stories, all in seconds from when they
-  appear, so they fit that song's words. The workout version uses them too. Every beat throws the head to the other side on a spring, and sends a wave
-  of ember light down the scales. The dragon is black and red like the song's picture (Lee, Dec 29: "make the dragon black and red
-  like the logo too", instead of the many colours it had first): black scales, light from blood red to ember, pale fangs, dark red
-  smoke. When it comes at you it is turned half to the side with its jaws torn open, also like that picture ("make it look scary
-  like the logo"); seen straight from the front it looked like a goat. Its lower jaw turns round the corner of the mouth, and red smoke stands behind the head, or
-  black on black would hide it.
-- The dragon's fire is a fluid made of the last frame. The picture that is fed back holds values (heat, light on the scales, hue),
-  not colours. The warp shader moves the heat up, round its own slopes and along the breath, cools it, and lights it again at
-  the dragon's edges and in its throat. The comp shader turns heat into black smoke, red, orange and yellow. No preset of anyone else was copied.
-  Its eyes (Lee, Dec 28: "look like eyes, but with some teal flames inside them", aggressive) are drawn in the comp shader, on top, so the
-  fluid can't smear them: a slanted lid under a brow of spikes, and a slit pupil that narrows when it strikes. Teal is for the eyes alone.
-  In a software renderer a frame costs as much as Cthulhu (61 to 69 ms against 62 ms, Dec 28); not measured on a real graphics chip.
-- The Emma's two and the dragon are not 3D scenes but pictures of a sculpture, so they cost far less than the trains: light from the left, from the right, from above and from its
+- **The dragon of Beowulf's Last Fight** comes with the song, not with the game: `Dragon wakes`, `Dragon fight`, `Dragon falls`
+  and two pictures in `textures` are in the song's folder in `leecyrille/stepstream-songs`, and again in the workout version's. The
+  pictures were made with Suno, so they can't be in this MIT repository. Lee, Dec 28 and 29: a dragon that attacks and blows fire,
+  "black and red like the logo" (the song's picture), "smaller eyes, thicker neck", "slower and more like a Kaiju, with camera
+  moving". Earlier versions, sculpted in Blender, looked like a goat from the front; release 20261228_1826 still has one.
+  - **Dragon wakes** opens one huge eye, then burns the farms and stands over the village. **Dragon fight** comes out of the dark,
+    breathes four times and leaves only two eyes when everything stops. **Dragon falls** walks through fire, bites,
+    takes the knife and burns to embers. One drawing, three stories, in seconds from when they appear, so they fit that song's words.
+  - It is not a 3D model. Three pictures of the same dragon (from the side, half from the front, all of it) have a depth for every
+    point, found with Depth Anything V2 (Apache-2.0, a tool only). The warp shader walks each ray through that depth, so the
+    camera can move a little way round it, not behind it. It turns the lower jaw round its hinge and the head round the base of the
+    neck, and lights the scales by the slope of the skin.
+  - It is heavy: a step about every second bar shakes the camera, the head swings over seconds, and before a breath a glow climbs
+    the neck for 1.3 s. Every beat sends a wave of ember light over the scales.
+  - The fire is a fluid made of the last frame. The picture that is fed back holds values (heat, light on the dragon, whose light it is),
+    not colours. The warp shader moves the heat up, round its own slopes and along the breath, and cools it; the comp shader turns it
+    into black smoke, red, orange and yellow. No preset of anyone else was copied. Teal is for the eyes alone ("like eyes, but with
+    some teal flames inside them").
+- The Emma's two are not 3D scenes but pictures of a sculpture, so they cost far less than the trains: light from the left, from the right, from above and from its
   own eyes or lamps are separate channels, plus outline and depth. The shader mixes the lights live, turns the head by its depth,
-  bends the beard, the sails, the wings and the water, and draws the arms as curves wrapped in one strip of skin. They
+  bends the beard, the sails and the water, and draws the arms as curves wrapped in one strip of skin. They
   are in `presets/textures`, all named `stepstream_...` so no pack's image clashes. projectM looks in the player's
   folders first and then there (`presets::texture_dirs`); a test checks each is there.
 - Code: `preset_cues` in `stepcraft-chart/src/song.rs`, `presets::named` and the cue in `visualizer/worker.rs`.
