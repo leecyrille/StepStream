@@ -219,12 +219,12 @@ impl WheelScreen {
         self.menu = items(self.scene(ctx)).first().copied();
     }
 
-    /// Input while the menu is open (player 1's; any device in SOLO).
+    /// Input while the menu is open (player 1's, and anybody's Back; any device in SOLO).
     pub(super) fn menu_input(&mut self, ctx: &mut Ctx, i: &Input) -> Next {
         let Some(sel) = self.menu else {
             return Next::Stay;
         };
-        if self.multi() && i.player != 1 {
+        if !self.leads(i) {
             return Next::Stay;
         }
         let cmd = self
@@ -359,7 +359,7 @@ impl WheelScreen {
 
     /// Pad input while the on-screen keyboard is up.
     pub(super) fn grid_input(&mut self, ctx: &mut Ctx, i: &Input) -> Next {
-        if self.multi() && i.player != 1 {
+        if !self.leads(i) {
             return Next::Stay;
         }
         let cmd = self

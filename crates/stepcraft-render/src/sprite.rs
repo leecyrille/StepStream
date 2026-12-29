@@ -218,6 +218,29 @@ impl Instance {
         }
     }
 
+    /// The part between two heights in canvas pixels (`y0 < y1`, both inside
+    /// it), or `None` for what can't be cut along them: turned quads,
+    /// triangles and leaning boxes.
+    fn between(&self, y0: f32, y1: f32) -> Option<Self> {
+        let textured = self.shape[0] == 0.0;
+        if self.rot != [1.0, 0.0] || !(textured || self.shader() == Shader::Box) {
+            return None;
+        }
+        let mut i = *self;
+        i.pos[1] = (y0 + y1) * 0.5;
+        i.size[1] = y1 - y0;
+        if textured {
+            let top = self.pos[1] - self.size[1] * 0.5;
+            let [_, v0, _, v1] = self.uv;
+            let v = |y: f32| v0 + (v1 - v0) * (y - top) / self.size[1];
+            (i.uv[1], i.uv[3]) = (v(y0), v(y1));
+        } else {
+            // Where the box's middle is, seen from the quad's.
+            i.uv[1] += self.pos[1] - i.pos[1];
+        }
+        Some(i)
+    }
+
     /// Of one colour: drawn from its geometry, or from the texture's plain
     /// white patch at `white`.
     pub(crate) fn solid(&self, white: UvRect) -> bool {
@@ -259,6 +282,57 @@ pub struct Batch {
     /// these edges, `[x0, y0, x1, y1]` in canvas pixels. Areas side by side
     /// share no pixel and leave none out.
     pub pane: Option<[f32; 4]>,
+}
+
+/// An edge that what is drawn fades out towards, see [`DrawList::set_fade`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fade {
+    /// The height up to which everything is as it is, canvas pixels.
+    pub from: f32,
+    /// The height where nothing is left. Smaller than `from`: the fade goes up.
+    pub to: f32,
+}
+
+impl Fade {
+    /// Canvas pixels to a step.
+    const STEP: f32 = 1.0;
+
+    /// What is left at height `y`, 0..1.
+    fn left(self, y: f32) -> f32 {
+        ((self.to - y) / (self.to - self.from)).clamp(0.0, 1.0)
+    }
+
+    /// Hands `inst` to `out` in strips that share their edges exactly.
+    fn cut(self, inst: Instance, mut out: impl FnMut(Instance)) {
+        let mut put = |mut i: Instance, left: f32| {
+            i.color = i.color.map(|c| c * left);
+            if left > 0.0 {
+                out(i);
+            }
+        };
+        let (top, end) = (
+            inst.pos[1] - inst.size[1] * 0.5,
+            inst.pos[1] + inst.size[1] * 0.5,
+        );
+        let (lo, hi) = (self.from.min(self.to), self.from.max(self.to));
+        let mut y = top;
+        while y < end {
+            // The whole of what lies before or after the fade is one strip.
+            let next = if y < lo {
+                lo
+            } else if y >= hi {
+                end
+            } else {
+                lo + (((y - lo) / Self::STEP).floor() + 1.0) * Self::STEP
+            };
+            let next = if y < hi { next.min(hi) } else { next }.min(end);
+            let Some(strip) = inst.between(y, next) else {
+                return put(inst, self.left(inst.pos[1]));
+            };
+            put(strip, self.left((y + next) * 0.5));
+            y = next;
+        }
+    }
 }
 
 /// The fragment shaders, cheapest first. A weak GPU pays for every branch of
@@ -309,6 +383,8 @@ pub struct DrawList {
     in_layer: bool,
     /// Instances pushed now are clipped to this canvas rectangle.
     clip: Option<[i32; 4]>,
+    /// Instances pushed now fade out towards an edge.
+    fade: Option<Fade>,
 }
 
 impl DrawList {
@@ -318,6 +394,14 @@ impl DrawList {
         self.batches.clear();
         self.in_layer = false;
         self.clip = None;
+        self.fade = None;
+    }
+
+    /// Fades following instances out towards an edge, whatever is behind
+    /// them, or stops that with `None`. They are cut into strips for it, but
+    /// need no more draw calls: fine for a row at the end of a list.
+    pub fn set_fade(&mut self, fade: Option<Fade>) {
+        self.fade = fade;
     }
 
     /// Clip following instances to `rect` (canvas pixels, rounded out to
@@ -341,6 +425,14 @@ impl DrawList {
     /// Append one instance.
     #[inline]
     pub fn push(&mut self, texture: TextureId, inst: Instance) {
+        match self.fade {
+            None => self.append(texture, inst),
+            Some(fade) => fade.cut(inst, |i| self.append(texture, i)),
+        }
+    }
+
+    #[inline]
+    fn append(&mut self, texture: TextureId, inst: Instance) {
         let i = self.instances.len() as u32;
         self.instances.push(inst);
         let kind = if self.in_layer {
@@ -501,6 +593,62 @@ impl DrawList {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fade_cuts_and_thins_out() {
+        let mut dl = DrawList::default();
+        dl.set_fade(Some(Fade {
+            from: 10.0,
+            to: 20.0,
+        }));
+        let size = [4.0, 20.0];
+        let at = [2.0, 15.0];
+        let uv = UvRect::FULL;
+        let quad = Instance::new(at, size, 0.0, uv, Color::WHITE, Blend::Alpha);
+        dl.push(TextureId::ATLAS, quad);
+        // From 5 to 10 whole, then in strips, and nothing past 20.
+        let strips: Vec<_> = dl
+            .instances
+            .iter()
+            .map(|i| (i.pos[1] - i.size[1] * 0.5, i.size[1], i.color[3]))
+            .collect();
+        assert_eq!(strips.len(), 11);
+        assert_eq!(strips[0], (5.0, 5.0, 1.0));
+        for (k, (y, h, left)) in strips[1..].iter().enumerate() {
+            assert_eq!((*y, *h), (10.0 + k as f32, 1.0));
+            assert!((left - (0.95 - 0.1 * k as f32)).abs() < 1e-5);
+        }
+        assert_eq!(dl.batches.len(), 1);
+        // Each strip shows its own part of the picture.
+        assert_eq!(dl.instances[0].uv, [0.0, 0.0, 1.0, 0.25]);
+        assert_eq!(dl.instances[2].uv, [0.0, 0.3, 1.0, 0.35]);
+
+        // Upwards, a rounded box: its middle stays where it was.
+        dl.clear();
+        dl.set_fade(Some(Fade {
+            from: 20.0,
+            to: 10.0,
+        }));
+        let b = Instance::smooth_box(at, size, 0.0, 2.0, Color::WHITE, Blend::Alpha);
+        dl.push(TextureId::ATLAS, b);
+        assert!(dl.instances[0].pos[1] > 10.0);
+        for i in &dl.instances {
+            assert_eq!(i.pos[1] + i.uv[1], 15.0);
+            assert_eq!(i.uv[3], 10.0);
+        }
+        assert_eq!(dl.instances.last().map(|i| i.color[3]), Some(1.0));
+
+        // What can't be cut is as strong as the fade is at its middle.
+        dl.clear();
+        dl.set_fade(Some(Fade {
+            from: 10.0,
+            to: 20.0,
+        }));
+        let turned = Instance::new(at, size, 1.0, uv, Color::WHITE, Blend::Alpha);
+        dl.push(TextureId::ATLAS, turned);
+        assert_eq!(dl.instances.len(), 1);
+        assert_eq!(dl.instances[0].color[3], 0.5);
+    }
 
     #[test]
     fn clip_changes_start_new_batches() {

@@ -125,9 +125,10 @@ impl ResultsScreen {
         self.data.players.iter().position(|p| p.ask.is_some())
     }
 
-    /// Their buttons, or P1's.
+    /// Their buttons, or P1's; anybody's Back leaves it as it is.
     pub(super) fn ask_input(&mut self, ctx: &mut Ctx, p: usize, i: &Input) -> Next {
-        if i.player != 1 && usize::from(i.player) != p + 1 {
+        let theirs = i.player == 1 || usize::from(i.player) == p + 1;
+        if !theirs && i.action != Action::Back {
             return Next::Stay;
         }
         let Some(ask) = &self.data.players[p].ask else {

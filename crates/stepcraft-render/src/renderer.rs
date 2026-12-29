@@ -2172,6 +2172,12 @@ impl Frame<'_> {
         self.r.draw.set_clip(rect);
     }
 
+    /// Fade following draws out towards an edge (`None`: stop). See
+    /// [`crate::DrawList::set_fade`].
+    pub fn set_fade(&mut self, fade: Option<crate::Fade>) {
+        self.r.draw.set_fade(fade);
+    }
+
     /// Draw a sprite.
     #[inline]
     pub fn sprite(&mut self, sprite: &Sprite) {

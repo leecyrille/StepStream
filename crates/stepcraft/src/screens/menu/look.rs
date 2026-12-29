@@ -313,22 +313,6 @@ pub struct Line {
 
 /// A profile's name as big as it fits around `cy`: on one line, else over
 /// two, else at the smallest of `two` and cut short.
-pub fn name(
-    frame: &mut Frame<'_>,
-    f: &Fonts,
-    s: &str,
-    x: f32,
-    cy: f32,
-    room: &NameSpace<'_>,
-    color: Color,
-    align: Align,
-) {
-    for l in name_lines(frame, f, s, x, cy, room) {
-        text(frame, f, &l.s, l.x, l.cy, l.px, color, align);
-    }
-}
-
-/// The one or two lines [`name`] draws.
 pub fn name_lines(
     frame: &Frame<'_>,
     f: &Fonts,
@@ -566,6 +550,23 @@ fn spline(p: [[f32; 2]; 4], t: f32) -> [f32; 2] {
 const KEYBOARD_W: f32 = 1.525;
 const GAMEPAD_W: f32 = 46.0 / 32.0;
 const ICON_GAP: f32 = 0.2;
+
+/// The one picture for what a profile is for: a dance pad or the arrow keys.
+/// Guest has none, it plays on anything.
+pub fn side_icon(l: &Launcher) -> Option<Kind> {
+    (!l.guest()).then_some(match l.play_style {
+        PlayStyle::Pad => Kind::Pad,
+        PlayStyle::Keyboard => Kind::ArrowKeys,
+    })
+}
+
+/// How wide a [`side_icon`] is, `h` tall.
+pub fn side_icon_w(kind: Kind, h: f32) -> f32 {
+    match kind {
+        Kind::Pad => h,
+        _ => h * 1.47,
+    }
+}
 
 /// A controller's picture around `c`, `h` tall and up to one and a half
 /// times as wide: a dance pad, a game controller, an arcade stick, or the

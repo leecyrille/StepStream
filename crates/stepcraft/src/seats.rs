@@ -78,6 +78,8 @@ pub struct Seats {
     pub choosing: bool,
     /// A place lost its last controller in this frame.
     pub lost: bool,
+    /// Controllers whose Back is down as P1's, a bit for each.
+    backs: u16,
 }
 
 impl Seats {
@@ -193,6 +195,32 @@ impl Seats {
         all.position(|s| s.who.backend_id == id && s.who.part == part)
     }
 
+    /// Leaves what the players press. Of a controller that presses for
+    /// itself only Back stays, as P1's, and the release of a Start or Back
+    /// from the player select: a screen that never sees it takes the button
+    /// for held, and would quit.
+    fn own_only(&mut self, inputs: &mut Vec<Input>) {
+        inputs.retain_mut(|i| {
+            if i.player < FIRST {
+                return true;
+            }
+            let bit = 1 << (i.player - FIRST).min(15);
+            if i.action == Action::Back {
+                if i.pressed {
+                    self.backs |= bit;
+                }
+                if self.backs & bit != 0 {
+                    i.player = 1;
+                }
+                if !i.pressed {
+                    self.backs &= !bit;
+                }
+                return true;
+            }
+            i.action == Action::Start && !i.pressed
+        });
+    }
+
     /// What each player plays on, for the sides of a profile.
     pub fn hands(&self, mode: PlayMode) -> [Option<PlayStyle>; 4] {
         let mut out = [None; 4];
@@ -235,8 +263,9 @@ impl Ctx {
         self.seats.lost && self.waiting_place().is_some()
     }
 
-    /// Start on a spare controller takes the place that waits for one. Takes
-    /// the presses of spare controllers out of `inputs`, unless they choose.
+    /// Start on a spare controller takes the place that waits for one. Its
+    /// Back counts as P1's: Esc has to get out also then. Takes its other
+    /// presses out of `inputs`, unless they choose.
     pub fn seat_input(&mut self, inputs: &mut Vec<Input>) {
         if self.seats.choosing {
             return;
@@ -254,7 +283,7 @@ impl Ctx {
                 self.seats.list[k].place = Some(place);
             }
         }
-        inputs.retain(|i| i.player < FIRST);
+        self.seats.own_only(inputs);
     }
 
     /// The card about an unplugged controller, over any screen.
@@ -357,6 +386,37 @@ pub(crate) mod tests {
         assert_eq!(s.waiting(), None);
         assert_eq!(s.list[0].place, Some(1));
         assert_eq!(s.list.len(), 4);
+    }
+
+    #[test]
+    fn back_gets_out_and_is_let_go_again() {
+        let press = |player, action, pressed| Input {
+            player,
+            side: 0,
+            action,
+            pressed,
+            time: 0.0,
+            age: 0.0,
+            mouse: false,
+        };
+        let mut s = Seats::default();
+        let mut left = |all: &[Input]| -> Vec<(u8, Action, bool)> {
+            let mut all = all.to_vec();
+            s.own_only(&mut all);
+            all.iter()
+                .map(|i| (i.player, i.action, i.pressed))
+                .collect()
+        };
+        let (back, start) = (Action::Back, Action::Start);
+        // Pressed in the player select, let go on the screen after it.
+        let up = [press(6, back, false), press(6, start, false)];
+        assert_eq!(left(&up), [(6, back, false), (6, start, false)]);
+        // A spare one's, while a place waits.
+        let down = [press(6, back, true), press(6, start, true)];
+        assert_eq!(left(&down), [(1, back, true)]);
+        assert_eq!(left(&up[..1]), [(1, back, false)]);
+        let arrows = [press(7, Action::Left, true), press(2, Action::Left, true)];
+        assert_eq!(left(&arrows), [(2, Action::Left, true)]);
     }
 
     #[test]

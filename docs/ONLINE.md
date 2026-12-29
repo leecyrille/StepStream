@@ -162,6 +162,9 @@ for a chart's text once, the first time anybody plays it, and checks it against 
   question is open, so other PCs get the play on the right side.
 - **Not ranked:** paused songs, songs left early, a level or speed changed on the way (also by "Drop level"
   when life runs out), mods that change the chart, Guest, practice, training, autoplay.
+  For a player on the leaderboards Results says why ("NOT RANKED · PAUSED"), and the pause card says that paused
+  songs don't go there (Lee, Dec 28, looked for a place on the song wheel after a paused song). On the PC a best without
+  a pause goes first too (docs/SPEC.md "Scores").
 - Without a connection a play waits in `<config>/online/queue/` and is sent later. The same
   presses never count twice. A song never waits for the network.
 
