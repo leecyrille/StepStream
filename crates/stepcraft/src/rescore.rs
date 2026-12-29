@@ -288,7 +288,7 @@ impl Logged {
 /// Every play in the log that was saved, under the names and sides of today.
 fn read_logs(store: &ConfigStore) -> Vec<Logged> {
     let mut logged: Vec<Logged> = Vec::new();
-    for path in moments::log_files(store.dir()) {
+    for path in moments::log_files(store) {
         match std::fs::read_to_string(&path) {
             Ok(text) => logged.extend(text.lines().filter_map(read)),
             Err(e) => log::warn!("can't read {}: {e}", path.display()),

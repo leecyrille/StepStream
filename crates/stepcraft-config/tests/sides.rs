@@ -436,6 +436,47 @@ fn held_results_are_written_together() {
     }
 }
 
+/// The pause before writing ends when somebody needs the files, or quits.
+#[test]
+fn results_waiting_to_be_written_are_written_when_needed() {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::time::Duration;
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = ConfigStore::open_with_platform(dir.path(), "windows").unwrap();
+    let path = s.path(stepcraft_config::ConfigFile::Profile);
+    let before = std::fs::read(&path).unwrap();
+    let logs = std::sync::Arc::new(AtomicU32::new(0));
+    let hour = Duration::from_secs(3600);
+    for n in 1..=2 {
+        let logs = logs.clone();
+        s.hold_results();
+        s.record_play("P/a").unwrap();
+        s.write_results_after(hour, move || {
+            logs.fetch_add(1, Ordering::SeqCst);
+        })
+        .unwrap();
+        // The second song's results have the first one's written.
+        assert_eq!(s.reload_if_changed().unwrap(), []);
+        if n == 1 {
+            assert_eq!(std::fs::read(&path).unwrap(), before);
+        }
+    }
+    assert_eq!(logs.load(Ordering::SeqCst), 1);
+    s.wait_for_results();
+    assert_eq!(logs.load(Ordering::SeqCst), 2);
+    assert_ne!(std::fs::read(&path).unwrap(), before);
+
+    s.write_results_after(hour, {
+        let logs = logs.clone();
+        move || {
+            logs.fetch_add(1, Ordering::SeqCst);
+        }
+    })
+    .unwrap();
+    drop(s);
+    assert_eq!(logs.load(Ordering::SeqCst), 3);
+}
+
 /// Results that can't be written are reported, and written once they can be.
 #[test]
 fn results_that_cannot_be_written_are_kept() {

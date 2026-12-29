@@ -7,7 +7,7 @@
 //! `timing-scores.json`. That file can be deleted at any time: the game makes
 //! it again from the play log.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -56,12 +56,7 @@ impl TimedScores {
     }
 
     pub(crate) fn save(&self, dir: &Path) -> Result<()> {
-        let (path, text) = self.file(dir);
-        crate::atomic_write(&path, &text)
-    }
-
-    /// The file and what goes into it.
-    pub(crate) fn file(&self, dir: &Path) -> (PathBuf, Vec<u8>) {
-        (dir.join(FILE), serde_json::to_vec(self).unwrap_or_default())
+        let text = serde_json::to_vec(self).unwrap_or_default();
+        crate::atomic_write(&dir.join(FILE), &text)
     }
 }

@@ -2217,10 +2217,11 @@ song is over, while its last 1.5 s are shown, a thread decodes the banner for th
 GB, Linux sometimes drops the results' parts of the program during a song with a video, and they come back from the SD
 card in that frame. Reading the whole program file ahead (24 MB, 0.9 s) isn't worth it: that stopped the picture for
 50 to 150 ms in 9 of 10 songs, a second before the results. What a play changes in the profile is written once, not
-once for each change (`ConfigStore::hold_results`): three files instead of six for one player. A thread does that,
-because each file waits for the disk (120 ms together on a Raspberry Pi's SD card). Whatever reads or writes these
-files in the game waits until it is done, and so does quitting. The debug log says how long opening the results took,
-and what saving them kept the picture waiting.
+once for each change (`ConfigStore::hold_results`): three files instead of six for one player. A thread does that and
+writes the play log, a second after the results opened: on a Raspberry Pi's SD card it takes 120 ms, and at the moment
+they open the card is needed for the parts of the program (written right away, on a thread or not, it made that frame
+longer). Whatever reads or writes these files in the game has them written at once and waits for it, and so does
+quitting. The debug log says how long opening the results took, and what handing them over to be saved took.
 
 **Sound buffer** (Dec 29): "Buffer" in the settings is the driver's default unless a size is picked, but 1024 frames
 (21 ms) on small boards. PipeWire gives the game 512, and two of them are all that is ready at any time: on a

@@ -171,7 +171,7 @@ impl History {
             })
             .collect();
         let windows = rules.windows.clone();
-        let files = moments::log_files(ctx.store.dir());
+        let files = moments::log_files(&ctx.store);
         let names = ctx.store.launchers().clone();
         let (tx, rx) = mpsc::channel();
         let run = move || {
