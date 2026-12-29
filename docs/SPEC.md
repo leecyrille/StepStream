@@ -1747,15 +1747,19 @@ between:
 - Three more are for Beowulf's Last Fight (Lee, Dec 28: "the dragon should violently thrash, attack, and blow fire, with cool
   looking visualizer colors on its scales and the fire should look like some kind of cool visualizer effect for fire").
   **Dragon wakes** opens one huge eye, then burns the farms. **Dragon fight** breathes and lunges on "Swing", "Burn", "Down"
-  and "Run", and opens the eye again on "Who will stand with me?". **Dragon falls** walks through the wall of fire, spits
-  poison, takes the knife and burns to embers. They are one drawing with three stories, all in seconds from when they
-  appear, so they fit that song's words. The workout version uses them too. The body stays black: the scales and the
-  fire carry the light. Every beat throws the head to the other side on a spring, and sends a wave of colour down the scales.
+  and "Run", and opens the eye again on "Who will stand with me?". **Dragon falls** walks through the wall of fire,
+  bites, takes the knife and burns to embers. They are one drawing with three stories, all in seconds from when they
+  appear, so they fit that song's words. The workout version uses them too. Every beat throws the head to the other side on a spring, and sends a wave
+  of ember light down the scales. The dragon is black and red like the song's picture (Lee, Dec 29: "make the dragon black and red
+  like the logo too", instead of the many colours it had first): black scales, light from blood red to ember, pale fangs, dark red
+  smoke. When it comes at you it is turned half to the side with its jaws torn open, also like that picture ("make it look scary
+  like the logo"); seen straight from the front it looked like a goat. Its lower jaw turns round the corner of the mouth, and red smoke stands behind the head, or
+  black on black would hide it.
 - The dragon's fire is a fluid made of the last frame. The picture that is fed back holds values (heat, light on the scales, hue),
   not colours. The warp shader moves the heat up, round its own slopes and along the breath, cools it, and lights it again at
-  the dragon's edges and in its throat. The comp shader turns heat into black, red, orange, yellow and white. No preset of anyone else was copied.
+  the dragon's edges and in its throat. The comp shader turns heat into black smoke, red, orange and yellow. No preset of anyone else was copied.
   Its eyes (Lee, Dec 28: "look like eyes, but with some teal flames inside them", aggressive) are drawn in the comp shader, on top, so the
-  fluid can't smear them: a slanted lid under a brow of spikes, and a slit pupil that narrows when it strikes. Teal is for the eyes alone, the scales leave it out.
+  fluid can't smear them: a slanted lid under a brow of spikes, and a slit pupil that narrows when it strikes. Teal is for the eyes alone.
   In a software renderer a frame costs as much as Cthulhu (61 to 69 ms against 62 ms, Dec 28); not measured on a real graphics chip.
 - The Emma's two and the dragon are not 3D scenes but pictures of a sculpture, so they cost far less than the trains: light from the left, from the right, from above and from its
   own eyes or lamps are separate channels, plus outline and depth. The shader mixes the lights live, turns the head by its depth,
