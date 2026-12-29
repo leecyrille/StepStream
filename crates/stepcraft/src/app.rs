@@ -1715,6 +1715,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
     log::info!("config in {}", store.dir().display());
     crate::moments::measure_saved(&mut store);
     crate::rescore::fill_saved(&mut store);
+    crate::rescore::mark_paused(&mut store);
 
     // Validate --profile / --mode early.
     let mut presets = Vec::new();

@@ -47,6 +47,38 @@ impl GameplayScreen {
             .collect()
     }
 
+    /// Why player `i`'s song wasn't sent, to say so on Results: Lee looked for
+    /// a place on the wheel that a paused song never gets (Dec 28). `unsaved`
+    /// songs say already that they don't count.
+    pub(super) fn not_ranked(&self, ctx: &Ctx, i: usize, unsaved: bool) -> Option<&'static str> {
+        let p = &self.players[i];
+        if unsaved || !self.ranks(ctx, p) {
+            return None;
+        }
+        if !p.replay.pauses.is_empty() {
+            Some("PAUSED")
+        } else if p.dropped_to.is_some() || !p.changes.is_empty() {
+            Some("LEVEL CHANGED")
+        } else if self.tempo.changed() {
+            Some("SPEED CHANGED")
+        } else {
+            None
+        }
+    }
+
+    /// Someone here would go on the leaderboards with this song.
+    pub(super) fn ranks_someone(&self, ctx: &Ctx) -> bool {
+        self.practice.is_none() && !self.autoplay && self.players.iter().any(|p| self.ranks(ctx, p))
+    }
+
+    fn ranks(&self, ctx: &Ctx, p: &Player) -> bool {
+        let account = ctx.online.account(&p.preset.name);
+        ctx.online.on()
+            && !p.preset.guest()
+            && !p.mods.changes_difficulty()
+            && account.is_some_and(|a| a.ranks())
+    }
+
     /// The songs that aren't ranked, for the people who made them: which
     /// steps trip players (docs/ONLINE.md "Songs that aren't ranked").
     /// `left`: the song time it was left at.
