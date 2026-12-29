@@ -9,19 +9,20 @@ At the right is the RAM: how much less memory was free in the song than before t
 from pathlib import Path
 
 NO_VISUALIZER = "N/A, has no visualizer"
+NOT_LOADED = "N/A, didn't finish loading"
 # game: [(what is behind the arrows, (average fps, 1% low, MB of RAM) or why there is no result), ...], no frame limit, each game at its best
 SIZES = {
     "1080p": {
-        "StepStream": [("Picture", (161.7, 73.6, 215)), ("Video", (126.2, 52.6, 377)), ("Visualizer", (149.8, 60.8, 193))],
-        "OutFox": [("Picture", (49.7, 33.3, 1217)), ("Video", (39.8, 23.1, 1256)), ("Visualizer", "N/A, none during songs")],
-        "ITGmania": [("Picture", (50.2, 36.8, 177)), ("Video", (27.4, 23.6, 284)), ("Visualizer", NO_VISUALIZER)],
-        "StepMania": [("Picture", (48.8, 37.1, 202)), ("Video", "N/A, ran out of memory"), ("Visualizer", NO_VISUALIZER)],
+        "StepStream": [("Picture", (159.8, 69.1, 190)), ("Video", (121.5, 43.0, 297)), ("Visualizer", (149.3, 55.6, 184))],
+        "OutFox": [("Picture", NOT_LOADED), ("Video", NOT_LOADED), ("Visualizer", "N/A, none during songs")],
+        "ITGmania": [("Picture", (47.2, 34.4, 174)), ("Video", (26.5, 18.9, 274)), ("Visualizer", NO_VISUALIZER)],
+        "StepMania": [("Picture", (47.5, 27.9, 209)), ("Video", "N/A, ran out of memory"), ("Visualizer", NO_VISUALIZER)],
     },
     "720p": {
-        "StepStream": [("Picture", (302.6, 155.2, 180)), ("Video", (232.4, 86.8, 335)), ("Visualizer", (286.8, 134.9, 157))],
-        "OutFox": [("Picture", (101.9, 65.8, 479)), ("Video", (76.4, 47.4, 494)), ("Visualizer", "N/A, none during songs")],
-        "ITGmania": [("Picture", (92.3, 69.7, 129)), ("Video", (43.4, 30.1, 194)), ("Visualizer", NO_VISUALIZER)],
-        "StepMania": [("Picture", (83.6, 61.5, 128)), ("Video", "N/A, ran out of memory"), ("Visualizer", NO_VISUALIZER)],
+        "StepStream": [("Picture", (296.3, 128.2, 153)), ("Video", (214.9, 56.1, 253)), ("Visualizer", (276.9, 96.7, 137))],
+        "OutFox": [("Picture", NOT_LOADED), ("Video", NOT_LOADED), ("Visualizer", "N/A, none during songs")],
+        "ITGmania": [("Picture", (89.4, 53.9, 131)), ("Video", (40.0, 21.5, 234)), ("Visualizer", NO_VISUALIZER)],
+        "StepMania": [("Picture", (80.1, 46.3, 126)), ("Video", "N/A, ran out of memory"), ("Visualizer", NO_VISUALIZER)],
     },
 }
 # per game: (1% low, the rest up to the average). The rest is dark on both pages, for light numbers.
@@ -61,7 +62,7 @@ def draw(size, games, name, t):
                 average, low = (v * px for v in result[:2])
                 strong, rest = COLORS[game]
                 bars += [f'<rect x="{X0}" y="{y}" width="{w:.1f}" height="{BAR}" rx="4" fill="{c}"/>' for w, c in ((average, rest), (low, strong))]
-                bars.append(number(X0 + 10, y + 15.5, "1% ", result[1], "", "#fff" if game == "StepStream" else "#111"))
+                bars.append(number(X0 + 10, y + 15.5, "1% " if low > 55 else "", result[1], "", "#fff" if game == "StepStream" else "#111"))
                 # The average is in the darker part where it has room, otherwise behind the bar.
                 inside = average - low > 110
                 bars.append(number(X0 + average + (-10 if inside else 8), y + 15.5, "AVG ", result[0], " FPS", "#fff" if inside else t["ink"], "end" if inside else "start"))
@@ -77,7 +78,7 @@ def draw(size, games, name, t):
          'font-family="-apple-system,BlinkMacSystemFont,\'Segoe UI\',\'Noto Sans\',Helvetica,Arial,sans-serif">',
          f'<rect x=".5" y=".5" width="{W - 1}" height="{h - 1}" rx="12" fill="{t["bg"]}" stroke="{t["edge"]}"/>',
          text(LEFT, 48, title, t["ink"], 24, 700),
-         text(LEFT, 74, "4 GB of RAM, overclocked to 2.1 GHz (graphics 750 MHz), Batocera 43.1.", t["soft"], 15),
+         text(LEFT, 74, "Limited to 1 GB of RAM, overclocked to 2.1 GHz (graphics 750 MHz), Batocera 43.1.", t["soft"], 15),
          *bars,
          "</svg>"]
     out = Path(__file__).resolve().parents[2] / "docs" / "charts" / f"pi4-compare-{'' if size == '1080p' else size + '-'}{name}.svg"
