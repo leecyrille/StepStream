@@ -4540,7 +4540,7 @@ struct Hits {
 
 /// A cleared chart's grade along the foot of its level chip `r`: small white
 /// letters on the dark of the face strip, a gold FC after a full combo, and the
-/// pause bars when the song was paused.
+/// pause sign when the song was paused.
 /// The level stays where it is, so rows with and without one line up.
 fn draw_badge(ctx: &Ctx, frame: &mut Frame<'_>, b: &Badge, r: Rect, s: f32, al: f32) {
     let font = ctx.fonts.heavy;
