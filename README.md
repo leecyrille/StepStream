@@ -273,7 +273,7 @@ full performance, because that makes them up to about twice as fast.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts/pi4-compare-dark.svg">
-  <img src="docs/charts/pi4-compare-light.svg" alt="Bar chart of frame rates on a Raspberry Pi 4 at 1920x1080 with no frame limit: each game with a picture, a video and a visualizer. The same numbers are in the table below." width="100%">
+  <img src="docs/charts/pi4-compare-light.svg" alt="Bar chart of frame rates on a Raspberry Pi 4 limited to 1 GB at 1920x1080 with no frame limit: each game with a picture, a video and a visualizer. The same numbers are in the table below." width="100%">
 </picture>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts/pi4-compare-720p-dark.svg">
@@ -285,46 +285,40 @@ full performance, because that makes them up to about twice as fast.
 
 Average fps with no frame limit, and the 1% low (the average over the slowest 1% of the frames) after the slash:
 
-| Each game at its best | StepStream | OutFox | ITGmania | StepMania |
+| Pi 4 limited to 1 GB, each game at its best | StepStream | OutFox | ITGmania | StepMania |
 |---|---|---|---|---|
-| 1920x1080, still picture | 162 / 74 | 50 / 33 | 50 / 37 | 49 / 37 |
-| 1920x1080, video | 126 / 53 | 40 / 23 | 27 / 24 | out of memory |
-| 1920x1080, visualizer | 150 / 61 | | | |
-| 1280x720, still picture | 303 / 155 | 102 / 66 | 92 / 70 | 84 / 62 |
-| 1280x720, video | 232 / 87 | 76 / 47 | 43 / 30 | out of memory |
-| 1280x720, visualizer | 287 / 135 | | | |
-| RAM at 1920x1080, still picture | 215 MB | 1,217 MB | 177 MB | 202 MB |
-| RAM at 1920x1080, video | 377 MB | 1,256 MB | 284 MB | out of memory |
-| RAM at 1920x1080, visualizer | 193 MB | | | |
-| RAM at 1280x720, still picture | 180 MB | 479 MB | 129 MB | 128 MB |
-| RAM at 1280x720, video | 335 MB | 494 MB | 194 MB | out of memory |
-| RAM at 1280x720, visualizer | 157 MB | | | |
+| 1920x1080, still picture | 160 / 69 | didn't finish loading | 47 / 34 | 48 / 28 |
+| 1920x1080, video | 122 / 43 | didn't finish loading | 27 / 19 | out of memory |
+| 1920x1080, visualizer | 149 / 56 | | | |
+| 1280x720, still picture | 296 / 128 | didn't finish loading | 89 / 54 | 80 / 46 |
+| 1280x720, video | 215 / 56 | didn't finish loading | 40 / 22 | out of memory |
+| 1280x720, visualizer | 277 / 97 | | | |
+| RAM at 1920x1080, still picture | 190 MB | | 174 MB | 209 MB |
+| RAM at 1920x1080, video | 297 MB | | 274 MB | out of memory |
+| RAM at 1920x1080, visualizer | 184 MB | | | |
+| RAM at 1280x720, still picture | 153 MB | | 131 MB | 126 MB |
+| RAM at 1280x720, video | 253 MB | | 234 MB | out of memory |
+| RAM at 1280x720, visualizer | 137 MB | | | |
 
-With the settings they come with, on average (StepStream's are the ones above):
-
-| As installed | OutFox | ITGmania | StepMania |
-|---|---|---|---|
-| 1920x1080, still picture | 25 | 27 | 22 |
-| 1920x1080, video | 20 | 20 | out of memory |
-| 1280x720, still picture | 63 | 51 | 41 |
-| 1280x720, video | 46 | 29 | out of memory |
+With all 4 GB of the Pi's RAM, OutFox ran at 50 fps with a picture and 40 with a video at 1920x1080, and at 102 and 76 at 1280x720.
 
 </details>
 
 <details>
 <summary>How we tested</summary>
 
-On December 28, 2026:
+On December 29, 2026:
 
-- **Same song for all:** Useful Engine on autoplay for 30 seconds, nearly always three times, at the same arrow speed.
+- **Same song for all:** Useful Engine on autoplay for 30 seconds, three times, at the same arrow speed.
 - **RAM:** how much less memory was free during the song than before the game started, with graphics and everything the game
-  starts to play a video. StepStream's was measured with a test build from the same day, and ITGmania's and StepMania's with the
-  CPU at its normal setting.
+  starts to play a video.
+- **1 GB:** our Pi has 4 GB. We limited it to 1 GB, and haven't tried a real 1 GB board. OutFox didn't reach its title screen
+  there in six tries, and most of those were stopped after 10 to 30 seconds.
 - **Overclocked Pi:** a stock Pi 4 runs at 1.5 or 1.8 GHz, and we haven't tested that. Ours has no fan and never slowed down from heat.
 - **Our own game:** we make StepStream and tuned it on this very Pi. It keeps the CPU from slowing down by itself, so we left
   Batocera's power mode alone for it.
 - **Different looks:** each game used its own theme, so they don't draw exactly the same things.
-- **Versions:** StepStream 20261228_1826; OutFox alpha 0.5.0 pre-043, its official Pi build; ITGmania
+- **Versions:** StepStream 20261228_2314; OutFox alpha 0.5.0 pre-043, its official Pi build; ITGmania
   1.3.0 and StepMania 5.1.0 (source of November 8, 2026), which have no Pi build, so we compiled them from their official source.
 
 </details>
