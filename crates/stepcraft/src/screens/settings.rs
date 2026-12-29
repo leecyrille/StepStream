@@ -604,7 +604,11 @@ impl SettingsScreen {
                 ),
                 row(
                     RowId::Resolution,
-                    "Resolution",
+                    if crate::app::full_screen_follows_setting(&m) {
+                        "Resolution"
+                    } else {
+                        "Window size"
+                    },
                     v(m.video.resolution.to_string()),
                 ),
                 row(

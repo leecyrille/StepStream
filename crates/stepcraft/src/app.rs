@@ -1672,15 +1672,21 @@ fn set_fullscreen_size(
     }
 }
 
+/// Whether the resolution setting counts in full screen too, not only for the
+/// size of a window (docs/SPEC.md "Interface resolution").
+pub fn full_screen_follows_setting(machine: &stepcraft_config::MachineSettings) -> bool {
+    cfg!(target_os = "linux")
+        && (machine.video.quality == stepcraft_config::Quality::Low
+            || stepcraft_config::on_small_board())
+}
+
 /// The smaller display mode for [`set_fullscreen_size`]; `None`: the
 /// display's own size.
 fn low_tier_mode(
     window: &sdl3::video::Window,
     machine: &stepcraft_config::MachineSettings,
 ) -> Option<sdl3::video::DisplayMode> {
-    if machine.video.quality != stepcraft_config::Quality::Low
-        && !stepcraft_config::on_small_board()
-    {
+    if !full_screen_follows_setting(machine) {
         return None;
     }
     let display = window.get_display().ok()?;

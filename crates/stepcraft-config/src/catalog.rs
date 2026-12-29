@@ -581,7 +581,7 @@ pub(crate) const MACHINE: &[Desc] = &[
             format: Some("WIDTHxHEIGHT, e.g. 1920x1080"),
             nullable: false,
         },
-        "Render resolution.",
+        "Size of the window when the game isn't full screen. Full screen draws at the display's own size, except on Linux on the low quality tier or a Raspberry Pi 4 or older, where this is the most it draws at.",
     ),
     d(
         "video.quality",
