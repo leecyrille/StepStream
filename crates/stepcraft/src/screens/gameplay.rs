@@ -2765,14 +2765,13 @@ impl GameplayScreen {
         }
     }
 
-    /// What the results need from the disk, read while the song's last
+    /// The results' picture, decoded while the song's last
     /// moment is shown.
     fn prepare_results(&mut self) {
         if let Some(p) = super::results::banner_path(&self.meta) {
             self.pictures
                 .load(Picture::Results, p, super::results::BANNER);
         }
-        crate::memory::read_program();
     }
 
     /// Uploads a picture that was loading, at most one a frame.

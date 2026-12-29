@@ -2213,11 +2213,12 @@ its text until the picture is there. The debug log (`RUST_LOG=stepcraft=debug`) 
 more that says where the time went, and one for what opening a song took.
 
 The end of a song (Dec 28): the results open in one frame, so what takes long is done before or beside it. Once the
-song is over, while its last 1.5 s are shown, a thread decodes the banner for the results, and with little memory
-another reads the game's program file: Linux had dropped the results' parts of it on a Raspberry Pi 4 with 1 GB, and the
-picture stood still for up to 350 ms. What a play changes in the profile is written once, not once for each change
-(`ConfigStore::hold_results`): three files instead of six for one player, and each waits for the disk. The debug log
-says how long saving and opening the results took.
+song is over, while its last 1.5 s are shown, a thread decodes the banner for the results. On a Raspberry Pi 4 with 1
+GB, Linux sometimes drops the results' parts of the program during a song with a video, and they come back from the SD
+card in that frame. Reading the whole program file ahead (24 MB, 0.9 s) isn't worth it: that stopped the picture for
+50 to 150 ms in 9 of 10 songs, a second before the results. What a play changes in the profile is written once, not
+once for each change (`ConfigStore::hold_results`): three files instead of six for one player, and each waits for the
+disk. The debug log says how long saving and opening the results took.
 
 The log names the size, format and presentation mode of the pictures the display really gets ("pictures for the
 display"), at the start and when they change. At 4K without a limit on an RTX 2080 Ti the same game runs at about 1,450
