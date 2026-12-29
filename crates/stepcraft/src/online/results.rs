@@ -54,6 +54,10 @@ pub struct Best {
     pub timing: String,
     pub key: ScoreKey,
     pub score: stepcraft_config::Score,
+    /// [`stepcraft_config::Score::paused`], out here because a PC with an
+    /// older version of the game takes nothing it doesn't know in there.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub paused: bool,
 }
 
 /// An item as it is sent. Not `json!(item)`: that turns every short number (an
@@ -110,7 +114,11 @@ pub fn news(p: &Profile, name: &str, sent: &mut Sent) -> Vec<Item> {
             .map(|e| Best {
                 timing: timing.key().into(),
                 key: e.key.clone(),
-                score: e.score.clone(),
+                paused: e.score.paused,
+                score: stepcraft_config::Score {
+                    paused: false,
+                    ..e.score.clone()
+                },
             })
             .collect()
     };
@@ -180,7 +188,8 @@ pub fn take_in(p: &mut Profile, name: &str, item: Item, sent: &mut Sent) {
         d.skill.insert(at, play);
     }
     trim_skill_plays(&mut d.skill);
-    for b in item.scores {
+    for mut b in item.scores {
+        b.score.paused |= b.paused;
         let Some(timing) = JudgeTiming::from_key(&b.timing) else {
             continue;
         };
@@ -301,6 +310,16 @@ mod tests {
         let n = send(&a, "C450", &mut sa);
         assert_eq!((n.len(), n[0].plays, n[0].skill.len()), (1, 1, 1));
         take_in(&mut b, "Lee", n[0].clone(), &mut sb);
+        assert_eq!(best(&mut b, "Lee"), 90.0);
+        // Paused: it arrives as that, and doesn't replace the best.
+        let mut n = n[0].clone();
+        n.scores = n.scores.into_iter().take(1).collect();
+        n.scores[0].paused = true;
+        n.scores[0].score.percent = 99.0;
+        assert!(serde_json::to_string(&n)
+            .unwrap()
+            .contains(r#""paused":true"#));
+        take_in(&mut b, "Lee", n, &mut sb);
         assert_eq!(best(&mut b, "Lee"), 90.0);
     }
 

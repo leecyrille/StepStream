@@ -286,6 +286,10 @@ pub struct Score {
     /// Music rate, on rate-mod scores ([`ScoreKey::rate_mod`]), e.g. 1.2.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub music_rate: Option<f32>,
+    /// The song was paused on the way: it isn't ranked online, and only a
+    /// best while there is none without a pause (Lee, Dec 28).
+    #[serde(skip_serializing_if = "is_false")]
+    pub paused: bool,
     /// Unix seconds when achieved.
     pub achieved: u64,
 }
@@ -329,12 +333,14 @@ impl ScoreOutcome {
 const RATE_POINTS: f64 = 30.0;
 
 impl Score {
-    /// True if `self` beats `other`: a pass beats a fail, then higher
+    /// True if `self` beats `other`: one without a pause beats a paused one
+    /// whatever they are (it is the one that counts online), then a pass beats a fail, then higher
     /// percent. Between scores at different music rates (the "other speed"
     /// best, [`ScoreKey::rate_mod`]) the faster one gets a head start, so 90%
     /// at 120% beats 95% at 80%.
     pub fn beats(&self, other: &Score) -> bool {
-        (!self.failed, self.worth()) > (!other.failed, other.worth())
+        let rank = |s: &Score| (!s.paused, !s.failed, s.worth());
+        rank(self) > rank(other)
     }
 
     /// The percent with the music rate counted in: [`RATE_POINTS`] per
@@ -774,6 +780,27 @@ mod tests {
             ..at(90.0, 1.5)
         };
         assert!(at(70.0, 0.8).beats(&failed));
+    }
+
+    #[test]
+    fn a_paused_song_is_only_a_best_without_another() {
+        let at = |percent: f64, paused: bool| Score {
+            percent,
+            paused,
+            ..Score::default()
+        };
+        let mut p = stepmania();
+        let key = ScoreKey::default();
+        let mut add = |s: Score| p.record_score("Lee", key.clone(), s).new_best;
+        assert!(add(at(80.0, true)));
+        assert!(add(at(85.0, true)));
+        assert!(add(at(70.0, false)), "lower, but without a pause");
+        assert!(!add(at(99.0, true)));
+        assert_eq!(p.best_for("Lee", &key), Some(&at(70.0, false)));
+        // Only a paused one is marked in the file.
+        let text = |s| toml::to_string(&s).unwrap();
+        assert!(!text(at(70.0, false)).contains("paused"));
+        assert!(text(at(70.0, true)).contains("paused = true"));
     }
 
     #[test]

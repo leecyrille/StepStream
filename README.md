@@ -89,6 +89,7 @@ same projectM visualizer on its own, full screen, reacting to whatever your PC i
 2. Optional: add more songs. Unzip song packs into `%APPDATA%\STEPcraft\config\Songs`, or point StepStream at your existing StepMania, ITGmania or OutFox `Songs` folder in Settings > Songs. [Where to find song packs](docs/SONGS.md).
 3. Double-click **StepStream Unlocked** in the folder the first time to reach Settings (controls, song folders, audio offset). **StepStream Locked** is for everyday play: presets only, nothing to break. **StepStream 1 Pad + Profiles** and **2 Pads + Profiles** are like Unlocked, without what needs more pads. The **StepStream Kiosk** ones are for a public cabinet (see [Kiosk for a cabinet](#kiosk-for-a-cabinet)). Optionally run `stepcraft.exe shortcuts` to put them all in the Start menu and on the desktop. (Releases before 0.2.0 have no launchers: run `stepcraft.exe --unlocked`.)
 4. Plug in a dance pad and play. Keyboard: arrows or WASD to step, Enter is Start, Esc is Back.
+   Need a pad? Good dance pads are still being made. The one we play on is from [L-TEK](https://www.iamats.com/shop/). [StepManiaX](https://shop.steprevolution.com/) and [Cobalt Flux](https://cobaltflux.org/collections/cobalt-flux-pads) are well known too, but often sold out.
 
 For the music visualizer, add MilkDrop presets (`.milk` files, for example projectM's
 [Cream of the Crop](https://github.com/projectM-visualizer/presets-cream-of-the-crop) pack) to

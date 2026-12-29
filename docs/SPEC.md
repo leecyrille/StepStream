@@ -259,6 +259,20 @@ INTERVALS, that start a Nonstop run playing only that group's songs (Lee, Dec 20
 "continuous mode within the groups"); not shown while searching.
 Song cache built once and saved to disk so the wheel opens instantly.
 
+### Long chart lists
+The selected song's charts, easiest first: 6 rows, or 5 with 3-4 players. With more charts than
+that the list says so by its looks alone (Lee, Dec 28: "show that there are more, AND show a
+scroll bar", "don't literally say with text there's more"):
+- The row at an end with more is cut off and fades out over whatever is behind it
+  (`Frame::set_fade`). In the middle of a long list both ends do that.
+- A scroll bar at the right of the rows is lit where the whole rows are in the full list. A click
+  in it, or a drag along it, picks the chart there (player 1's), as Up/Down would. A click on a
+  cut-off row picks that chart and brings it in whole.
+- The list follows the picked charts, which always show whole. Players' picks too far apart for
+  one stretch: theirs and the easiest others, a wider gap where charts are left out, and a scroll
+  bar lit in several places.
+Code: `ChartList` in `screens/wheel.rs`.
+
 ### Suggested songs
 Lee (Dec 20): above RANDOM at the top of every song list sit four suggested songs,
 picked like Results' Up Next (`screens/upnext.rs`): Comfy, Solid, Solid and Spicy for
@@ -1224,8 +1238,15 @@ is yours). The score is the in-game one, percent × 1,000,000 in steps of 10 ("8
 worked out from the saved percent, so older bests have it too. In 1P it sits under the
 percent; with more players it ends the BEST line, and RECORD shows it only where the name
 still fits. With 3-4 players the banner and a full chart list are lower so both rows of
-boxes stay above the footer, and a song with more charts than the list holds always shows
-every player's pick. A BEST too long for its space is drawn smaller, never cut. MCP `scores_get`
+boxes stay above the footer (see "Long chart lists" for one that is too long). A BEST too long for its space is drawn smaller, never cut.
+
+**Paused songs** (Lee, Dec 28: "show a pause in the result", "show your best valid result locally too, unless you only
+have the pause result"): a result without a pause beats any with one, also a lower or a failed one, because it is
+the one that counts on the leaderboards (docs/ONLINE.md "Plays"). A paused result is a best only while a level has no
+other. It then has a small pause sign (`ui::pause_mark`) in the stats box and beside the grade on its row, and RECORD ends in
+"paused". Results tag every paused song. Bests from before are marked once from the play log
+(`rescore::mark_paused`; it knows pauses since Dec 26), and the level gets its best without a pause from there.
+Every play stays in the play log. MCP `scores_get`
 filters by song / style / difficulty / profile and returns `scores` and `records`.
 
 The song rows show the grade too (Lee, Dec 26), quietly: small letters along the foot of

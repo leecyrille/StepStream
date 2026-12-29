@@ -1579,6 +1579,8 @@ impl GameplayScreen {
                     skill_note: None,
                     taught: false,
                     online: None,
+                    not_ranked: None,
+                    paused: !p.replay.pauses.is_empty(),
                     filed: stepcraft_config::Filed {
                         player: p.preset.name.clone(),
                         ..Default::default()
@@ -1935,6 +1937,7 @@ impl GameplayScreen {
                     grade: r.grade.label().to_string(),
                     speed_mod: Some(p.preset.speed_mod.to_string()),
                     music_rate: rate_mod.then_some(r.song_speed as f32),
+                    paused: r.paused,
                     achieved: stepcraft_config::now_unix(),
                 };
                 let key = ScoreKey {
@@ -1973,8 +1976,9 @@ impl GameplayScreen {
             }
             self.send_tries(ctx, &sides, None);
             let sent = self.send_online(ctx, &players);
-            for (r, id) in players.iter_mut().zip(sent) {
+            for (i, (r, id)) in players.iter_mut().zip(sent).enumerate() {
                 r.online = id;
+                r.not_ranked = self.not_ranked(ctx, i, r.unsaved);
             }
         }
         Next::Results(Box::new(ResultsData {
@@ -3216,6 +3220,8 @@ impl GameplayScreen {
             "Changing the song's speed\u{2026}"
         } else if rows > 0.0 && self.picks_unsave() {
             unsaved.as_str()
+        } else if paused && self.ranks_someone(ctx) {
+            "Paused songs don't go on the leaderboards. Back also exits"
         } else if paused {
             "Back also exits"
         } else {
