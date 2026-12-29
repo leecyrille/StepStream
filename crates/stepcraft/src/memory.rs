@@ -117,9 +117,11 @@ pub fn words(gb: u64) -> Words {
 /// stutter. A Raspberry Pi 4 ran at full speed with 37.
 const LOW_MB: u64 = 30;
 
-/// Free memory in MB a video needs to start: it takes about 70 (FFmpeg's and
-/// the graphics chip's part), with [`LOW_MB`] left.
-const VIDEO_MB: u64 = 100;
+/// Free memory in MB a video needs to start: on a Raspberry Pi 4 with 1 GB
+/// it took 31 at most of what [`free_mb`] counts, with [`LOW_MB`] left. The
+/// rest came from the part kept for the display, where programs may go but
+/// the graphics driver can't take any.
+const VIDEO_MB: u64 = 65;
 
 /// Seconds between two looks at the free memory.
 const LOOK_EVERY: f64 = 0.25;
