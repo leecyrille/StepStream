@@ -2714,6 +2714,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
                     }
                     spent.add(&parts);
                 }
+                Err(e @ stepcraft_render::RenderError::OutOfMemory) => return Err(e.into()),
                 Err(e) => log::warn!("frame: {e}"),
             }
             ctx.visualizer.frame_sent();

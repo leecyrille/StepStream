@@ -1,6 +1,7 @@
 //! The wgpu renderer: device setup, textures, the frame API and screenshots.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -150,6 +151,38 @@ struct SurfaceState {
     next: Option<(wgpu::SurfaceTexture, Duration)>,
     config: wgpu::SurfaceConfiguration,
     renewal: Renewal,
+}
+
+/// Whether the graphics driver ran out of memory.
+///
+/// Most of its functions then give up the whole device, and everything after
+/// that fails too. So the game stops with a message instead of a crash.
+#[derive(Debug, Default)]
+struct OutOfMemory(AtomicBool);
+
+impl OutOfMemory {
+    /// An error nobody asked about.
+    fn note(&self, e: &wgpu::Error) {
+        if matches!(e, wgpu::Error::OutOfMemory { .. }) {
+            if !self.0.swap(true, Ordering::Relaxed) {
+                log::error!("the graphics driver ran out of memory: {e}");
+            }
+        } else if !self.seen() {
+            // Like the library does it: a mistake in the game.
+            panic!("graphics error: {e}");
+        }
+    }
+
+    fn seen(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+
+    fn check(&self) -> Result<()> {
+        if self.seen() {
+            return Err(RenderError::OutOfMemory);
+        }
+        Ok(())
+    }
 }
 
 /// When to make the window's pictures anew because the driver calls them
@@ -303,6 +336,7 @@ pub struct Renderer {
     _instance: wgpu::Instance,
     adapter: wgpu::Adapter,
     device: wgpu::Device,
+    memory: Arc<OutOfMemory>,
     queue: wgpu::Queue,
     surface: Option<SurfaceState>,
     window_size: [u32; 2],
@@ -446,6 +480,9 @@ impl Renderer {
             ..Default::default()
         }))
         .map_err(|e| RenderError::Device(e.to_string()))?;
+        let memory = Arc::new(OutOfMemory::default());
+        let watch = memory.clone();
+        device.on_uncaptured_error(Arc::new(move |e| watch.note(&e)));
 
         let atlas_size = config.atlas_size.min(limits.max_texture_dimension_2d);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -561,6 +598,7 @@ impl Renderer {
             _instance: instance,
             adapter,
             device,
+            memory,
             queue,
             surface: None,
             window_size: size,
@@ -719,7 +757,7 @@ impl Renderer {
     /// wait comes after them, in [`Frame::end`](crate::Frame::end), and what
     /// is shown is older by as much.
     pub fn wait_for_display(&mut self) {
-        if !self.config.vsync {
+        if !self.config.vsync || self.memory.seen() {
             return;
         }
         if let Some(s) = self.surface.as_mut().filter(|s| s.next.is_none()) {
@@ -1738,7 +1776,9 @@ impl Renderer {
         let simplify = start.elapsed();
         let letters = self.text.glyphs.pending.len() as u32;
         let start = Instant::now();
+        self.memory.check()?;
         self.upload();
+        self.memory.check()?;
         let mut stats = FrameStats {
             instances: self.draw.instances.len() as u32,
             letters,
@@ -2610,6 +2650,20 @@ impl Frame<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_memory_stops_the_game_without_a_crash() {
+        let source = || Box::new(std::io::Error::other("test"));
+        let m = OutOfMemory::default();
+        assert!(m.check().is_ok());
+        m.note(&wgpu::Error::OutOfMemory { source: source() });
+        assert!(matches!(m.check(), Err(RenderError::OutOfMemory)));
+        // What fails because of it doesn't crash the game either.
+        m.note(&wgpu::Error::Validation {
+            source: source(),
+            description: "a texture that was never made".into(),
+        });
+    }
 
     #[test]
     fn eight_bits_per_colour_come_first() {

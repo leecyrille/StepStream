@@ -21,7 +21,7 @@ use symphonia::core::packet::Packet;
 use symphonia::core::units::{Time, Timestamp};
 
 use crate::error::{AudioError, Result};
-use crate::resample::resample_interleaved;
+use crate::resample::{resample_interleaved, Resampler};
 
 /// A fully decoded, stereo, interleaved sound at a fixed sample rate.
 #[derive(Clone, Debug, PartialEq)]
@@ -76,9 +76,20 @@ impl Sound {
         start: f64,
         length: Option<f64>,
     ) -> Result<Self> {
-        let path = path.as_ref();
-        let (data, channels, rate) = decode_raw(path, start.max(0.0), length)?;
-        Ok(Self::from_interleaved(&data, channels, rate, target_rate))
+        // Never the whole song in `f32`: that takes four times the memory of
+        // what is kept, and a computer with 1 GB hasn't got it.
+        let mut out = Growing::default();
+        let mut resampler: Option<Resampler> = None;
+        let mut put = |f: &[f32]| out.push(f);
+        decode_pieces(path.as_ref(), start.max(0.0), length, |piece, ch, rate| {
+            resampler
+                .get_or_insert_with(|| Resampler::new(2, rate, target_rate))
+                .push(&to_stereo(piece, ch), &mut put);
+        })?;
+        if let Some(r) = resampler {
+            r.finish(&mut put);
+        }
+        Ok(out.done(target_rate))
     }
 
     /// Exactly `length` seconds from `start`, with silence where the file has
@@ -141,6 +152,51 @@ impl Sound {
     }
 }
 
+/// A [`Sound`]'s samples while they come in, before the loudest is known.
+struct Growing {
+    samples: Vec<i16>,
+    /// What 32767 stands for.
+    peak: f32,
+}
+
+impl Default for Growing {
+    fn default() -> Self {
+        Self {
+            samples: Vec::new(),
+            peak: 1.0,
+        }
+    }
+}
+
+impl Growing {
+    fn push(&mut self, new: &[f32]) {
+        const MOST: f32 = i16::MAX as f32;
+        let loudest = new.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        if loudest > self.peak && loudest.is_finite() {
+            // Louder than anything so far: a bit of room, so that this is rare.
+            let peak = loudest * 1.05;
+            let k = self.peak / peak;
+            for s in &mut self.samples {
+                *s = (f32::from(*s) * k).round() as i16;
+            }
+            self.peak = peak;
+        }
+        let scale = MOST / self.peak;
+        self.samples
+            .extend(new.iter().map(|s| (s * scale).round() as i16));
+    }
+
+    fn done(mut self, sample_rate: u32) -> Sound {
+        self.samples.truncate(self.samples.len() & !1);
+        self.samples.shrink_to_fit();
+        Sound {
+            samples: self.samples,
+            step: self.peak / f32::from(i16::MAX),
+            sample_rate,
+        }
+    }
+}
+
 /// Fold any channel layout to interleaved stereo.
 fn to_stereo(samples: &[f32], channels: usize) -> Vec<f32> {
     match channels {
@@ -172,6 +228,21 @@ pub(crate) fn decode_raw(
     start: f64,
     length: Option<f64>,
 ) -> Result<(Vec<f32>, usize, u32)> {
+    let mut out = Vec::new();
+    let (channels, rate) = decode_pieces(path, start, length, |piece, _, _| {
+        out.extend_from_slice(piece);
+    })?;
+    Ok((out, channels, rate))
+}
+
+/// [`decode_raw`] in pieces of a packet or so: `out` gets the samples, the
+/// channels and the rate.
+fn decode_pieces(
+    path: &Path,
+    start: f64,
+    length: Option<f64>,
+    mut out: impl FnMut(&[f32], usize, u32),
+) -> Result<(usize, u32)> {
     let err = |message: String| AudioError::Decode {
         path: path.to_path_buf(),
         message,
@@ -225,14 +296,15 @@ pub(crate) fn decode_raw(
         }
     }
 
-    let mut out: Vec<f32> = Vec::new();
+    // What may still turn out to be padding at the end.
+    let mut held: Vec<f32> = Vec::new();
     let mut scratch: Vec<f32> = Vec::new();
     let mut channels = 0usize;
     let mut rate = 0u32;
     // Number of frames still to drop before `start`, and frames still wanted.
     let mut skip: Option<u64> = None;
     let mut want: Option<u64> = None;
-    // Frames at the end of `out` the container marks as padding. That only
+    // Frames at the end of `held` the container marks as padding. That only
     // counts at the end of the stream: FFmpeg's Ogg files have pages a few
     // hundred samples "short" in the middle of a song, and cutting there
     // makes the music run ahead of the steps, a little more each time.
@@ -291,18 +363,24 @@ pub(crate) fn decode_raw(
             frames = &frames[..n * channels];
             *w -= n as u64;
         }
-        out.extend_from_slice(frames);
+        held.extend_from_slice(frames);
         if want == Some(0) {
             break;
+        }
+        let sure = held.len().saturating_sub(padding * channels);
+        if sure > 0 {
+            out(&held[..sure], channels, rate);
+            held.drain(..sure);
         }
     }
     if channels == 0 {
         return Err(err("no audio decoded".into()));
     }
-    if want != Some(0) {
-        out.truncate(out.len().saturating_sub(padding * channels));
+    // Cut at the wanted length, nothing of it is padding.
+    if want == Some(0) {
+        out(&held, channels, rate);
     }
-    Ok((out, channels, rate))
+    Ok((channels, rate))
 }
 
 /// Either one of symphonia's decoders, or libopus for Opus streams (which
@@ -636,6 +714,19 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(1));
         };
         assert_eq!(loaded.frames(), 8000);
+    }
+
+    #[test]
+    fn loud_parts_keep_their_level_and_the_quiet_ones_theirs() {
+        let x: Vec<f32> = (0..40_000)
+            .map(|i| (i as f32 * 0.01).sin() * if i < 20_000 { 0.4 } else { 1.7 })
+            .collect();
+        let mut g = Growing::default();
+        x.chunks(1000).for_each(|c| g.push(c));
+        let s = g.done(48_000);
+        assert_eq!(s.frames(), 20_000);
+        let off = s.samples().zip(&x).map(|(a, b)| (a - b).abs());
+        assert!(off.fold(0.0f32, f32::max) < 1e-4);
     }
 
     #[test]

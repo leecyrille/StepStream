@@ -902,8 +902,8 @@ Decode with symphonia (pure Rust): OGG Vorbis, MP3 (and MP1/MP2), FLAC, WAV/AIFF
 PCM and ADPCM, AAC-LC and ALAC in MP4/M4A, and MKV/WebM containers. Opus (in OGG or
 WebM) via libopus (BSD) because symphonia has no Opus decoder. Songs are decoded fully
 into RAM before play for sample-accurate sync, at 16 bits a sample (a 3-minute stereo
-song is about 35 MB), scaled to the song's loudest sample so that peaks above full
-scale, which loud MP3s have, aren't cut off.
+song is about 35 MB). Loud MP3s have peaks above full scale: such a song is stored
+quieter and played louder, so they aren't cut off.
 Opus is the recommended format for exported bundles and optimized packs.
 - libopus comes from the `opus` crate, built from source with cmake (the same tool SDL3
   needs), behind the default-on `opus` feature of stepcraft-audio. Mono and stereo
@@ -1835,6 +1835,12 @@ Lee, Dec 28, 2026: "we can suggest setting it to visualizer only automatically i
 - Memory that is no longer used goes back to the system at once. On Linux the allocator would keep the blocks of
   pictures decoded while a song loads, for each thread that decoded one (110 MB), so the game sets a fixed limit of
   1 MB for blocks it may keep (`memory::keep_little`).
+- A song is unpacked in small pieces (`decode_pieces`, `Resampler` and `Growing` in `stepcraft-audio`). The whole song
+  used to be in memory four times over for a moment, 217 MB for one of 3:46 that takes 44 MB. Linux ended the game for
+  that on a Raspberry Pi 4 with 1 GB, started from Batocera's menu.
+- When the graphics driver gets no more memory, the game closes with a message (a box on Windows, the log elsewhere).
+  It can't carry on: the graphics library gives up the whole device then. Seen on a Raspberry Pi 4 limited to 1 GB
+  with Batocera's menu still loaded, where it used to crash.
 - `STEPCRAFT_MEMORY_MB=900` pretends a size, to see it. Code: `crates/stepcraft/src/memory.rs`; the card is `offer.rs`.
 
 ### Visualizer quality

@@ -12,6 +12,12 @@ pub enum RenderError {
     /// Device request failed.
     #[error("device error: {0}")]
     Device(String),
+    /// The graphics driver got no memory. It can't be used any more.
+    #[error(
+        "StepStream ran out of memory. Close other programs and start it again. \
+         Videos behind songs need the most memory: Settings > Display, Song background."
+    )]
+    OutOfMemory,
     /// A font could not be parsed.
     #[error("font error: {0}")]
     Font(String),
