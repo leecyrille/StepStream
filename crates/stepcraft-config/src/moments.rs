@@ -95,6 +95,12 @@ pub fn attach(dir: &Path, profile: &mut Profile) {
 
 /// Writes the moments of every skill play in `profile`.
 pub fn save(dir: &Path, profile: &Profile) -> Result<()> {
+    let (path, text) = file(dir, profile)?;
+    atomic_write(&path, &text)
+}
+
+/// The file and what goes into it.
+pub(crate) fn file(dir: &Path, profile: &Profile) -> Result<(PathBuf, Vec<u8>)> {
     let players = profile
         .players
         .iter()
@@ -117,5 +123,5 @@ pub fn save(dir: &Path, profile: &Profile) -> Result<()> {
         path: path.clone(),
         message: e.to_string(),
     })?;
-    atomic_write(&path, &text)
+    Ok((path, text))
 }

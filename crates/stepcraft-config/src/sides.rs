@@ -479,6 +479,7 @@ impl ConfigStore {
     /// Copies the config files to a new folder in [`BACKUPS`] and returns it.
     /// Copied back by hand (with the game closed) they undo everything since.
     pub fn backup(&self, why: &str) -> Result<PathBuf> {
+        self.wait_for_results();
         let stamp: String = crate::rfc3339(crate::now_unix())
             .chars()
             .filter(char::is_ascii_alphanumeric)

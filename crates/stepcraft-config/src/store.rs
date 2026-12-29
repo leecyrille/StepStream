@@ -2,7 +2,8 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{mpsc, Mutex, PoisonError};
+use std::thread::JoinHandle;
 use std::time::SystemTime;
 
 use serde::de::DeserializeOwned;
@@ -102,6 +103,7 @@ pub struct ConfigStore {
     stamps: [Option<Stamp>; 4],
     /// Results wait to be written together ([`hold_results`](Self::hold_results)).
     held: Option<Held>,
+    writing: Mutex<Writing>,
     listeners: Vec<Listener>,
     senders: Vec<mpsc::Sender<ConfigChange>>,
 }
@@ -113,6 +115,20 @@ struct Held {
     timed: bool,
     moments: bool,
 }
+
+/// Results on their way to the disk.
+#[derive(Default)]
+enum Writing {
+    #[default]
+    Nothing,
+    /// A thread writes them.
+    Now(JoinHandle<Written>),
+    Done(Written),
+}
+
+/// How writing went: what `profile.toml` is known by now, if it was written,
+/// and the first error.
+type Written = (Option<Option<Stamp>>, Result<()>);
 
 /// Preset fields that don't follow a player: what it is and was called here,
 /// and which side is in use (one PC may have the dance pad, the other only a
@@ -166,6 +182,15 @@ impl std::fmt::Debug for ConfigStore {
     }
 }
 
+impl Drop for ConfigStore {
+    fn drop(&mut self) {
+        if self.held.is_some() {
+            let _ = self.write_results();
+        }
+        self.wait_for_results();
+    }
+}
+
 impl ConfigStore {
     /// Open the default config dir (`$STEPCRAFT_HOME` or the OS config dir).
     pub fn open_default() -> Result<Self> {
@@ -197,6 +222,7 @@ impl ConfigStore {
             left_out: Vec::new(),
             stamps: [None; 4],
             held: None,
+            writing: Mutex::default(),
             listeners: Vec::new(),
             senders: Vec::new(),
         };
@@ -367,6 +393,9 @@ impl ConfigStore {
     }
 
     fn load_file(&mut self, file: ConfigFile) -> Result<()> {
+        if file == ConfigFile::Profile {
+            let _ = self.settle();
+        }
         let path = self.path(file);
         let st = stamp(&path);
         let text = fs::read_to_string(&path).map_err(|e| ConfigError::io(&path, e))?;
@@ -447,6 +476,10 @@ impl ConfigStore {
             held.profile = true;
             return Ok(());
         }
+        if file == ConfigFile::Profile {
+            // What couldn't be written before goes with this.
+            let _ = self.settle();
+        }
         let path = self.path(file);
         let text = self.to_toml(file)?;
         atomic_write(&path, text.as_bytes())?;
@@ -463,19 +496,97 @@ impl ConfigStore {
     }
 
     /// Writes what changed since [`hold_results`](Self::hold_results), each
-    /// file once. What can't be written stays in memory and goes with the
-    /// next change; the first error is returned.
+    /// file once, on a thread: a memory card can take a tenth of a second.
+    /// Whatever reads or writes these files here waits for it, and so does
+    /// dropping the store, so that nothing is lost when the game is quit.
+    /// What can't be written stays in memory and goes with the next change.
     pub fn write_results(&mut self) -> Result<()> {
+        let before = self.settle();
         let held = self.held.take().unwrap_or_default();
-        let mut done = Ok(());
+        let mut files = Vec::new();
         if held.profile {
-            done = done.and(self.save(ConfigFile::Profile));
+            let text = self.to_toml(ConfigFile::Profile)?;
+            files.push((self.path(ConfigFile::Profile), text.into_bytes()));
         }
         if held.timed {
-            done = done.and(self.save_timed());
+            files.push(self.profile.timed.file(&self.dir));
         }
         if held.moments {
-            done = done.and(self.save_moments());
+            files.push(crate::moments::file(&self.dir, &self.profile)?);
+        }
+        if files.is_empty() {
+            return before;
+        }
+        let write = move || -> Written {
+            let mut done = Ok(());
+            let mut profile = None;
+            for (i, (path, bytes)) in files.iter().enumerate() {
+                let written = atomic_write(path, bytes);
+                if held.profile && i == 0 && written.is_ok() {
+                    profile = Some(stamp(path));
+                }
+                done = done.and(written);
+            }
+            (profile, done)
+        };
+        match std::thread::Builder::new()
+            .name("save-results".into())
+            .spawn(write)
+        {
+            Ok(t) => {
+                *self
+                    .writing
+                    .get_mut()
+                    .unwrap_or_else(PoisonError::into_inner) = Writing::Now(t)
+            }
+            Err(_) => {
+                if held.profile {
+                    self.save(ConfigFile::Profile)?;
+                }
+                if held.timed {
+                    self.save_timed()?;
+                }
+                if held.moments {
+                    self.save_moments()?;
+                }
+            }
+        }
+        before
+    }
+
+    /// Waits until the results are on the disk, if they are on their way.
+    pub(crate) fn wait_for_results(&self) {
+        let mut w = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        *w = match std::mem::take(&mut *w) {
+            Writing::Now(t) => Writing::Done(t.join().unwrap_or_else(|_| {
+                let e = std::io::Error::other("the thread that saves results stopped");
+                (None, Err(ConfigError::io(&self.dir, e)))
+            })),
+            w => w,
+        };
+    }
+
+    /// Whether results are still being written.
+    fn still_writing(&mut self) -> bool {
+        let w = self
+            .writing
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner);
+        matches!(w, Writing::Now(t) if !t.is_finished())
+    }
+
+    /// Waits for the results and takes note of how that went.
+    fn settle(&mut self) -> Result<()> {
+        self.wait_for_results();
+        let w = self
+            .writing
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner);
+        let Writing::Done((profile, done)) = std::mem::take(w) else {
+            return Ok(());
+        };
+        if let Some(stamp) = profile {
+            self.stamps[ConfigFile::Profile.index()] = stamp;
         }
         done
     }
@@ -485,6 +596,7 @@ impl ConfigStore {
             held.timed = true;
             return Ok(());
         }
+        let _ = self.settle();
         self.profile.timed.save(&self.dir)
     }
 
@@ -493,6 +605,7 @@ impl ConfigStore {
             held.moments = true;
             return Ok(());
         }
+        let _ = self.settle();
         crate::moments::save(&self.dir, &self.profile)
     }
 
@@ -524,9 +637,13 @@ impl ConfigStore {
     /// Cheap enough to poll about once a second. Returns the reloaded files.
     /// A file that fails to parse is reported and the in-memory copy kept.
     pub fn reload_if_changed(&mut self) -> Result<Vec<ConfigFile>> {
+        let writing = self.still_writing();
+        if !writing {
+            self.settle()?;
+        }
         let mut changed = Vec::new();
         for file in ConfigFile::ALL {
-            if file == ConfigFile::Profile && self.held.is_some() {
+            if file == ConfigFile::Profile && (writing || self.held.is_some()) {
                 continue;
             }
             if stamp(&self.path(file)) != self.stamps[file.index()] {
@@ -1067,7 +1184,8 @@ impl ConfigStore {
     }
 
     /// Writes the files kept beside `profile.toml`.
-    pub(crate) fn save_beside_profile(&self) -> Result<()> {
+    pub(crate) fn save_beside_profile(&mut self) -> Result<()> {
+        let _ = self.settle();
         self.profile.timed.save(&self.dir)?;
         self.profile.training.save(&self.dir)?;
         crate::moments::save(&self.dir, &self.profile)
@@ -1088,6 +1206,7 @@ impl ConfigStore {
     /// Whether the plays' moments have ever been measured here (else the
     /// game does it once from the play log).
     pub fn has_moments(&self) -> bool {
+        self.wait_for_results();
         crate::moments::saved(&self.dir)
     }
 

@@ -408,11 +408,47 @@ fn held_results_are_written_together() {
     assert_eq!(s.reload_if_changed().unwrap(), []);
     assert_eq!(s.profile().players["Sam"].skill.len(), 1);
 
+    // Written on a thread; the store's own writing is never news to it.
     s.write_results().unwrap();
+    while std::fs::read(&path).unwrap() == before {
+        assert_eq!(s.reload_if_changed().unwrap(), []);
+    }
     assert_eq!(s.reload_if_changed().unwrap(), []);
+    // From here on, each change is written at once again, after those.
+    s.record_play("P/b").unwrap();
     let again = ConfigStore::open_with_platform(dir.path(), "windows").unwrap();
     assert_eq!(again.profile(), s.profile());
-    // From here on, each change is written at once again.
+    assert_eq!(s.reload_if_changed().unwrap(), []);
+
+    // Quitting right after a song loses nothing, written or still held.
+    for write in [true, false] {
+        s.hold_results();
+        s.record_player_play("Sam", "2026-12-28", 200).unwrap();
+        s.record_skill_play("Sam", play(600_000 + u64::from(write), "P/a", false))
+            .unwrap();
+        if write {
+            s.write_results().unwrap();
+        }
+        let left = s.profile().clone();
+        drop(s);
+        s = ConfigStore::open_with_platform(dir.path(), "windows").unwrap();
+        assert_eq!(*s.profile(), left);
+    }
+}
+
+/// Results that can't be written are reported, and written once they can be.
+#[test]
+fn results_that_cannot_be_written_are_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut s = ConfigStore::open_with_platform(dir.path(), "windows").unwrap();
+    let path = s.path(stepcraft_config::ConfigFile::Profile);
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    s.hold_results();
+    s.record_play("P/a").unwrap();
+    s.write_results().unwrap();
+    assert!(s.write_results().is_err());
+    std::fs::remove_dir(&path).unwrap();
     s.record_play("P/b").unwrap();
     let again = ConfigStore::open_with_platform(dir.path(), "windows").unwrap();
     assert_eq!(again.profile(), s.profile());

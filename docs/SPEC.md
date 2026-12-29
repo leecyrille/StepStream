@@ -2217,8 +2217,10 @@ song is over, while its last 1.5 s are shown, a thread decodes the banner for th
 GB, Linux sometimes drops the results' parts of the program during a song with a video, and they come back from the SD
 card in that frame. Reading the whole program file ahead (24 MB, 0.9 s) isn't worth it: that stopped the picture for
 50 to 150 ms in 9 of 10 songs, a second before the results. What a play changes in the profile is written once, not
-once for each change (`ConfigStore::hold_results`): three files instead of six for one player, and each waits for the
-disk. The debug log says how long saving and opening the results took.
+once for each change (`ConfigStore::hold_results`): three files instead of six for one player. A thread does that,
+because each file waits for the disk (120 ms together on a Raspberry Pi's SD card). Whatever reads or writes these
+files in the game waits until it is done, and so does quitting. The debug log says how long opening the results took,
+and what saving them kept the picture waiting.
 
 The log names the size, format and presentation mode of the pictures the display really gets ("pictures for the
 display"), at the start and when they change. At 4K without a limit on an RTX 2080 Ti the same game runs at about 1,450
