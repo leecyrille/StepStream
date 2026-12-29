@@ -420,6 +420,25 @@ pub fn tri(frame: &mut Frame<'_>, c: [f32; 2], size: f32, dir: Dir, color: Color
     frame.triangle([rot([-l, -h]), rot([l, 0.0]), rot([-l, h])], color);
 }
 
+/// A pause sign after a result: the song was paused. A disc with two bars cut
+/// out (bare bars read as "II" after a grade). `x` is its left end, `px` the
+/// size of the text beside it. Returns its width.
+pub fn pause_mark(frame: &mut Frame<'_>, x: f32, cy: f32, px: f32, color: Color) -> f32 {
+    let d = pause_mark_width(px);
+    frame.round_rect(Rect::new(x, cy - d * 0.5, d, d), d * 0.5, color);
+    let (w, h, cx) = (d * 0.15, d * 0.48, x + d * 0.5);
+    let bar = Color::BLACK.with_alpha(0.9 * color.a);
+    for x in [cx - w * 1.4, cx + w * 0.4] {
+        frame.rect(Rect::new(x, cy - h * 0.5, w, h), bar);
+    }
+    d
+}
+
+/// How wide [`pause_mark`] is.
+pub fn pause_mark_width(px: f32) -> f32 {
+    px * 0.85
+}
+
 /// A gear icon (Settings), `r` outer radius.
 pub fn gear(frame: &mut Frame<'_>, c: [f32; 2], r: f32, color: Color, bg: Color) {
     for i in 0..8 {

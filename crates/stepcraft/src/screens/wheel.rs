@@ -353,6 +353,8 @@ struct Badge {
     grade: String,
     /// The best was a full combo.
     full_combo: bool,
+    /// The song was paused: there is no best without a pause.
+    paused: bool,
 }
 
 impl Badge {
@@ -374,6 +376,7 @@ impl Badge {
         Some(Badge {
             grade: best.grade.clone(),
             full_combo: counts.full_combo().is_some(),
+            paused: best.paused,
         })
     }
 }
@@ -3351,6 +3354,10 @@ impl WheelScreen {
                         // right end of the line. A line too long for its
                         // space is drawn smaller, never cut.
                         let mut need = gw + frame.measure_text(f.bold, &v, gpx)[0];
+                        let mark = gpx * 0.3;
+                        if b.paused {
+                            need += mark + ui::pause_mark_width(gpx);
+                        }
                         if !tiers_row {
                             need += 10.0 + frame.measure_text(f.bold, &score, ls)[0];
                         }
@@ -3369,6 +3376,10 @@ impl WheelScreen {
                             x += gw * k;
                         }
                         ui::label(frame, f.bold, &v, x, vy, gpx * k, pal().text, Align::Left);
+                        if b.paused {
+                            let x = x + frame.measure_text(f.bold, &v, gpx * k)[0] + mark * k;
+                            ui::pause_mark(frame, x, vy, gpx * k, pal().text);
+                        }
                         let (sx, sy, spx, al) = if tiers_row {
                             (bx, vy + vs * 0.5 + ls * 0.55, ls, Align::Left)
                         } else {
@@ -3435,11 +3446,14 @@ impl WheelScreen {
                 .map_or(0.0, |t| frame.measure_text(f.body, t, rate_px)[0] + 16.0);
             match record {
                 Some((who, r)) => {
-                    let who = if who == preset.as_str() {
+                    let mut who = if who == preset.as_str() {
                         "(you)".to_string()
                     } else {
                         who
                     };
+                    if r.paused {
+                        who.push_str(" \u{b7} paused");
+                    }
                     // Percent and score; the score only where the name (and
                     // the best at another speed) still fits after it.
                     let mut v = pct(r.percent);
@@ -4607,7 +4621,8 @@ struct Hits {
 }
 
 /// A cleared chart's grade along the foot of its level chip `r`: small white
-/// letters on the dark of the face strip, and a gold FC after a full combo.
+/// letters on the dark of the face strip, a gold FC after a full combo, and the
+/// pause sign when the song was paused.
 /// The level stays where it is, so rows with and without one line up.
 fn draw_badge(ctx: &Ctx, frame: &mut Frame<'_>, b: &Badge, r: Rect, s: f32, al: f32) {
     let font = ctx.fonts.heavy;
@@ -4619,7 +4634,9 @@ fn draw_badge(ctx: &Ctx, frame: &mut Frame<'_>, b: &Badge, r: Rect, s: f32, al: 
         let grade = frame.measure_text(font, &b.grade, px)[0];
         let fc = frame.measure_text(font, "FC", px)[0];
         let gap = px * 0.4;
-        (grade, gap, if b.full_combo { gap + fc } else { 0.0 })
+        let pause = gap + ui::pause_mark_width(px);
+        let after = if b.full_combo { gap + fc } else { 0.0 };
+        (grade, gap, after + if b.paused { pause } else { 0.0 })
     };
     // "AAAA FC" is a little wide for a 3-4 player chip.
     let (gw, _, fw) = widths(px);
@@ -4632,6 +4649,10 @@ fn draw_badge(ctx: &Ctx, frame: &mut Frame<'_>, b: &Badge, r: Rect, s: f32, al: 
     if b.full_combo {
         let gold = ui::STAR.with_alpha(al);
         ui::label(frame, font, "FC", x + gw + gap, cy, px, gold, Align::Left);
+    }
+    if b.paused {
+        let x = x + gw + fw - ui::pause_mark_width(px);
+        ui::pause_mark(frame, x, cy, px, white);
     }
 }
 

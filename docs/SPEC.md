@@ -1229,7 +1229,15 @@ is yours). The score is the in-game one, percent × 1,000,000 in steps of 10 ("8
 worked out from the saved percent, so older bests have it too. In 1P it sits under the
 percent; with more players it ends the BEST line, and RECORD shows it only where the name
 still fits. With 3-4 players the banner and a full chart list are lower so both rows of
-boxes stay above the footer. What a chart list does when it is too long: "Long chart lists". A BEST too long for its space is drawn smaller, never cut. MCP `scores_get`
+boxes stay above the footer (see "Long chart lists" for one that is too long). A BEST too long for its space is drawn smaller, never cut.
+
+**Paused songs** (Lee, Dec 28: "show a pause in the result", "show your best valid result locally too, unless you only
+have the pause result"): a result without a pause beats any with one, also a lower or a failed one, because it is
+the one that counts on the leaderboards (docs/ONLINE.md "Plays"). A paused result is a best only while a level has no
+other. It then has a small pause sign (`ui::pause_mark`) in the stats box and beside the grade on its row, and RECORD ends in
+"paused". Results tag every paused song. Bests from before are marked once from the play log
+(`rescore::mark_paused`; it knows pauses since Dec 26), and the level gets its best without a pause from there.
+Every play stays in the play log. MCP `scores_get`
 filters by song / style / difficulty / profile and returns `scores` and `records`.
 
 The song rows show the grade too (Lee, Dec 26), quietly: small letters along the foot of
