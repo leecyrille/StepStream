@@ -6,7 +6,6 @@
 //! memory as from its log line.
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
 use stepcraft_config::{ConfigStore, JudgeTiming, Modifiers, Moments, PlayStyle, SkillPlay};
 use stepcraft_gameplay::moments::{measure, Step};
@@ -326,7 +325,7 @@ pub fn measure_saved(store: &mut ConfigStore) -> bool {
         .map(|s| s.at)
         .min()
         .unwrap_or(0);
-    for path in log_files(store.dir()) {
+    for path in log_files(store) {
         // A month's file is last written after its last play.
         let written = std::fs::metadata(&path)
             .and_then(|m| m.modified())
@@ -380,8 +379,9 @@ pub fn measure_saved(store: &mut ConfigStore) -> bool {
 }
 
 /// The play log's files, oldest first.
-pub(crate) fn log_files(config_dir: &Path) -> Vec<std::path::PathBuf> {
-    let mut files: Vec<_> = std::fs::read_dir(config_dir.join("plays"))
+pub(crate) fn log_files(store: &ConfigStore) -> Vec<std::path::PathBuf> {
+    store.wait_for_results();
+    let mut files: Vec<_> = std::fs::read_dir(store.dir().join("plays"))
         .into_iter()
         .flatten()
         .flatten()

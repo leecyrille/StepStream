@@ -502,6 +502,7 @@ pub struct GameplayScreen {
     banner: Option<(TextureId, [u32; 2])>,
     /// The banner as the results show it, decoded as the song ends.
     results_banner: Option<stepcraft_render::Image>,
+    start_logged: bool,
     /// A mine went off this frame (its explosion plays once).
     mine_sound: bool,
     song_time: f64,
@@ -545,6 +546,10 @@ const CUE_LEAD: f64 = 0.5;
 /// How fast the background takes on the light such a preset asks for (1/s):
 /// nearly there when the preset is.
 const LIGHT_EASE: f64 = 3.0;
+
+/// How long after a song its results are written: once their screen is open,
+/// which on a Raspberry Pi reads parts of the program from the same card.
+const SAVE_PAUSE: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Life below which the visualizer starts turning red and brighter (Lee,
 /// Dec 20: "if you are getting near fail").
@@ -1194,6 +1199,7 @@ impl GameplayScreen {
             bg_light: 1.0,
             banner: None,
             results_banner: None,
+            start_logged: false,
             mine_sound: false,
             song_time: start,
             music_rate,
@@ -1716,13 +1722,13 @@ impl GameplayScreen {
         let day = crate::localtime::play_day();
         self.send_tries(ctx, &sides, Some(self.song_time));
         let sides: Vec<PlayStyle> = sides.iter().map(|s| s.0).collect();
-        self.write_play_log(
+        self.play_log(
             ctx,
             &results,
             &day,
             (&sessions, &sides),
             Some(self.song_time),
-        );
+        )();
     }
 
     fn results(&mut self, ctx: &mut Ctx) -> Next {
@@ -1979,15 +1985,13 @@ impl GameplayScreen {
                 }
             }
             let before = std::time::Instant::now();
-            if let Err(e) = ctx.store.write_results() {
+            let log = self.play_log(ctx, &players, &day, (&sessions, &filed), None);
+            if let Err(e) = ctx.store.write_results_after(SAVE_PAUSE, log) {
                 log::warn!("results not saved: {e}");
             }
-            let saved = before.elapsed();
-            self.write_play_log(ctx, &players, &day, (&sessions, &filed), None);
             log::debug!(
-                "results saved, ms: bests and skill {:.1}, play log {:.1}",
-                saved.as_secs_f64() * 1000.0,
-                (before.elapsed() - saved).as_secs_f64() * 1000.0
+                "results handed over to be saved, ms: {:.1}",
+                before.elapsed().as_secs_f64() * 1000.0
             );
             for (k, side) in filed.iter().enumerate() {
                 if !self.players[k].preset.guest() {
@@ -2031,14 +2035,15 @@ impl GameplayScreen {
 
     /// One line per player in the play log (docs/SPEC.md "Play log").
     /// `left`: the song time it was left at, before its end.
-    fn write_play_log(
+    #[must_use = "it writes when called"]
+    fn play_log(
         &self,
         ctx: &Ctx,
         results: &[PlayerResult],
         day: &str,
         (sessions, sides): (&[u32], &[PlayStyle]),
         left: Option<f64>,
-    ) {
+    ) -> impl FnOnce() + Send + 'static {
         use crate::playlog::{
             ChartLog, NonstopLog, PlayRecord, RatingLog, ResultLog, SetupLog, SkillLog,
         };
@@ -2158,7 +2163,8 @@ impl GameplayScreen {
                 }
             })
             .collect();
-        match crate::playlog::append(ctx.store.dir(), day, &records) {
+        let (dir, day) = (ctx.store.dir().to_path_buf(), day.to_string());
+        move || match crate::playlog::append(&dir, &day, &records) {
             Ok(path) => log::info!("play log: {}", path.display()),
             Err(e) => log::warn!("play log: {e}"),
         }
@@ -2342,7 +2348,17 @@ impl GameplayScreen {
             .and_then(|v| start_video(v, t, brightness, true));
     }
 
-    /// The background video's frame for the song clock.
+    /// When the song's time 0 was heard, to compare with a recording of the
+    /// sound (docs/SPEC.md "Sound buffer").
+    fn log_start(&self, ctx: &Ctx) {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        log::debug!(
+            "song time 0 was heard at {:.4}, sound delay {:.1} ms",
+            now.map_or(0.0, |d| d.as_secs_f64()) - ctx.audio.song_time() / self.music_rate,
+            ctx.audio.output_latency() * 1000.0
+        );
+    }
+
     /// Starts the video that found too little memory, if there is room now.
     /// Once the music plays it is too late.
     fn start_waiting_video(&mut self) {
@@ -2360,6 +2376,7 @@ impl GameplayScreen {
         self.video_waits = false;
     }
 
+    /// The background video's frame for the song clock.
     fn update_video(&mut self, allowed: bool, r: &mut Renderer) {
         let t = self.song_time - self.visual_offset;
         if !allowed {
@@ -2445,6 +2462,10 @@ impl GameplayScreen {
             self.update_tempo(ctx);
             self.repeat_arrow(ctx.now);
             self.update_busiest(ctx);
+        }
+        if !self.start_logged && self.song_time > 5.0 {
+            self.start_logged = true;
+            self.log_start(ctx);
         }
         if self.video_waits {
             self.start_waiting_video();

@@ -604,7 +604,7 @@ pub(crate) const MACHINE: &[Desc] = &[
             min: 0,
             max: 16_384,
         },
-        "Audio buffer size in frames (0 = driver default).",
+        "Audio buffer size in frames (0 = automatic: the driver's default, 1024 on a Raspberry Pi 4 or older).",
     ),
     d(
         "audio.global_offset_ms",

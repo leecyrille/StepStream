@@ -2,8 +2,9 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
-use std::time::SystemTime;
+use std::sync::{mpsc, Arc, Mutex, PoisonError};
+use std::thread::JoinHandle;
+use std::time::{Duration, SystemTime};
 
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -102,6 +103,7 @@ pub struct ConfigStore {
     stamps: [Option<Stamp>; 4],
     /// Results wait to be written together ([`hold_results`](Self::hold_results)).
     held: Option<Held>,
+    writing: Mutex<Writing>,
     listeners: Vec<Listener>,
     senders: Vec<mpsc::Sender<ConfigChange>>,
 }
@@ -112,6 +114,54 @@ struct Held {
     profile: bool,
     timed: bool,
     moments: bool,
+}
+
+/// Results on their way to the disk.
+#[derive(Default)]
+enum Writing {
+    #[default]
+    Nothing,
+    /// A thread writes them, after a pause that ends when the sender goes.
+    Now(JoinHandle<Written>, mpsc::Sender<()>),
+    Done(Written),
+}
+
+/// How writing went: what `profile.toml` is known by now, if it was written,
+/// and the first error.
+type Written = (Option<Option<Stamp>>, Result<()>);
+
+impl Held {
+    fn write(&self, dir: &Path, path: &Path, results: &Profile) -> Written {
+        let mut done = Ok(());
+        let mut stamped = None;
+        if self.profile {
+            let written =
+                profile_toml(path, results).and_then(|text| atomic_write(path, text.as_bytes()));
+            if written.is_ok() {
+                stamped = Some(stamp(path));
+            }
+            done = done.and(written);
+        }
+        if self.timed {
+            done = done.and(results.timed.save(dir));
+        }
+        if self.moments {
+            done = done.and(crate::moments::save(dir, results));
+        }
+        (stamped, done)
+    }
+}
+
+fn run(job: &Mutex<Option<impl FnOnce() -> Written>>) -> Written {
+    let job = job.lock().unwrap_or_else(PoisonError::into_inner).take();
+    job.map_or((None, Ok(())), |f| f())
+}
+
+fn profile_toml(path: &Path, profile: &Profile) -> Result<String> {
+    toml::to_string_pretty(profile).map_err(|e| ConfigError::Parse {
+        path: path.to_path_buf(),
+        message: e.to_string(),
+    })
 }
 
 /// Preset fields that don't follow a player: what it is and was called here,
@@ -166,6 +216,15 @@ impl std::fmt::Debug for ConfigStore {
     }
 }
 
+impl Drop for ConfigStore {
+    fn drop(&mut self) {
+        if self.held.is_some() {
+            let _ = self.write_results();
+        }
+        self.wait_for_results();
+    }
+}
+
 impl ConfigStore {
     /// Open the default config dir (`$STEPCRAFT_HOME` or the OS config dir).
     pub fn open_default() -> Result<Self> {
@@ -197,6 +256,7 @@ impl ConfigStore {
             left_out: Vec::new(),
             stamps: [None; 4],
             held: None,
+            writing: Mutex::default(),
             listeners: Vec::new(),
             senders: Vec::new(),
         };
@@ -367,6 +427,9 @@ impl ConfigStore {
     }
 
     fn load_file(&mut self, file: ConfigFile) -> Result<()> {
+        if file == ConfigFile::Profile {
+            let _ = self.settle();
+        }
         let path = self.path(file);
         let st = stamp(&path);
         let text = fs::read_to_string(&path).map_err(|e| ConfigError::io(&path, e))?;
@@ -433,7 +496,7 @@ impl ConfigStore {
             ConfigFile::Bindings => {
                 toml::to_string_pretty(&self.bindings).map(|t| crate::bindings::file_header() + &t)
             }
-            ConfigFile::Profile => toml::to_string_pretty(&self.profile),
+            ConfigFile::Profile => return profile_toml(&self.path(file), &self.profile),
         };
         r.map_err(|e| ConfigError::Parse {
             path: self.path(file),
@@ -446,6 +509,10 @@ impl ConfigStore {
         if let (ConfigFile::Profile, Some(held)) = (file, &mut self.held) {
             held.profile = true;
             return Ok(());
+        }
+        if file == ConfigFile::Profile {
+            // What couldn't be written before goes with this.
+            let _ = self.settle();
         }
         let path = self.path(file);
         let text = self.to_toml(file)?;
@@ -463,19 +530,92 @@ impl ConfigStore {
     }
 
     /// Writes what changed since [`hold_results`](Self::hold_results), each
-    /// file once. What can't be written stays in memory and goes with the
-    /// next change; the first error is returned.
+    /// file once, on a thread: [`write_results_after`](Self::write_results_after)
+    /// without waiting or anything else to write.
     pub fn write_results(&mut self) -> Result<()> {
+        self.write_results_after(Duration::ZERO, || ())
+    }
+
+    /// Writes what changed since [`hold_results`](Self::hold_results), each
+    /// file once, and then does `also`, on a thread that waits for `pause`
+    /// first: a memory card takes a tenth of a second for it, and the game
+    /// may need the card itself just now.
+    /// Whatever reads or writes these files here has it done at once and
+    /// waits for it, and so does dropping the store, so that nothing is lost
+    /// when the game is quit. What can't be written stays in memory and goes
+    /// with the next change; the error comes with the next call.
+    pub fn write_results_after(
+        &mut self,
+        pause: Duration,
+        also: impl FnOnce() + Send + 'static,
+    ) -> Result<()> {
+        let before = self.settle();
         let held = self.held.take().unwrap_or_default();
-        let mut done = Ok(());
-        if held.profile {
-            done = done.and(self.save(ConfigFile::Profile));
-        }
-        if held.timed {
-            done = done.and(self.save_timed());
-        }
-        if held.moments {
-            done = done.and(self.save_moments());
+        let dir = self.dir.clone();
+        let path = self.path(ConfigFile::Profile);
+        let results = self.profile.clone();
+        let write = move || {
+            let written = held.write(&dir, &path, &results);
+            also();
+            written
+        };
+        // Shared, so that it can be done here if there is no thread.
+        let job = Arc::new(Mutex::new(Some(write)));
+        let (now, wait) = mpsc::channel();
+        let theirs = Arc::clone(&job);
+        let thread = std::thread::Builder::new()
+            .name("save-results".into())
+            .spawn(move || {
+                let _ = wait.recv_timeout(pause);
+                run(&theirs)
+            });
+        let writing = match thread {
+            Ok(t) => Writing::Now(t, now),
+            Err(_) => Writing::Done(run(&job)),
+        };
+        *self
+            .writing
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner) = writing;
+        before
+    }
+
+    /// Waits until the results are on the disk, if they are on their way.
+    pub fn wait_for_results(&self) {
+        let mut w = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        *w = match std::mem::take(&mut *w) {
+            Writing::Now(t, now) => {
+                drop(now);
+                Writing::Done(t.join().unwrap_or_else(|_| {
+                    let e = std::io::Error::other("the thread that saves results stopped");
+                    (None, Err(ConfigError::io(&self.dir, e)))
+                }))
+            }
+            w => w,
+        };
+    }
+
+    /// Whether results are still being written.
+    fn still_writing(&mut self) -> bool {
+        let w = self
+            .writing
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner);
+        matches!(w, Writing::Now(t, _) if !t.is_finished())
+    }
+
+    /// Waits for the results and takes note of how that went.
+    fn settle(&mut self) -> Result<()> {
+        self.wait_for_results();
+        let w = self
+            .writing
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner);
+        let Writing::Done((profile, done)) = std::mem::take(w) else {
+            return Ok(());
+        };
+        if let Some(stamp) = profile {
+            self.stamps[ConfigFile::Profile.index()] = stamp;
         }
         done
     }
@@ -485,6 +625,7 @@ impl ConfigStore {
             held.timed = true;
             return Ok(());
         }
+        let _ = self.settle();
         self.profile.timed.save(&self.dir)
     }
 
@@ -493,6 +634,7 @@ impl ConfigStore {
             held.moments = true;
             return Ok(());
         }
+        let _ = self.settle();
         crate::moments::save(&self.dir, &self.profile)
     }
 
@@ -524,9 +666,13 @@ impl ConfigStore {
     /// Cheap enough to poll about once a second. Returns the reloaded files.
     /// A file that fails to parse is reported and the in-memory copy kept.
     pub fn reload_if_changed(&mut self) -> Result<Vec<ConfigFile>> {
+        let writing = self.still_writing();
+        if !writing {
+            self.settle()?;
+        }
         let mut changed = Vec::new();
         for file in ConfigFile::ALL {
-            if file == ConfigFile::Profile && self.held.is_some() {
+            if file == ConfigFile::Profile && (writing || self.held.is_some()) {
                 continue;
             }
             if stamp(&self.path(file)) != self.stamps[file.index()] {
@@ -1067,7 +1213,8 @@ impl ConfigStore {
     }
 
     /// Writes the files kept beside `profile.toml`.
-    pub(crate) fn save_beside_profile(&self) -> Result<()> {
+    pub(crate) fn save_beside_profile(&mut self) -> Result<()> {
+        let _ = self.settle();
         self.profile.timed.save(&self.dir)?;
         self.profile.training.save(&self.dir)?;
         crate::moments::save(&self.dir, &self.profile)
@@ -1088,6 +1235,7 @@ impl ConfigStore {
     /// Whether the plays' moments have ever been measured here (else the
     /// game does it once from the play log).
     pub fn has_moments(&self) -> bool {
+        self.wait_for_results();
         crate::moments::saved(&self.dir)
     }
 

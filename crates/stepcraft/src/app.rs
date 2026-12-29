@@ -1310,7 +1310,7 @@ fn open_audio(store: &ConfigStore) -> AudioEngine {
     let m = store.machine();
     let cfg = AudioConfig {
         device: m.audio.device.clone(),
-        buffer_frames: (m.audio.buffer_size > 0).then_some(m.audio.buffer_size),
+        buffer_frames: m.audio.buffer_frames(),
         sample_rate: None,
     };
     match AudioEngine::open(&cfg) {

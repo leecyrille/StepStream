@@ -291,6 +291,7 @@ fn parse_entry<T: serde::de::DeserializeOwned>(
 impl ConfigStore {
     /// Write a `.stepcraft` bundle to `path` (atomically). Returns its manifest.
     pub fn export_bundle(&self, path: &Path, opts: &ExportOptions) -> Result<BundleManifest> {
+        self.wait_for_results();
         let tmp = path.with_extension(format!("stepcraft.{}.tmp", std::process::id()));
         let result = self.write_bundle(&tmp, opts);
         match result {
