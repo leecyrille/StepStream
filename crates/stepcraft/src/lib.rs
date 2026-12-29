@@ -15,6 +15,7 @@
 //!   autoplay input script (pure, tested).
 //! - [`background`]: background images with computed darkening.
 //! - [`video`]: song background videos decoded by an FFmpeg process.
+//! - [`vrr`]: displays that follow the game's frames, for VSync "Auto".
 //! - [`assets`]: font lookup next to the exe or in the repo's `brand/fonts`.
 //! - [`testsong`]: generates a small self-authored test song.
 //! - [`skins`]: note skins by name, textured ones baked in the background.
@@ -86,5 +87,6 @@ pub mod uisound;
 pub mod update;
 pub mod video;
 pub mod visualizer;
+pub mod vrr;
 
 pub use cli::run;

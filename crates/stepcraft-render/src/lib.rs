@@ -56,7 +56,9 @@ pub use notefield::{
     HoldState, LaneView, NoteKind, NoteView, NotefieldView, PathPoint, PathRange, DROPPED_COLOR,
     HOLD_COLOR, ROLL_COLOR,
 };
-pub use renderer::{mip_count, mip_size, BackendChoice, Frame, FrameStats, RenderConfig, Renderer};
+pub use renderer::{
+    mip_count, mip_size, BackendChoice, Frame, FrameStats, RenderConfig, Renderer, Vsync,
+};
 pub use scene::{Scene, ScenePart};
 pub use shapes::{
     rasterize, rasterize_skin, rounded_polygon, Image, NoteSkin, Shape, ShapeTable, SkinId,

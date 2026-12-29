@@ -25,7 +25,7 @@ use serde_json::json;
 use stepcraft_audio::capture::{list_sources, Capture, CaptureSource, SourceKind, OUTPUT_LOOPBACK};
 use stepcraft_audio::PcmTap;
 use stepcraft_config::ConfigStore;
-use stepcraft_render::{Align, Color, Frame, Rect, RenderConfig, Renderer};
+use stepcraft_render::{Align, Color, Frame, Rect, RenderConfig, Renderer, Vsync};
 
 use crate::app::{load_fonts, sdl_seconds, set_window_icon, to_canvas};
 use crate::theme::{pal, Fonts, H, W};
@@ -819,7 +819,7 @@ pub fn run(opts: Options) -> Result<()> {
     }
     let (pw, ph) = window.size_in_pixels();
     let rcfg = RenderConfig {
-        vsync: true,
+        vsync: Vsync::On,
         clear_color: Color::BLACK,
         ..RenderConfig::default()
     };

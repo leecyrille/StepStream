@@ -274,6 +274,10 @@ full performance, because that makes them up to about twice as fast.
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts/pi4-compare-dark.svg">
   <img src="docs/charts/pi4-compare-light.svg" alt="Bar chart of frame rates on a Raspberry Pi 4 at 1920x1080 with no frame limit: each game with a picture, a video and a visualizer. The same numbers are in the table below." width="100%">
 </picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/pi4-compare-720p-dark.svg">
+  <img src="docs/charts/pi4-compare-720p-light.svg" alt="The same bar chart at 1280x720. The same numbers are in the table below." width="100%">
+</picture>
 
 <details>
 <summary>The numbers as a table</summary>
@@ -288,6 +292,12 @@ Average fps with no frame limit, and the 1% low (the average over the slowest 1%
 | 1280x720, still picture | 303 / 155 | 102 / 66 | 92 / 70 | 84 / 62 |
 | 1280x720, video | 232 / 87 | 76 / 47 | 43 / 30 | out of memory |
 | 1280x720, visualizer | 287 / 135 | | | |
+| RAM at 1920x1080, still picture | 215 MB | 1,217 MB | 177 MB | 202 MB |
+| RAM at 1920x1080, video | 377 MB | 1,256 MB | 284 MB | out of memory |
+| RAM at 1920x1080, visualizer | 193 MB | | | |
+| RAM at 1280x720, still picture | 180 MB | 479 MB | 129 MB | 128 MB |
+| RAM at 1280x720, video | 335 MB | 494 MB | 194 MB | out of memory |
+| RAM at 1280x720, visualizer | 157 MB | | | |
 
 With the settings they come with, on average (StepStream's are the ones above):
 
@@ -306,6 +316,9 @@ With the settings they come with, on average (StepStream's are the ones above):
 On December 28, 2026:
 
 - **Same song for all:** Useful Engine on autoplay for 30 seconds, nearly always three times, at the same arrow speed.
+- **RAM:** how much less memory was free during the song than before the game started, with graphics and everything the game
+  starts to play a video. StepStream's was measured with a test build from the same day, and ITGmania's and StepMania's with the
+  CPU at its normal setting.
 - **Overclocked Pi:** a stock Pi 4 runs at 1.5 or 1.8 GHz, and we haven't tested that. Ours has no fan and never slowed down from heat.
 - **Our own game:** we make StepStream and tuned it on this very Pi. It keeps the CPU from slowing down by itself, so we left
   Batocera's power mode alone for it.
@@ -723,9 +736,9 @@ bindings). Back + Start quits from anywhere.
   inside, Up/Down picks a row, Left/Right changes it, Start presses buttons,
   removes a binding or starts "+ Add" (press the new button or key within 6 s).
   Sections: controls (P1-P4, Game / Menu layer), timing offset, display
-  (fullscreen, vsync, resolution, quality, song background, pace % position), audio (device, buffer, global and
-  visual offset), songs (folders: add by typing a path, move up / down, remove,
-  rescan), theme (note skin, player colours and every theme colour as hex), mouse
+  (fullscreen, vsync with an Auto for displays with a variable refresh rate, resolution, quality, song
+  background, pace % position), audio (device, buffer, global and visual offset), songs (folders: add by
+  typing a path, move up / down, remove, rescan), theme (note skin, player colours and every theme colour as hex), mouse
   & spinner. Timing offset opens the offset tester
   (tap along to a metronome; the average error suggests a global offset, hold
   Start or click Apply to save it).

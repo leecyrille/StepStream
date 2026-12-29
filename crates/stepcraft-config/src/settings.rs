@@ -61,7 +61,8 @@ impl Settings {
 #[serde(default, deny_unknown_fields)]
 pub struct VideoSettings {
     pub fullscreen: bool,
-    pub vsync: bool,
+    /// Wait for the display, so that no picture is torn.
+    pub vsync: Vsync,
     /// Where each player's pace % sits during a song.
     pub accuracy_position: AccuracyPosition,
     /// FAST / SLOW on each step, for profiles that don't say themselves.
@@ -105,7 +106,7 @@ impl Default for VideoSettings {
     fn default() -> Self {
         VideoSettings {
             fullscreen: true,
-            vsync: true,
+            vsync: Vsync::Auto,
             accuracy_position: AccuracyPosition::Above,
             fast_slow: false,
             fast_slow_size: 100,
@@ -121,6 +122,53 @@ impl Default for VideoSettings {
             visualizer_heavy: HeavyPresets::Auto,
             fps_warning: true,
             auto_detail: true,
+        }
+    }
+}
+
+/// Settings > Display "VSync". Saved as `"auto"`, `true` or `false`: On and
+/// Off are what it was before there was an Auto (Dec 2026).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(from = "SavedVsync", into = "SavedVsync")]
+#[schemars(with = "SavedVsync")]
+pub enum Vsync {
+    /// On, and on a display that follows the game's frames (G-SYNC,
+    /// FreeSync) a few frames a second under its most (default).
+    #[default]
+    Auto,
+    On,
+    Off,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+enum SavedVsync {
+    Switch(bool),
+    Word(VsyncWord),
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+enum VsyncWord {
+    Auto,
+}
+
+impl From<SavedVsync> for Vsync {
+    fn from(v: SavedVsync) -> Self {
+        match v {
+            SavedVsync::Word(VsyncWord::Auto) => Vsync::Auto,
+            SavedVsync::Switch(true) => Vsync::On,
+            SavedVsync::Switch(false) => Vsync::Off,
+        }
+    }
+}
+
+impl From<Vsync> for SavedVsync {
+    fn from(v: Vsync) -> Self {
+        match v {
+            Vsync::Auto => SavedVsync::Word(VsyncWord::Auto),
+            Vsync::On => SavedVsync::Switch(true),
+            Vsync::Off => SavedVsync::Switch(false),
         }
     }
 }

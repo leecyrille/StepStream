@@ -172,6 +172,10 @@ pub enum Command {
         #[arg(long, value_name = "NAME", requires = "address")]
         sign_in: Option<String>,
     },
+    /// Say whether the display follows the game's frames (G-SYNC, FreeSync),
+    /// as far as the graphics driver tells. Without the game in front that
+    /// is usually no.
+    Display,
     /// Run the MCP server on stdin/stdout (game-control tools are unavailable).
     Mcp,
     /// Create "StepStream Locked", "StepStream Unlocked", the one and two
@@ -501,6 +505,10 @@ pub fn run() -> Result<()> {
         Some(Command::Network { address, sign_in }) => {
             let store = open_store(cli.play.config_dir.as_ref())?;
             network(store.dir(), address.as_deref(), sign_in)
+        }
+        Some(Command::Display) => {
+            println!("{}", crate::vrr::Driver::open().ask(None).what);
+            Ok(())
         }
         Some(Command::Mcp) => {
             let store = open_store(cli.play.config_dir.as_ref())?;

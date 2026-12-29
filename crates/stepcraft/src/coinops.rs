@@ -27,7 +27,7 @@ use serde::Serialize;
 use stepcraft_audio::AudioEngine;
 use stepcraft_config::{ConfigStore, Launcher, PlayMode};
 use stepcraft_gameplay::{pick_chart, ChartStyle};
-use stepcraft_render::{Color, RenderConfig, Renderer};
+use stepcraft_render::{Color, RenderConfig, Renderer, Vsync};
 
 use crate::app::{Ctx, Session};
 use crate::cli::PlayArgs;
@@ -914,7 +914,7 @@ impl Capture {
     fn open(store: ConfigStore, opts: &Options, no_background: bool) -> Result<Self> {
         let mut renderer = Renderer::new_headless(RenderConfig {
             canvas: CANVAS,
-            vsync: false,
+            vsync: Vsync::Off,
             clear_color: Color::BLACK,
             ..RenderConfig::default()
         })

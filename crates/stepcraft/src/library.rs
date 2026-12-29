@@ -752,6 +752,35 @@ fn look_all(
     (!ctl.cancel.load(Ordering::Relaxed)).then_some(out)
 }
 
+/// Our own songs that got a new title: folder names (pack, song), the old
+/// title and the new one. A copy from before that, in a player's own folder
+/// or beside a game that has updated itself since (updates bring no songs),
+/// is shown under the new title. Its folder, and so its scores, stay.
+const RENAMED: [[&str; 4]; 2] = [
+    [
+        "StepStream Song Pack",
+        "The Man Who Didn't Press It",
+        "The Man Who Didn't Press It",
+        "Nothing Happened",
+    ],
+    [
+        "StepStream Workout",
+        "The Man Who Didn't Press It",
+        "The Man Who Didn't Press It (Workout)",
+        "Nothing Happened (Workout)",
+    ],
+];
+
+/// Gives an old copy of one of our songs its present title ([`RENAMED`]).
+fn retitle(s: &mut SongSummary) {
+    for [pack, song, old, new] in RENAMED {
+        if s.pack == pack && s.title == old && s.id.rsplit('/').next() == Some(song) {
+            s.title = new.into();
+            return;
+        }
+    }
+}
+
 /// Builds the library from scanned entries (in library order, each with its
 /// root index): hides duplicates and, with the option, songs without audio.
 /// `quiet` skips the per-song warnings (snapshots taken mid-scan).
@@ -767,7 +796,8 @@ fn assemble(
     let mut prints = std::collections::HashSet::new();
     let mut songs = Vec::with_capacity(entries.len());
     let mut no_audio = Vec::new();
-    for (e, ri) in entries {
+    for (mut e, ri) in entries {
+        retitle(&mut e.meta.summary);
         if e.meta.music.is_none() {
             stats.missing_audio += 1;
             infos[ri].missing_audio += 1;
@@ -1630,6 +1660,43 @@ mod tests {
         let titles: Vec<&str> = lib.songs.iter().map(|m| m.summary.title.as_str()).collect();
         assert_eq!(titles, ["Old Name", "Something Else"]);
         assert_eq!(lib.stats.duplicates, 1);
+    }
+
+    /// An old copy of our own renamed song gets the new title, also from the
+    /// cache; a song of that title in another pack keeps it.
+    #[test]
+    fn old_copy_of_our_renamed_song_gets_the_new_title() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = "The Man Who Didn't Press It";
+        let mk = |pack: &str, title: &str, meter: u32| {
+            let song = dir.path().join("Own").join(pack).join(old);
+            fs::create_dir_all(&song).unwrap();
+            let text = format!(
+                "#TITLE:{title};\n#ARTIST:Someone;\n#NOTES:dance-single::Easy:{meter}::1000;"
+            );
+            fs::write(song.join("song.sm"), text).unwrap();
+        };
+        mk("Another Pack", old, 3);
+        mk("StepStream Song Pack", old, 4);
+        mk("StepStream Workout", &format!("{old} (Workout)"), 5);
+        let roots = [dir.path().join("Own")];
+        let cache = dir.path().join(CACHE_FILE);
+        let titles = |lib: &SongLibrary| -> Vec<(String, String)> {
+            lib.songs
+                .iter()
+                .map(|m| (m.summary.id.clone(), m.summary.title.clone()))
+                .collect()
+        };
+        let want = [
+            ("Another Pack", old),
+            ("StepStream Song Pack", "Nothing Happened"),
+            ("StepStream Workout", "Nothing Happened (Workout)"),
+        ]
+        .map(|(pack, title)| (format!("{pack}/{old}"), title.to_string()));
+        assert_eq!(titles(&SongLibrary::scan(&roots, Some(&cache))), want);
+        let opts = ScanOptions::default();
+        let cached = SongLibrary::from_cache(&roots, Some(&cache), opts).unwrap();
+        assert_eq!(titles(&cached), want);
     }
 
     /// `#MUSIC` any letter case, else the first audio file; songs with no
