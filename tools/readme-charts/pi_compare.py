@@ -13,41 +13,39 @@ NO_MEMORY = "N/A, ran out of memory"
 TOO_BIG = "N/A, test video didn't fit in memory"
 NO_SONG = "N/A, ran out of memory before a song"
 NOT_TRIED = "N/A, not tried, picture didn't run"
-# ITGmania and StepMania are faster in their own full screen mode than in the window over the whole screen that we measured
-AGAIN = "N/A, being measured again"
 # game: [(what is behind the arrows, (average fps, 1% low, MB of RAM) or why there is no result), ...], no frame limit, each game at its best
 ONE_GB = {
     "1080p": {
         "StepStream": [("Picture", (159.8, 69.1, 190)), ("Video", (121.5, 43.0, 297)), ("Visualizer", (149.3, 55.6, 184))],
         "OutFox": [("Picture", NO_SONG), ("Video", NOT_TRIED), ("Visualizer", "N/A, none during songs")],
-        "ITGmania": [("Picture", AGAIN), ("Video", AGAIN), ("Visualizer", NO_VISUALIZER)],
-        "StepMania": [("Picture", AGAIN), ("Video", NO_MEMORY), ("Visualizer", NO_VISUALIZER)],
+        "ITGmania": [("Picture", (63.6, 42.5, 202)), ("Video", (28.4, 21.3, 266)), ("Visualizer", NO_VISUALIZER)],
+        "StepMania": [("Picture", (60.3, 41.2, 216)), ("Video", NO_MEMORY), ("Visualizer", NO_VISUALIZER)],
     },
     "720p": {
         "StepStream": [("Picture", (296.3, 128.2, 153)), ("Video", (214.9, 56.1, 253)), ("Visualizer", (276.9, 96.7, 137))],
         "OutFox": [("Picture", NO_SONG), ("Video", NOT_TRIED), ("Visualizer", "N/A, none during songs")],
-        "ITGmania": [("Picture", AGAIN), ("Video", AGAIN), ("Visualizer", NO_VISUALIZER)],
-        "StepMania": [("Picture", AGAIN), ("Video", NO_MEMORY), ("Visualizer", NO_VISUALIZER)],
+        "ITGmania": [("Picture", (109.8, 67.2, 130)), ("Video", (47.2, 26.7, 235)), ("Visualizer", NO_VISUALIZER)],
+        "StepMania": [("Picture", (93.1, 51.0, 128)), ("Video", NO_MEMORY), ("Visualizer", NO_VISUALIZER)],
     },
 }
 FOUR_GB = {
     "1080p": {
         "StepStream": [("Picture", (160.1, 61.7, 192)), ("Video", (123.9, 43.5, 327)), ("Visualizer", (149.1, 54.9, 185))],
         "OutFox": [("Picture", (50.3, 27.5, 1212)), ("Video", (39.4, 19.6, 1235)), ("Visualizer", "N/A, none during songs")],
-        "ITGmania": [("Picture", AGAIN), ("Video", AGAIN), ("Visualizer", NO_VISUALIZER)],
-        "StepMania": [("Picture", AGAIN), ("Video", TOO_BIG), ("Visualizer", NO_VISUALIZER)],
+        "ITGmania": [("Picture", (64.0, 40.0, 180)), ("Video", (29.1, 20.5, 277)), ("Visualizer", NO_VISUALIZER)],
+        "StepMania": [("Picture", (60.5, 37.6, 217)), ("Video", TOO_BIG), ("Visualizer", NO_VISUALIZER)],
     },
     "720p": {
         "StepStream": [("Picture", (295.1, 101.7, 147)), ("Video", (221.5, 60.3, 275)), ("Visualizer", (277.8, 87.7, 138))],
         "OutFox": [("Picture", (99.4, 52.5, 490)), ("Video", (75.0, 32.7, 517)), ("Visualizer", "N/A, none during songs")],
-        "ITGmania": [("Picture", AGAIN), ("Video", AGAIN), ("Visualizer", NO_VISUALIZER)],
-        "StepMania": [("Picture", AGAIN), ("Video", TOO_BIG), ("Visualizer", NO_VISUALIZER)],
+        "ITGmania": [("Picture", (110.3, 63.9, 118)), ("Video", (49.4, 26.7, 231)), ("Visualizer", NO_VISUALIZER)],
+        "StepMania": [("Picture", (94.1, 54.5, 125)), ("Video", TOO_BIG), ("Visualizer", NO_VISUALIZER)],
     },
     "4K": {
         "StepStream": [("Picture", (43.3, 18.5, 450)), ("Video", (33.9, 15.4, 592)), ("Visualizer", (41.1, 14.7, 451))],
         "OutFox": [("Picture", (12.5, 10.2, 1511)), ("Video", (10.2, 8.1, 1501)), ("Visualizer", "N/A, none during songs")],
-        "ITGmania": [("Picture", AGAIN), ("Video", AGAIN), ("Visualizer", NO_VISUALIZER)],
-        "StepMania": [("Picture", AGAIN), ("Video", TOO_BIG), ("Visualizer", NO_VISUALIZER)],
+        "ITGmania": [("Picture", (19.2, 17.4, 358)), ("Video", (14.1, 12.1, 431)), ("Visualizer", NO_VISUALIZER)],
+        "StepMania": [("Picture", (20.6, 18.3, 372)), ("Video", TOO_BIG), ("Visualizer", NO_VISUALIZER)],
     },
 }
 # file name: (heading, the line under it, the results)
