@@ -297,16 +297,16 @@ Average fps with no frame limit, and the 1% low (the average over the slowest 1%
 | Pi 4 limited to 1 GB, each game at its best | StepStream | OutFox | ITGmania | StepMania |
 |---|---|---|---|---|
 | 1920x1080, still picture | 160 / 69 | out of memory | 47 / 34 | 48 / 28 |
-| 1920x1080, video | 122 / 43 | not tried | 27 / 19 | being tested again |
+| 1920x1080, video | 122 / 43 | not tried | 27 / 19 | out of memory |
 | 1920x1080, visualizer | 149 / 56 | | | |
 | 1280x720, still picture | 296 / 128 | out of memory | 89 / 54 | 80 / 46 |
-| 1280x720, video | 215 / 56 | not tried | 40 / 22 | being tested again |
+| 1280x720, video | 215 / 56 | not tried | 40 / 22 | out of memory |
 | 1280x720, visualizer | 277 / 97 | | | |
 | RAM at 1920x1080, still picture | 190 MB | | 174 MB | 209 MB |
-| RAM at 1920x1080, video | 297 MB | | 274 MB | being tested again |
+| RAM at 1920x1080, video | 297 MB | | 274 MB | out of memory |
 | RAM at 1920x1080, visualizer | 184 MB | | | |
 | RAM at 1280x720, still picture | 153 MB | | 131 MB | 126 MB |
-| RAM at 1280x720, video | 253 MB | | 234 MB | being tested again |
+| RAM at 1280x720, video | 253 MB | | 234 MB | out of memory |
 | RAM at 1280x720, visualizer | 137 MB | | | |
 
 | Pi 4 with 4 GB, each game at its best | StepStream | OutFox | ITGmania | StepMania |
@@ -336,6 +336,10 @@ On December 29, 2026:
   starts to play a video.
 - **StepMania with a video:** StepMania 5.1 loads the whole video into memory. Ours is 1280x720 and doesn't fit on a Pi with
   4 GB. Smaller videos play: with an 854x480 one, StepMania averaged 37 fps at 1920x1080 and 60 at 1280x720.
+  With 1 GB, not even a 320x240 one got through a test, but a shorter one might.
+- **2 GB:** we ran each test once, only to see what plays. StepStream and ITGmania played a picture and a video at 1920x1080.
+  StepMania played a picture and a 320x240 video, but ran out of memory with bigger ones. OutFox played both at 1280x720, but
+  didn't reach a song at 1920x1080.
 - **1 GB:** we haven't tried a real 1 GB board, or 1 GB with Raspberry Pi OS, which might leave more room for a game. OutFox with a
   picture didn't get to playing a song in any of our tries, with its default and with its fastest settings.
 - **Overclocked Pi:** a stock Pi 4 runs at 1.5 or 1.8 GHz and is slower. Ours has no fan and never slowed down from heat.

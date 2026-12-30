@@ -9,7 +9,7 @@ At the right is the RAM: how much less memory was free in the song than before t
 from pathlib import Path
 
 NO_VISUALIZER = "N/A, has no visualizer"
-AGAIN = "N/A, being tested again"
+NO_MEMORY = "N/A, ran out of memory"
 TOO_BIG = "N/A, test video didn't fit in memory"
 NO_SONG = "N/A, ran out of memory before a song"
 NOT_TRIED = "N/A, not tried, picture didn't run"
@@ -19,13 +19,13 @@ ONE_GB = {
         "StepStream": [("Picture", (159.8, 69.1, 190)), ("Video", (121.5, 43.0, 297)), ("Visualizer", (149.3, 55.6, 184))],
         "OutFox": [("Picture", NO_SONG), ("Video", NOT_TRIED), ("Visualizer", "N/A, none during songs")],
         "ITGmania": [("Picture", (47.2, 34.4, 174)), ("Video", (26.5, 18.9, 274)), ("Visualizer", NO_VISUALIZER)],
-        "StepMania": [("Picture", (47.5, 27.9, 209)), ("Video", AGAIN), ("Visualizer", NO_VISUALIZER)],
+        "StepMania": [("Picture", (47.5, 27.9, 209)), ("Video", NO_MEMORY), ("Visualizer", NO_VISUALIZER)],
     },
     "720p": {
         "StepStream": [("Picture", (296.3, 128.2, 153)), ("Video", (214.9, 56.1, 253)), ("Visualizer", (276.9, 96.7, 137))],
         "OutFox": [("Picture", NO_SONG), ("Video", NOT_TRIED), ("Visualizer", "N/A, none during songs")],
         "ITGmania": [("Picture", (89.4, 53.9, 131)), ("Video", (40.0, 21.5, 234)), ("Visualizer", NO_VISUALIZER)],
-        "StepMania": [("Picture", (80.1, 46.3, 126)), ("Video", AGAIN), ("Visualizer", NO_VISUALIZER)],
+        "StepMania": [("Picture", (80.1, 46.3, 126)), ("Video", NO_MEMORY), ("Visualizer", NO_VISUALIZER)],
     },
 }
 FOUR_GB = {
