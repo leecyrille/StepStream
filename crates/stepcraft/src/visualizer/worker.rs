@@ -54,7 +54,7 @@ const IN_FLIGHT: usize = 2;
 /// that the work falls into a loading screen and not into the song.
 const REST_AFTER: Duration = Duration::from_millis(300);
 /// And this long after that it has the driver let go of them ([`let_go`]).
-const LET_GO_AFTER: Duration = Duration::from_millis(1500);
+const LET_GO_AFTER: Duration = Duration::from_millis(2500);
 /// The size it keeps meanwhile, so that it carries on with the same picture.
 const REST_RES: Res = Res::P540;
 /// How often an empty preset folder is scanned again.
@@ -1131,10 +1131,10 @@ fn draws_hidden(gl: &glow::Context) -> bool {
     px[0] > 128 && px[1] < 128 && px[2] > 128
 }
 
-/// Has the driver give memory freed over a second ago back to the system.
+/// Has the driver give memory freed two seconds ago back to the system.
 /// Mesa keeps freed buffers in case they are wanted again, and only looks for
 /// old ones when another is freed: asleep, that never came, and on built-in
-/// graphics about 90 MB of the computer's memory stayed taken for a whole song.
+/// graphics about 65 MB of the computer's memory stayed taken for a whole song.
 /// So this makes a texture (big enough not to share a buffer) and frees it;
 /// nothing is drawn.
 fn let_go(gl: &glow::Context) {

@@ -1982,8 +1982,9 @@ Decided with Lee (Dec 2026); the reasons are kept in
   none of them, and at 4K they were over 200 MB. It draws into a texture of its own, not into its hidden window, for
   which drivers keep another 100 MB at 4K; only a projectM before 4.2, put there by the player, still needs a window
   of the full size.
-- 1.5 s later it makes and frees one small texture (`let_go`): Mesa keeps freed buffers and only looks for old ones
-  when another is freed, so on built-in graphics about 90 MB of the computer's memory stayed taken for the whole song.
+- 2.5 s later it makes and frees one small texture (`let_go`): Mesa keeps freed buffers and only looks for old ones
+  when another is freed, so on built-in graphics about 65 MB of the computer's memory stayed taken for the whole song. It counts in whole seconds and
+  keeps what is up to one old: after 1.5 s it worked one time in three.
 - It isn't stopped for a song. Every menu shows it, so it would have to start again before the results, about half a
   second with the built-in one in its place and a slow frame for its window; and of the 60 MB it holds in the program
   only 17 come back, because the graphics driver stays loaded (Intel HD 630, Dec 2026). On a Raspberry Pi it never loads.
