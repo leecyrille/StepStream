@@ -53,6 +53,8 @@ const IN_FLIGHT: usize = 2;
 /// 200 MB, and a song with a picture or a video has no use for them. Short, so
 /// that the work falls into a loading screen and not into the song.
 const REST_AFTER: Duration = Duration::from_millis(300);
+/// And this long after that it has the driver let go of them ([`let_go`]).
+const LET_GO_AFTER: Duration = Duration::from_millis(2500);
 /// The size it keeps meanwhile, so that it carries on with the same picture.
 const REST_RES: Res = Res::P540;
 /// How often an empty preset folder is scanned again.
@@ -556,6 +558,8 @@ fn run_inner(
     let mut was_active = false;
     let mut asleep: Option<Instant> = None;
     let mut resting = false;
+    // When to have the driver let go of what was given back.
+    let mut let_go_at: Option<Instant> = None;
     // Seconds rendered without one lit pixel (a driver that won't draw
     // into a hidden window gives only black).
     let mut lit = false;
@@ -600,6 +604,7 @@ fn run_inner(
             tap.read(&mut pcm); // drop what played meanwhile
             if !resting && asleep.get_or_insert_with(Instant::now).elapsed() >= REST_AFTER {
                 resting = true;
+                let_go_at = Some(Instant::now() + LET_GO_AFTER);
                 out.rest();
                 let small = fit(REST_RES);
                 if size[1] > small[1] {
@@ -613,11 +618,16 @@ fn run_inner(
                     unsafe { gl.flush() };
                 }
             }
+            if let_go_at.is_some_and(|t| Instant::now() >= t) {
+                let_go_at = None;
+                let_go(&gl);
+            }
             std::thread::park_timeout(Duration::from_millis(100));
             continue;
         }
         asleep = None;
         resting = false;
+        let_go_at = None;
         let started = Instant::now();
         if !cue_showing && empty_since.is_some_and(|t| started.duration_since(t) >= RESCAN_EMPTY) {
             // Still nothing: whatever is loaded for the song stays.
@@ -1119,6 +1129,34 @@ fn draws_hidden(gl: &glow::Context) -> bool {
         );
     }
     px[0] > 128 && px[1] < 128 && px[2] > 128
+}
+
+/// Has the driver give memory freed two seconds ago back to the system.
+/// Mesa keeps freed buffers in case they are wanted again, and only looks for
+/// old ones when another is freed: asleep, that never came, and on built-in
+/// graphics about 65 MB of the computer's memory stayed taken for a whole song.
+/// So this makes a texture (big enough not to share a buffer) and frees it;
+/// nothing is drawn.
+fn let_go(gl: &glow::Context) {
+    // SAFETY: plain GL calls on the current context.
+    unsafe {
+        let Ok(t) = gl.create_texture() else { return };
+        gl.bind_texture(glow::TEXTURE_2D, Some(t));
+        gl.tex_image_2d(
+            glow::TEXTURE_2D,
+            0,
+            glow::RGBA8 as i32,
+            512,
+            512,
+            0,
+            glow::RGBA,
+            glow::UNSIGNED_BYTE,
+            glow::PixelUnpackData::Slice(None),
+        );
+        gl.bind_texture(glow::TEXTURE_2D, None);
+        gl.delete_texture(t);
+        gl.flush();
+    }
 }
 
 /// The texture projectM draws into. A window as big as the screen would do,
