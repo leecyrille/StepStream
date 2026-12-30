@@ -289,6 +289,13 @@ limited to 1 GB, with Batocera's menu open and no swap.
   <img src="docs/charts/pi4-4gb-720p-light.svg" alt="The same bar chart with 4 GB of RAM at 1280x720. The same numbers are in the table below." width="100%">
 </picture>
 
+4K is too much for smooth play on a Pi. We recommend 1920x1080.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/pi4-4gb-4K-dark.svg">
+  <img src="docs/charts/pi4-4gb-4K-light.svg" alt="The same bar chart with 4 GB of RAM at 4K. The same numbers are in the table below." width="100%">
+</picture>
+
 <details>
 <summary>The numbers as a table</summary>
 
@@ -317,12 +324,18 @@ Average fps with no frame limit, and the 1% low (the average over the slowest 1%
 | 1280x720, still picture | 295 / 102 | 99 / 53 | 93 / 52 | 83 / 48 |
 | 1280x720, video | 222 / 60 | 75 / 33 | 43 / 24 | video didn't fit in memory |
 | 1280x720, visualizer | 278 / 88 | | | |
+| 4K, still picture | 43 / 19 | 13 / 10 | 15 / 12 | 16 / 12 |
+| 4K, video | 34 / 15 | 10 / 8 | 10 / 9 | video didn't fit in memory |
+| 4K, visualizer | 41 / 15 | | | |
 | RAM at 1920x1080, still picture | 192 MB | 1,212 MB | 162 MB | 205 MB |
 | RAM at 1920x1080, video | 327 MB | 1,235 MB | 275 MB | video didn't fit in memory |
 | RAM at 1920x1080, visualizer | 185 MB | | | |
 | RAM at 1280x720, still picture | 147 MB | 490 MB | 119 MB | 131 MB |
 | RAM at 1280x720, video | 275 MB | 517 MB | 216 MB | video didn't fit in memory |
 | RAM at 1280x720, visualizer | 138 MB | | | |
+| RAM at 4K, still picture | 450 MB | 1,511 MB | 325 MB | 314 MB |
+| RAM at 4K, video | 592 MB | 1,501 MB | 415 MB | video didn't fit in memory |
+| RAM at 4K, visualizer | 451 MB | | | |
 
 </details>
 
@@ -342,6 +355,8 @@ On December 29, 2026:
   didn't reach a song at 1920x1080.
 - **1 GB:** we haven't tried a real 1 GB board, or 1 GB with Raspberry Pi OS, which might leave more room for a game. OutFox with a
   picture didn't get to playing a song in any of our tries, with its default and with its fastest settings.
+  With compressed memory (zram, 512 MB), StepMania did play the 320x240 video, at 46 fps at 1920x1080. OutFox still didn't reach a song.
+- **4K:** the screen was simulated. For the video we stopped StepStream from turning a slow video off.
 - **Overclocked Pi:** a stock Pi 4 runs at 1.5 or 1.8 GHz and is slower. Ours has no fan and never slowed down from heat.
 - **Our own game:** we make StepStream and tuned it on this very Pi. It keeps the CPU from slowing down by itself, so we left
   Batocera's power mode alone for it.

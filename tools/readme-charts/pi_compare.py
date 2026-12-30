@@ -1,5 +1,5 @@
 """Draws the README's Raspberry Pi 4 comparison: docs/charts/pi4-compare-{light,dark}.svg for
-1920x1080 and pi4-compare-720p-{light,dark}.svg for 1280x720 with 1 GB of RAM, and pi4-4gb-... for the same with 4 GB
+1920x1080 and pi4-compare-720p-{light,dark}.svg for 1280x720 with 1 GB of RAM, and pi4-4gb-... for the same and 4K with 4 GB
 
 Run from the repository root: python tools/readme-charts/pi_compare.py
 The same numbers and style as stepstreamgame.com/benchmarks (src/benchmarks.js of the website): change both.
@@ -40,6 +40,12 @@ FOUR_GB = {
         "OutFox": [("Picture", (99.4, 52.5, 490)), ("Video", (75.0, 32.7, 517)), ("Visualizer", "N/A, none during songs")],
         "ITGmania": [("Picture", (92.7, 51.8, 119)), ("Video", (42.8, 23.5, 216)), ("Visualizer", NO_VISUALIZER)],
         "StepMania": [("Picture", (83.0, 48.3, 131)), ("Video", TOO_BIG), ("Visualizer", NO_VISUALIZER)],
+    },
+    "4K": {
+        "StepStream": [("Picture", (43.3, 18.5, 450)), ("Video", (33.9, 15.4, 592)), ("Visualizer", (41.1, 14.7, 451))],
+        "OutFox": [("Picture", (12.5, 10.2, 1511)), ("Video", (10.2, 8.1, 1501)), ("Visualizer", "N/A, none during songs")],
+        "ITGmania": [("Picture", (14.6, 11.7, 325)), ("Video", (10.2, 8.6, 415)), ("Visualizer", NO_VISUALIZER)],
+        "StepMania": [("Picture", (15.6, 12.0, 314)), ("Video", TOO_BIG), ("Visualizer", NO_VISUALIZER)],
     },
 }
 # file name: (heading, the line under it, the results)
