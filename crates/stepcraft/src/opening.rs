@@ -2,10 +2,9 @@
 //!
 //! Opening a song needs its simfile, whether its music is there and what else
 //! is in its folder. All of that is done on a thread while the song's preview
-//! plays, because the picture stands still until it is done: 20 to 50 ms for
-//! a 3.5 KB file on a Raspberry Pi whose songs are on NTFS (each question
-//! goes through another program there), and big simfiles take a while to read
-//! anywhere.
+//! plays, because the picture stands still until it is done: reading the steps
+//! of a big simfile (500 KB) takes 10 ms on a fast computer and several times
+//! that on a Raspberry Pi, and the disk may be slow or busy.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;

@@ -2225,7 +2225,8 @@ The song's background picture and banner are decoded and darkened on threads of 
 its text until the picture is there. The song's own file is read while its preview plays (`opening.rs`, Dec 30), on the
 song wheel and on the results, also for playing the same song again: is the music there, the steps, what else is in the
 folder. When the song is picked the game only asks whether the file is still the same, and reads it then if it isn't or
-the thread isn't done. On a Raspberry Pi with songs on NTFS that took 20 to 50 ms for a file of 3.5 KB. The debug log (`RUST_LOG=stepcraft=debug`) has a line for every frame of 40 ms or
+the thread isn't done. Reading the steps of real songs (18 to 520 KB) takes 0.3 to 10 ms on a fast computer and several
+times that on a Raspberry Pi, and the picture stood still for it, as it did for a slow or busy disk. The debug log (`RUST_LOG=stepcraft=debug`) has a line for every frame of 40 ms or
 more that says where the time went, and one for what opening a song took.
 
 The end of a song (Dec 28): the results open in one frame, so what takes long is done before or beside it. Once the
