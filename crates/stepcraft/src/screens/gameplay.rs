@@ -956,7 +956,7 @@ impl GameplayScreen {
             "song file"
         });
         let correction = crate::timing::correct(&ctx.timing, &meta, opened.music_len, &mut song);
-        let originals = replay::Originals::new(&meta, correction.map(|c| c.0));
+        let originals = replay::Originals::new(opened.hashes, correction.map(|c| c.0));
         let song_fix_ms = correction.map_or(0.0, |c| c.1);
         lap("song timing");
         let session = ctx.session.clone().unwrap_or_else(|| {

@@ -9,7 +9,7 @@
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use stepcraft_chart::{load_song_file, ChartError, Song};
+use stepcraft_chart::{hash_song_file, load_song_file, ChartError, ChartHashes, Song};
 
 use crate::library::SongMeta;
 use crate::net::{task, Task};
@@ -19,6 +19,9 @@ use crate::screens::gameplay::playable_music;
 pub struct Opened {
     /// The simfile, with the presets in the song's folder.
     pub song: Result<Song, ChartError>,
+    /// The name of each chart's steps as they are in the simfile (empty if it
+    /// couldn't be read again).
+    pub hashes: Vec<ChartHashes>,
     /// The music file, or why there is none to play.
     pub music: Result<PathBuf, String>,
     /// How big the music file is.
@@ -45,8 +48,13 @@ fn read(meta: &SongMeta) -> Opened {
     if let (Ok(song), Some(dir)) = (&mut song, meta.file.parent()) {
         crate::visualizer::presets::bring_own(song, dir);
     }
+    let hashes = hash_song_file(&meta.file).unwrap_or_else(|e| {
+        log::warn!("steps hash: {e}");
+        Vec::new()
+    });
     Opened {
         song,
+        hashes,
         music: playable_music(meta),
         music_len,
         ahead: false,
@@ -122,6 +130,7 @@ mod tests {
         let ready = o.open(meta);
         assert!(ready.ahead);
         assert_eq!(ready.song.unwrap(), now.song.unwrap());
+        assert!(!now.hashes.is_empty() && ready.hashes == now.hashes);
         assert_eq!((ready.music, ready.music_len), (now.music, now.music_len));
         assert!(!o.open(meta).ahead, "it is handed out once");
 
