@@ -132,6 +132,16 @@ pub struct Gone;
 pub struct Task<T>(Receiver<T>);
 
 impl<T> Task<T> {
+    /// The same, done.
+    #[cfg(test)]
+    pub fn finish(self) -> Self {
+        let (tx, rx) = std::sync::mpsc::channel();
+        if let Ok(t) = self.0.recv() {
+            let _ = tx.send(t);
+        }
+        Task(rx)
+    }
+
     /// `Ok(None)`: not yet.
     pub fn poll(&self) -> Result<Option<T>, Gone> {
         match self.0.try_recv() {

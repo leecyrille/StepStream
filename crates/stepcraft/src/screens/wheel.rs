@@ -2038,6 +2038,7 @@ impl WheelScreen {
         if !self.preview.started && ctx.now - self.preview.since > PREVIEW_REST {
             self.preview.started = true;
             let m = &ctx.library.songs[song];
+            ctx.opening.prepare(m);
             // The decoded window: the song's first five minutes, or five
             // minutes from a sample start that lies later than that.
             let sample = m.sample_start.max(0.0);

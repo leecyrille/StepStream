@@ -59,6 +59,7 @@ mod nonstop;
 pub mod notes;
 pub mod offer;
 pub mod online;
+pub mod opening;
 pub mod pace;
 pub mod package;
 pub mod pads;

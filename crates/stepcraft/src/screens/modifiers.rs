@@ -531,7 +531,9 @@ impl ModifiersScreen {
         let meta_there = meta.filter(|m| crate::net::answers(&m.file));
         let simfile = meta_there.and_then(|m| match load_song_file(&m.file) {
             Ok(mut song) => {
-                crate::timing::correct(&ctx.timing, m, &mut song);
+                let music = m.music.as_ref().and_then(|p| std::fs::metadata(p).ok());
+                let music_len = music.map(|m| m.len());
+                crate::timing::correct(&ctx.timing, m, music_len, &mut song);
                 Some(song)
             }
             Err(e) => {

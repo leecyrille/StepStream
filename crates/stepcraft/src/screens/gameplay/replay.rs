@@ -18,11 +18,7 @@ pub(super) struct Originals {
 }
 
 impl Originals {
-    pub fn new(meta: &crate::library::SongMeta, fix: Option<Fix>) -> Self {
-        let hashes = stepcraft_chart::hash_song_file(&meta.file).unwrap_or_else(|e| {
-            log::warn!("steps hash: {e}");
-            Vec::new()
-        });
+    pub fn new(hashes: Vec<ChartHashes>, fix: Option<Fix>) -> Self {
         Originals { hashes, fix }
     }
 

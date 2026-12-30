@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use stepcraft_audio::{AudioError, LoadHandle, Sound};
-use stepcraft_chart::{load_song_file, Chart, Song, TimingData};
+use stepcraft_chart::{Chart, Song, TimingData};
 use stepcraft_config::bindings::{Action, PlayMode};
 use stepcraft_config::settings::GameplaySettings;
 use stepcraft_config::{AccuracyPosition, PlayStyle, Quality, SongBackground};
@@ -768,7 +768,7 @@ fn file_label(p: &std::path::Path) -> String {
 }
 
 /// The song's music file, or why there is none to play.
-fn playable_music(meta: &SongMeta) -> Result<std::path::PathBuf, String> {
+pub(crate) fn playable_music(meta: &SongMeta) -> Result<std::path::PathBuf, String> {
     match (&meta.music, meta.music_name.as_deref().map(str::trim)) {
         (Some(p), _) if p.is_file() => Ok(p.clone()),
         (Some(p), _) => Err(format!("{} is gone", file_label(p))),
@@ -937,24 +937,28 @@ impl GameplayScreen {
             ctx.unreachable_song(&meta.summary.title);
             anyhow::bail!("{} doesn't answer", meta.file.display());
         }
+        let opened = ctx.opening.open(&meta);
         // No playable audio: say so and stay on the wheel rather than play
         // a silent chart.
-        let music = match playable_music(&meta) {
+        let music = match opened.music {
             Ok(m) => m,
             Err(why) => {
                 audio_failed(ctx, &meta, &why);
                 anyhow::bail!("{}: {why}", meta.file.display());
             }
         };
-        let mut song: Song = load_song_file(&meta.file)
+        let mut song: Song = opened
+            .song
             .with_context(|| format!("loading {}", meta.file.display()))?;
-        if let Some(dir) = meta.file.parent() {
-            crate::visualizer::presets::bring_own(&mut song, dir);
-        }
-        let correction = crate::timing::correct(&ctx.timing, &meta, &mut song);
-        let originals = replay::Originals::new(&meta, correction.map(|c| c.0));
+        lap(if opened.ahead {
+            "song file (read ahead)"
+        } else {
+            "song file"
+        });
+        let correction = crate::timing::correct(&ctx.timing, &meta, opened.music_len, &mut song);
+        let originals = replay::Originals::new(opened.hashes, correction.map(|c| c.0));
         let song_fix_ms = correction.map_or(0.0, |c| c.1);
-        lap("song file");
+        lap("song timing");
         let session = ctx.session.clone().unwrap_or_else(|| {
             crate::app::Session::new(
                 PlayMode::Solo,
