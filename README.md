@@ -267,7 +267,7 @@ dropped 0, 0 and 1 in three tries. For those we stopped the game from turning a 
 #### Next to OutFox, ITGmania and StepMania on the same Pi
 
 StepStream is on its default settings. For StepMania, ITGmania and OutFox we picked the fastest settings and set the Pi's CPU to
-full performance, because that makes them up to about twice as fast. The 1 GB Pi is a 4 GB one
+full performance, because that makes them faster. The 1 GB Pi is a 4 GB one
 limited to 1 GB, with Batocera's menu open and no swap.
 
 [stepstreamgame.com/benchmarks](https://stepstreamgame.com/benchmarks) has the settings we used and results from two PCs.
@@ -303,38 +303,38 @@ Average fps with no frame limit, and the 1% low (the average over the slowest 1%
 
 | Pi 4 limited to 1 GB, each game at its best | StepStream | OutFox | ITGmania | StepMania |
 |---|---|---|---|---|
-| 1920x1080, still picture | 160 / 69 | out of memory | 47 / 34 | 48 / 28 |
-| 1920x1080, video | 122 / 43 | not tried | 27 / 19 | out of memory |
+| 1920x1080, still picture | 160 / 69 | out of memory | being measured again | being measured again |
+| 1920x1080, video | 122 / 43 | not tried | being measured again | out of memory |
 | 1920x1080, visualizer | 149 / 56 | | | |
-| 1280x720, still picture | 296 / 128 | out of memory | 89 / 54 | 80 / 46 |
-| 1280x720, video | 215 / 56 | not tried | 40 / 22 | out of memory |
+| 1280x720, still picture | 296 / 128 | out of memory | being measured again | being measured again |
+| 1280x720, video | 215 / 56 | not tried | being measured again | out of memory |
 | 1280x720, visualizer | 277 / 97 | | | |
-| RAM at 1920x1080, still picture | 190 MB | | 174 MB | 209 MB |
-| RAM at 1920x1080, video | 297 MB | | 274 MB | out of memory |
+| RAM at 1920x1080, still picture | 190 MB | | being measured again | being measured again |
+| RAM at 1920x1080, video | 297 MB | | being measured again | out of memory |
 | RAM at 1920x1080, visualizer | 184 MB | | | |
-| RAM at 1280x720, still picture | 153 MB | | 131 MB | 126 MB |
-| RAM at 1280x720, video | 253 MB | | 234 MB | out of memory |
+| RAM at 1280x720, still picture | 153 MB | | being measured again | being measured again |
+| RAM at 1280x720, video | 253 MB | | being measured again | out of memory |
 | RAM at 1280x720, visualizer | 137 MB | | | |
 
 | Pi 4 with 4 GB, each game at its best | StepStream | OutFox | ITGmania | StepMania |
 |---|---|---|---|---|
-| 1920x1080, still picture | 160 / 62 | 50 / 28 | 48 / 32 | 48 / 31 |
-| 1920x1080, video | 124 / 44 | 39 / 20 | 28 / 21 | video didn't fit in memory |
+| 1920x1080, still picture | 160 / 62 | 50 / 28 | being measured again | being measured again |
+| 1920x1080, video | 124 / 44 | 39 / 20 | being measured again | video didn't fit in memory |
 | 1920x1080, visualizer | 149 / 55 | | | |
-| 1280x720, still picture | 295 / 102 | 99 / 53 | 93 / 52 | 83 / 48 |
-| 1280x720, video | 222 / 60 | 75 / 33 | 43 / 24 | video didn't fit in memory |
+| 1280x720, still picture | 295 / 102 | 99 / 53 | being measured again | being measured again |
+| 1280x720, video | 222 / 60 | 75 / 33 | being measured again | video didn't fit in memory |
 | 1280x720, visualizer | 278 / 88 | | | |
-| 4K, still picture | 43 / 19 | 13 / 10 | 15 / 12 | 16 / 12 |
-| 4K, video | 34 / 15 | 10 / 8 | 10 / 9 | video didn't fit in memory |
+| 4K, still picture | 43 / 19 | 13 / 10 | being measured again | being measured again |
+| 4K, video | 34 / 15 | 10 / 8 | being measured again | video didn't fit in memory |
 | 4K, visualizer | 41 / 15 | | | |
-| RAM at 1920x1080, still picture | 192 MB | 1,212 MB | 162 MB | 205 MB |
-| RAM at 1920x1080, video | 327 MB | 1,235 MB | 275 MB | video didn't fit in memory |
+| RAM at 1920x1080, still picture | 192 MB | 1,212 MB | being measured again | being measured again |
+| RAM at 1920x1080, video | 327 MB | 1,235 MB | being measured again | video didn't fit in memory |
 | RAM at 1920x1080, visualizer | 185 MB | | | |
-| RAM at 1280x720, still picture | 147 MB | 490 MB | 119 MB | 131 MB |
-| RAM at 1280x720, video | 275 MB | 517 MB | 216 MB | video didn't fit in memory |
+| RAM at 1280x720, still picture | 147 MB | 490 MB | being measured again | being measured again |
+| RAM at 1280x720, video | 275 MB | 517 MB | being measured again | video didn't fit in memory |
 | RAM at 1280x720, visualizer | 138 MB | | | |
-| RAM at 4K, still picture | 450 MB | 1,511 MB | 325 MB | 314 MB |
-| RAM at 4K, video | 592 MB | 1,501 MB | 415 MB | video didn't fit in memory |
+| RAM at 4K, still picture | 450 MB | 1,511 MB | being measured again | being measured again |
+| RAM at 4K, video | 592 MB | 1,501 MB | being measured again | video didn't fit in memory |
 | RAM at 4K, visualizer | 451 MB | | | |
 
 </details>
@@ -348,14 +348,13 @@ On December 29, 2026:
 - **RAM:** how much less memory was free during the song than before the game started, with graphics and everything the game
   starts to play a video.
 - **StepMania with a video:** StepMania 5.1 loads the whole video into memory. Ours is 1280x720 and doesn't fit on a Pi with
-  4 GB. Smaller videos play: with an 854x480 one, StepMania averaged 37 fps at 1920x1080 and 60 at 1280x720.
-  With 1 GB, not even a 320x240 one got through a test, but a shorter one might.
+  4 GB. Smaller videos play, such as an 854x480 one. With 1 GB, not even a 320x240 one got through a test, but a shorter one might.
 - **2 GB:** we ran each test once, only to see what plays. StepStream and ITGmania played a picture and a video at 1920x1080.
   StepMania played a picture and a 320x240 video, but ran out of memory with bigger ones. OutFox played both at 1280x720, but
   didn't reach a song at 1920x1080.
 - **1 GB:** we haven't tried a real 1 GB board, or 1 GB with Raspberry Pi OS, which might leave more room for a game. OutFox with a
   picture didn't get to playing a song in any of our tries, with its default and with its fastest settings.
-  With compressed memory (zram, 512 MB), StepMania did play the 320x240 video, at 46 fps at 1920x1080. OutFox still didn't reach a song.
+  With compressed memory (zram, 512 MB), StepMania did play the 320x240 video. OutFox still didn't reach a song.
 - **4K:** the screen was simulated. For the video we stopped StepStream from turning a slow video off.
 - **Overclocked Pi:** a stock Pi 4 runs at 1.5 or 1.8 GHz and is slower. Ours has no fan and never slowed down from heat.
 - **Our own game:** we make StepStream and tuned it on this very Pi. It keeps the CPU from slowing down by itself, so we left
