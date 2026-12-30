@@ -10,6 +10,7 @@ from pathlib import Path
 
 NO_VISUALIZER = "N/A, has no visualizer"
 AGAIN = "N/A, being tested again"
+TOO_BIG = "N/A, test video didn't fit in memory"
 NO_SONG = "N/A, ran out of memory before a song"
 NOT_TRIED = "N/A, not tried, picture didn't run"
 # game: [(what is behind the arrows, (average fps, 1% low, MB of RAM) or why there is no result), ...], no frame limit, each game at its best
@@ -32,13 +33,13 @@ FOUR_GB = {
         "StepStream": [("Picture", (160.1, 61.7, 192)), ("Video", (123.9, 43.5, 327)), ("Visualizer", (149.1, 54.9, 185))],
         "OutFox": [("Picture", (50.3, 27.5, 1212)), ("Video", (39.4, 19.6, 1235)), ("Visualizer", "N/A, none during songs")],
         "ITGmania": [("Picture", (47.9, 31.8, 162)), ("Video", (27.5, 20.5, 275)), ("Visualizer", NO_VISUALIZER)],
-        "StepMania": [("Picture", (48.3, 30.6, 205)), ("Video", AGAIN), ("Visualizer", NO_VISUALIZER)],
+        "StepMania": [("Picture", (48.3, 30.6, 205)), ("Video", TOO_BIG), ("Visualizer", NO_VISUALIZER)],
     },
     "720p": {
         "StepStream": [("Picture", (295.1, 101.7, 147)), ("Video", (221.5, 60.3, 275)), ("Visualizer", (277.8, 87.7, 138))],
         "OutFox": [("Picture", (99.4, 52.5, 490)), ("Video", (75.0, 32.7, 517)), ("Visualizer", "N/A, none during songs")],
         "ITGmania": [("Picture", (92.7, 51.8, 119)), ("Video", (42.8, 23.5, 216)), ("Visualizer", NO_VISUALIZER)],
-        "StepMania": [("Picture", (83.0, 48.3, 131)), ("Video", AGAIN), ("Visualizer", NO_VISUALIZER)],
+        "StepMania": [("Picture", (83.0, 48.3, 131)), ("Video", TOO_BIG), ("Visualizer", NO_VISUALIZER)],
     },
 }
 # file name: (heading, the line under it, the results)
