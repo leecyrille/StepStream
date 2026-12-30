@@ -510,6 +510,8 @@ pub struct Ctx {
     pub lights: stepcraft_lights::Lights,
     /// A message for the song wheel (a song that couldn't be played).
     pub notice: Option<Notice>,
+    /// The file of the song that is likely played next.
+    pub opening: crate::opening::Opening,
     /// Songs (ids) whose audio failed this run: autoplay skips them.
     pub broken_audio: std::collections::HashSet<String>,
     /// Menu click / select / back sounds.
@@ -630,6 +632,7 @@ impl Ctx {
             menu_memory: None,
             join_offered: false,
             notice: None,
+            opening: Default::default(),
             broken_audio: Default::default(),
             ui_sounds: crate::uisound::UiSounds::empty(Some(sounds_dir)),
             song_speed,

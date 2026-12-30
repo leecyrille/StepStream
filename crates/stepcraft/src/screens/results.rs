@@ -1093,6 +1093,14 @@ impl ResultsScreen {
             return;
         }
         self.preview.started = true;
+        // Ready to open: the highlighted song, or the one just played again.
+        let next = match self.sel_song() {
+            Some(i) => self.next[i].pick.song,
+            None => self.data.request.song,
+        };
+        if let Some(m) = ctx.library.songs.get(next) {
+            ctx.opening.prepare(m);
+        }
         let Some(i) = self.sel_song() else {
             // Side tiles: the song just played, as before Up Next existed.
             play_results_music(ctx, self.replay.clone());

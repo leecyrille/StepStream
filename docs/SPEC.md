@@ -2222,7 +2222,10 @@ to 694 ms). A song now starts with room in the
 atlas (`make_room_for_letters`), and the log says "glyph atlas full" if it ever fills up while drawing.
 The song's background picture and banner are decoded and darkened on threads of their own meanwhile
 (`gameplay/pictures.rs`), which took the drawing thread most of half a second there; the loading screen is black behind
-its text until the picture is there. The debug log (`RUST_LOG=stepcraft=debug`) has a line for every frame of 40 ms or
+its text until the picture is there. The song's own file is read while its preview plays (`opening.rs`, Dec 30), on the
+song wheel and on the results, also for playing the same song again: is the music there, the steps, what else is in the
+folder. When the song is picked the game only asks whether the file is still the same, and reads it then if it isn't or
+the thread isn't done. On a Raspberry Pi with songs on NTFS that took 20 to 50 ms for a file of 3.5 KB. The debug log (`RUST_LOG=stepcraft=debug`) has a line for every frame of 40 ms or
 more that says where the time went, and one for what opening a song took.
 
 The end of a song (Dec 28): the results open in one frame, so what takes long is done before or beside it. Once the

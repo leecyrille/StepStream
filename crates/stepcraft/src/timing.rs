@@ -53,12 +53,17 @@ pub fn start(checker: &Checker, library: &SongLibrary) -> usize {
 }
 
 /// Moves the steps onto the music if the song has a correction in use.
-/// Returns the correction and how far that is, ms mid-song.
-pub fn correct(checker: &Checker, meta: &SongMeta, song: &mut Song) -> Option<(Fix, f64)> {
+/// `music_len`: how big its music file is. Returns the correction and how far
+/// that is, ms mid-song.
+pub fn correct(
+    checker: &Checker,
+    meta: &SongMeta,
+    music_len: Option<u64>,
+    song: &mut Song,
+) -> Option<(Fix, f64)> {
     checker.refresh();
-    let music = std::fs::metadata(meta.music.as_ref()?).ok()?;
     let timing = checker.timing();
-    let (fix, check) = timing.fix(&meta.hash, music.len())?;
+    let (fix, check) = timing.fix(&meta.hash, music_len?)?;
     fix.apply(song);
     log::info!(
         "song timing: {} steps moved {:+.1} ms",
