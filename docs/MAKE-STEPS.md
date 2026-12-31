@@ -132,12 +132,12 @@ Then play again. Two or three rounds are normal.
 
 ### Levels you can't play
 
-Ask someone who can. If you find nobody, write in the notes for your pack that nobody has played that level yet. We do that with ours.
+Ask someone who can. If you find nobody, ask for feedback on that level in the notes for your pack. We do that with ours.
 
 ## 5. Before you publish
 
 - [ ] The timing check says it is on time.
-- [ ] You played every level at least twice, or the notes say which ones nobody has played.
+- [ ] You played every level at least twice, or the notes ask for feedback on the ones you couldn't play.
 - [ ] No single spot is much harder than the rest of its level.
 - [ ] You may share the music. For Suno, that means [a paid plan](MAKE-A-SONG.md#before-you-start-get-a-paid-plan).
 - [ ] The credits say who made it, "Made with Suno" if it was, and that an AI agent wrote the steps.
