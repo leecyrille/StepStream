@@ -36,6 +36,7 @@ The thirteen older songs of the StepStream Song Pack were made by a script befor
 | Midrange songs often have longer streams too, not just technical combinations | Hard levels with short tricky figures only | Give a chorus on Hard a stream of 20 to 60 even 8ths |
 | A couple of spots I got pinched bad | A step right after a jump on one of its arrows | Not under 0.2 s |
 | The nine footer has a huge difficulty spike | One long run of 16ths in an otherwise even chart | On Challenge, 16th runs stay around 9 notes from 130 BPM up, unless the whole song is about streams |
+| Workout version starts out way too slow for a workout (Beowulf's Last Fight, 10) | One step a bar for 24 seconds, full speed after 28 | Quarters from the first drum, full speed after 5 seconds, on all four levels |
 | I don't want them all with the same patterns | Charts made by one script | Ideas drawn per song, and `repeats.py` before a song is done |
 
 ## What we learned while writing
