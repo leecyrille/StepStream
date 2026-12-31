@@ -108,7 +108,7 @@ The download comes with the **StepStream Song Pack**: original songs by PactoTec
 Suno. Every song has five levels from Beginner to Expert, and at least one harder one called
 Expert+, rated 9 or 10. Five songs have a second Expert+ for very strong players: Boots of the
 Damned 11, Fast Dark Socks 11, Useful Engine 11, Beowulf's Last Fight 12 and Trial by Arrow 13.
-Nobody has played those five yet, so their numbers are the game's own estimate.
+We're looking for feedback on steps rated above 10: [tell us how they feel](https://github.com/leecyrille/StepStream/issues).
 
 | Song | Style | Length |
 |---|---|---|
@@ -129,8 +129,7 @@ Nobody has played those five yet, so their numbers are the game's own estimate.
 | Useful Engine | Electronic rock, with vocals | 3:46 |
 
 Every song also has a workout version, in a group of its own called **StepStream Workout**: simple streams, one
-foot after the other, with almost no jumps, in four levels from Medium (6) to Expert+ (9 or 10). Nobody has
-played those yet either.
+foot after the other, with almost no jumps, in four levels from Medium (6) to Expert+ (9 or 10).
 
 **[Download just the songs](https://github.com/leecyrille/stepstream-songs/releases/download/song-pack/StepStream-Song-Pack.zip)**.
 They also work in StepMania 5, ITGmania and OutFox. You're welcome to use them: play them,
