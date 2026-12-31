@@ -8,6 +8,7 @@ They are for exercise: the legs work, the head doesn't. Here plain streams are t
 - Feet take turns from the first step to the last. No crossovers, no arrow twice in a row, no holds, no bombs.
 - One jump at a landing at most, with a beat of room before it, and one as the last hit.
 - **Never stop.** Where the music rests, walk: `LR` (half notes) or a step a bar. A gap over 2 seconds only where the music has no beat at all.
+- **Start fast.** Quarters from the first beat of the music, and the level's normal speed within about 10 seconds, even when the song itself opens quietly. The warm-up is the quarters.
 - Only quarters, 8ths and 16ths. One song may have one rhythm of its own (the dotted 8ths of Soft Shoes, the 3-3-2 of Objects Underfoot).
 - Each song has one idea and two to four cells of four steps. A cell stays for at least four bars, so nobody has to read. Change it where the song changes section.
 - No foot goes from up to down (or back) in two steps of a 16th run ("candles"). Turn the next figure over (`^`) when one shows up at the seam.
