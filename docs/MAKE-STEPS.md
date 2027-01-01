@@ -27,10 +27,11 @@ In Claude Code, type `/effort high`. In Codex, type `/model` and pick the model 
 
 This is what we have used ourselves:
 
-| Steps | Agent | Effort | Played by people? |
-|---|---|---|---|
-| Hard and Expert of Sinister Steps, and the five levels rated 11 to 13 | Claude Code, Claude Opus 5.6 | Medium | 11 to 13: nobody yet |
-| Workout versions of our songs, 56 levels | Claude Code, Claude Opus 5.6 | High | Nobody yet |
+| Steps | Agent | Effort |
+|---|---|---|
+| The five levels rated 11 to 13 | Claude Code, Claude Opus 5.6 | Medium |
+| Workout versions of our songs | Claude Code, Claude Opus 5.6 | High |
+| The other levels of our fifteen songs, 90 levels | Claude Code, Claude Opus 5.6 | Not noted |
 
 So the table above is our advice, not a test result: we can't say yet which effort gives better steps. We haven't tried Codex or any other
 agent. The skill is a text file and some Python programs, so others should be able to use it. If you try one, tell us how it went.
