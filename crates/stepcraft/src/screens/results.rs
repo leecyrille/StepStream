@@ -43,7 +43,7 @@ use std::sync::Arc;
 use stepcraft_audio::{PreviewConfig, PreviewLoad, PreviewStatus, Sound};
 use stepcraft_chart::Difficulty;
 use stepcraft_config::bindings::{Action, PlayMode};
-use stepcraft_config::{ScoreOutcome, Scoring};
+use stepcraft_config::{ddr_grade, itg_grade, scorings::MOST, ScoreOutcome, Scoring};
 use stepcraft_gameplay::{ChartStyle, Grade, JudgmentCounts, TapJudgment};
 use stepcraft_render::{Align, Color, Frame, Image, Rect, Renderer, TextureId};
 
@@ -166,8 +166,8 @@ pub struct PlayerResult {
     pub grade: Grade,
     /// 0..=1.
     pub percent: f64,
-    /// By DDR's scoring, 0 to 1,000,000.
-    pub points: f64,
+    /// By each scoring, in the order of [`Scoring::ALL`], 0 to 100.
+    pub by: [f64; 4],
     pub counts: JudgmentCounts,
     pub max_combo: u32,
     pub failed: bool,
@@ -231,17 +231,16 @@ pub struct PlayerResult {
 impl PlayerResult {
     /// The score, 0-100, by the scoring in use ([`crate::scoring`]).
     pub fn score(&self) -> f64 {
-        match crate::scoring::in_use() {
-            Scoring::Percent => self.percent * 100.0,
-            Scoring::Ddr => self.points * 100.0 / stepcraft_config::ddr_scores::MOST,
-        }
+        self.by[crate::scoring::in_use() as usize]
     }
 
     /// The grade, in the same way.
     fn grade_shown(&self) -> &'static str {
+        let itg = || itg_grade(self.by[Scoring::Itg as usize], self.failed);
         match crate::scoring::in_use() {
             Scoring::Percent => self.grade.label(),
-            Scoring::Ddr => stepcraft_config::ddr_grade(self.points, self.failed),
+            Scoring::Itg | Scoring::Ex => itg(),
+            Scoring::Ddr => ddr_grade(self.score() * MOST / 100.0, self.failed),
         }
     }
 }
@@ -267,7 +266,10 @@ fn online_tag(ctx: &Ctx, p: &PlayerResult, players: usize) -> Option<String> {
                 (2.., _) => Some(format!("UP {up} PLACES")),
                 (_, Some((name, score))) if players <= 2 => {
                     let more = f64::from(score.saturating_sub(r.best)) / 1e4;
-                    Some(format!("{more:.2}% TO {}", name.to_uppercase()))
+                    // Places online go by ITG, whatever the game shows.
+                    let itg = crate::scoring::in_use() == Scoring::Itg;
+                    let by = if itg { "" } else { " (ITG)" };
+                    Some(format!("{more:.2}%{by} TO {}", name.to_uppercase()))
                 }
                 _ => None,
             };

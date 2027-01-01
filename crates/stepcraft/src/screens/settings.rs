@@ -1257,28 +1257,16 @@ impl SettingsScreen {
                         RowId::Scoring,
                         "Scoring",
                         v(match s.gameplay.scoring {
-                            Scoring::Percent => "StepStream (percent)".into(),
                             Scoring::Ddr => "DDR (out of 1,000,000)".into(),
+                            Scoring::Ex => "EX (strictest percent)".into(),
+                            _ => "ITG (In The Groove percent)".into(),
                         }),
                     ),
                     row(
                         RowId::Info,
                         "",
                         Kind::Info {
-                            value: match s.gameplay.scoring {
-                                Scoring::Percent => {
-                                    "Marvelous gives 3 points, Perfect 2, Great 1, \
-                                                     a held hold 3: the percent of the most \
-                                                     possible. Your best scores are kept by both \
-                                                     scorings."
-                                        .into()
-                                }
-                                Scoring::Ddr => "Every step counts the same: Perfect gives 10 \
-                                                 points less than Marvelous, Great 60%, Good \
-                                                 20%. Your best scores switch too; online \
-                                                 leaderboards stay on the percent."
-                                    .into(),
-                            },
+                            value: scoring_note(s.gameplay.scoring).into(),
                         },
                     ),
                     row(
@@ -2363,11 +2351,10 @@ impl SettingsScreen {
                 self.set(ctx, "settings.gameplay.timing", json!(next.key()));
             }
             RowId::Scoring => {
-                let next = match s.gameplay.scoring {
-                    Scoring::Percent => "ddr",
-                    Scoring::Ddr => "percent",
-                };
-                self.set(ctx, "settings.gameplay.scoring", json!(next));
+                let all = Scoring::OFFERED;
+                let i = all.iter().position(|t| *t == s.gameplay.scoring);
+                let next = all[(i.unwrap_or(0) as i32 + dir).rem_euclid(3) as usize];
+                self.set(ctx, "settings.gameplay.scoring", json!(next.key()));
             }
             RowId::LevelScale => {
                 let next = match s.gameplay.level_scale {
@@ -4561,6 +4548,24 @@ fn video_label(v: OptimizerVideo) -> &'static str {
         OptimizerVideo::Strip => "Strip (a still image instead)",
         OptimizerVideo::H264 => "H.264 720p (Pi 4, TV sticks, any PC)",
         OptimizerVideo::Av1 => "AV1 1080p (smallest, recent PCs)",
+    }
+}
+
+/// What a scoring goes by, under its setting.
+fn scoring_note(scoring: Scoring) -> &'static str {
+    match scoring {
+        Scoring::Ddr => {
+            "Every step counts the same: Perfect gives 10 points less than Marvelous, Great \
+             60%, Good 20%. Your best scores are kept by all three scorings."
+        }
+        Scoring::Ex => {
+            "As in ITG tournaments: 3.5 points for a step within 15 ms, 3 for another \
+             Marvelous, Perfect 2, Great 1. Your best scores are kept by all three scorings."
+        }
+        _ => {
+            "Marvelous gives 5 points, Perfect 4, Great 2, and a Miss takes 12 away. Your best \
+             scores are kept by all three scorings."
+        }
     }
 }
 

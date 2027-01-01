@@ -10,7 +10,7 @@
 //! | `bindings.toml` | [`BindingTable`]: input bindings |
 //! | `profile.toml` | [`Profile`]: play counts, favorites, collections, best scores |
 //! | `training.json` | [`training`]: what training mode remembers |
-//! | `ddr-scores.json` | [`ddr_scores`]: best scores by DDR's scoring, rebuilt when missing |
+//! | `scoring-scores.json` | [`scorings`]: best scores by each scoring, rebuilt when missing |
 //! | `timing-scores.json` | [`timed_scores`]: best scores under the other timings, rebuilt from the play log when missing |
 //! | `skill-moments.json` | [`moments`]: what the skill rating learns from, rebuilt from the play log when missing |
 //!
@@ -35,7 +35,6 @@ pub mod assets;
 pub mod bindings;
 pub mod bundle;
 pub mod catalog;
-pub mod ddr_scores;
 mod fsutil;
 pub mod launchers;
 pub mod lights;
@@ -44,6 +43,7 @@ pub mod moments;
 pub mod netpath;
 pub mod profile;
 mod salvage;
+pub mod scorings;
 pub mod settings;
 pub mod sides;
 pub mod speed;
@@ -59,7 +59,6 @@ use std::path::{Path, PathBuf};
 pub use bindings::{BindingTable, PlayMode};
 pub use bundle::{BundleManifest, ExportOptions, ImportOptions, ImportReport};
 pub use catalog::{SettingInfo, ValueKind};
-pub use ddr_scores::{ddr_grade, ddr_score, ddr_shown, DdrScores};
 pub use fsutil::{atomic_write, current_platform, default_config_dir, now_unix, rfc3339, HOME_ENV};
 pub use launchers::{
     preset_order, DifficultyMode, FailSetting, Launcher, Launchers, PlayStyle, GUEST_LAUNCHER,
@@ -73,6 +72,7 @@ pub use profile::{
     PlayerStats, Profile, Score, ScoreEntry, ScoreKey, ScoreOutcome, SkillPlay, SongStats,
     SpeedTier, SKILL_PLAYS,
 };
+pub use scorings::{ddr_grade, ddr_score, ddr_shown, itg_grade, percent_shown, ScoringScores};
 pub use settings::{
     on_small_board, AccuracyPosition, CoachVoice, DeviceRole, DeviceRule, HeavyPresets,
     InputSettings, JudgeTiming, LauncherSettings, LevelScale, MachineSettings,

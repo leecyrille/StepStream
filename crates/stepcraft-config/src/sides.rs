@@ -707,7 +707,7 @@ fn person_files() -> impl Iterator<Item = &'static str> {
     let files = ConfigFile::ALL.into_iter().map(ConfigFile::file_name);
     files.chain([
         crate::timed_scores::FILE,
-        crate::ddr_scores::FILE,
+        crate::scorings::FILE,
         crate::moments::FILE,
         crate::training::FILE,
     ])

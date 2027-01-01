@@ -10,6 +10,7 @@
 //! Good, Boo or Miss.
 
 use serde::{Deserialize, Serialize};
+use stepcraft_config::{scorings::Counts, Scoring};
 
 use crate::judge::{ChartTotals, HoldResult, JudgeEvent, TapJudgment};
 
@@ -169,6 +170,9 @@ impl Default for GradeConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct JudgmentCounts {
     pub marvelous: u32,
+    /// The Marvelous ones within [`TimingWindows::inner`](crate::TimingWindows).
+    #[serde(default)]
+    pub inner: u32,
     pub perfect: u32,
     pub great: u32,
     pub good: u32,
@@ -240,19 +244,9 @@ pub struct ScoreKeeper {
     counts: JudgmentCounts,
     dance_points: i64,
     grade_points: i64,
-    /// EX points, doubled to stay integral (see [`ScoreKeeper::ex_percent`]).
-    ex_points: i64,
     combo: u32,
     max_combo: u32,
 }
-
-/// EX weights (ITG-style, doubled): Marvelous 3.5, Perfect 2, Great 1,
-/// Good / Boo / Miss 0, held hold or roll 1, hit mine -1.
-const EX_MARVELOUS: i64 = 7;
-const EX_PERFECT: i64 = 4;
-const EX_GREAT: i64 = 2;
-const EX_HELD: i64 = 2;
-const EX_MINE: i64 = -2;
 
 impl ScoreKeeper {
     pub fn new(totals: ChartTotals, weights: ScoreWeights, grade: GradeConfig) -> Self {
@@ -263,7 +257,6 @@ impl ScoreKeeper {
             counts: JudgmentCounts::default(),
             dance_points: 0,
             grade_points: 0,
-            ex_points: 0,
             combo: 0,
             max_combo: 0,
         }
@@ -273,17 +266,15 @@ impl ScoreKeeper {
     pub fn apply(&mut self, event: &JudgeEvent) {
         match *event {
             JudgeEvent::Row {
-                judgment, notes, ..
+                judgment,
+                notes,
+                inner,
+                ..
             } => {
                 *self.counts.tap_mut(judgment) += 1;
                 self.dance_points += i64::from(self.weights.tap(judgment));
                 self.grade_points += i64::from(self.grade.weights.tap(judgment));
-                self.ex_points += match judgment {
-                    TapJudgment::Marvelous => EX_MARVELOUS,
-                    TapJudgment::Perfect => EX_PERFECT,
-                    TapJudgment::Great => EX_GREAT,
-                    _ => 0,
-                };
+                self.counts.inner += u32::from(inner);
                 if judgment.at_least(TapJudgment::Great) {
                     self.combo += notes;
                     self.max_combo = self.max_combo.max(self.combo);
@@ -299,16 +290,12 @@ impl ScoreKeeper {
                 }
                 self.dance_points += i64::from(self.weights.hold(result));
                 self.grade_points += i64::from(self.grade.weights.hold(result));
-                if result == HoldResult::Held {
-                    self.ex_points += EX_HELD;
-                }
             }
             JudgeEvent::Mine { hit, .. } => {
                 if hit {
                     self.counts.mines_hit += 1;
                     self.dance_points += i64::from(self.weights.hit_mine);
                     self.grade_points += i64::from(self.grade.weights.hit_mine);
-                    self.ex_points += EX_MINE;
                 } else {
                     self.counts.mines_avoided += 1;
                 }
@@ -380,41 +367,34 @@ impl ScoreKeeper {
         }
     }
 
-    /// DDR's points so far (0 to 1,000,000), out of the whole chart.
-    pub fn ddr(&self) -> f64 {
+    /// The score so far by `scoring`, 0 to 100, out of the whole chart.
+    pub fn by(&self, scoring: Scoring) -> f64 {
         let t = &self.totals;
-        self.ddr_of(t.step_rows + t.holds + t.rolls)
+        let holds = t.holds + t.rolls;
+        self.out_of(scoring, t.step_rows + holds, holds)
     }
 
-    /// [`pace`](Self::pace) in DDR's points (1,000,000 before anything is
+    /// [`pace`](Self::pace) by `scoring`, 0 to 100 (100 before anything is
     /// judged).
-    pub fn ddr_pace(&self) -> f64 {
+    pub fn pace_by(&self, scoring: Scoring) -> f64 {
         let c = &self.counts;
         let rows = c.marvelous + c.perfect + c.great + c.good + c.boo + c.miss;
-        match rows + c.held + c.let_go + c.missed_hold {
-            0 => 1_000_000.0,
-            judged => self.ddr_of(judged),
+        let holds = c.held + c.let_go + c.missed_hold;
+        match rows + holds {
+            0 => 100.0,
+            judged => self.out_of(scoring, judged, holds),
         }
     }
 
-    fn ddr_of(&self, steps: u32) -> f64 {
+    fn out_of(&self, scoring: Scoring, steps: u32, holds: u32) -> f64 {
         let c = &self.counts;
-        let taps = [c.marvelous, c.perfect, c.great, c.good];
-        stepcraft_config::ddr_score(taps, c.held, steps)
-    }
-
-    /// EX score (`0.0..=1.0`), ITG-style weights on StepStream's judgments:
-    /// Marvelous 3.5, Perfect 2, Great 1, the rest 0, each held hold or roll
-    /// 1, each mine hit -1; out of 3.5 per step row plus 1 per hold or roll
-    /// in the whole chart (so, like the percent score, it grows over the song).
-    pub fn ex_percent(&self) -> f64 {
-        let possible = i64::from(self.totals.step_rows) * EX_MARVELOUS
-            + i64::from(self.totals.holds + self.totals.rolls) * EX_HELD;
-        if possible <= 0 {
-            0.0
-        } else {
-            (self.ex_points as f64 / possible as f64).clamp(0.0, 1.0)
-        }
+        let counts = Counts {
+            taps: [c.marvelous, c.perfect, c.great, c.good, c.boo, c.miss],
+            inner: c.inner,
+            held: c.held,
+            mines: c.mines_hit,
+        };
+        counts.by(scoring, f64::from(steps), f64::from(holds))
     }
 
     /// The grade; `failed` forces F.
@@ -472,6 +452,7 @@ mod tests {
             row: 0,
             judgment: j,
             notes,
+            inner: j == TapJudgment::Marvelous,
         }
     }
 
@@ -487,16 +468,30 @@ mod tests {
     }
 
     #[test]
-    fn ddr_points_and_pace() {
+    fn every_scoring_and_its_pace() {
+        let of = |k: &ScoreKeeper| {
+            let all = [Scoring::Itg, Scoring::Ddr, Scoring::Ex];
+            all.map(|s| [k.by(s), k.pace_by(s)].map(|v| (v * 1e4).round() / 1e4))
+        };
         let mut k = keeper(9, 1);
-        assert_eq!((k.ddr(), k.ddr_pace()), (0.0, 1_000_000.0));
+        assert_eq!(of(&k), [[0.0, 100.0]; 3]);
         k.apply(&row(TapJudgment::Marvelous, 1));
         k.apply(&row(TapJudgment::Great, 2));
-        // 100,000 a step: 60% less 10 for the Great.
-        assert_eq!(k.ddr(), 159_990.0);
-        assert_eq!(k.ddr_pace(), 799_990.0);
-        for _ in 0..7 {
-            k.apply(&row(TapJudgment::Miss, 1));
+        // ITG 5 + 2 of 50, or of 10; DDR 100,000 a step, 60% less 10 for the
+        // Great; EX 3.5 + 1 of 32.5, or of 7.
+        let now = [[14.0, 70.0], [15.999, 79.999], [13.8462, 64.2857]];
+        assert_eq!(of(&k), now);
+        // Marvelous, but not within 15 ms: half a point less for EX alone.
+        k.apply(&JudgeEvent::Row {
+            time: 0.0,
+            row: 0,
+            judgment: TapJudgment::Marvelous,
+            notes: 1,
+            inner: false,
+        });
+        assert_eq!(of(&k)[2], [23.0769, 71.4286]);
+        for _ in 0..6 {
+            k.apply(&row(TapJudgment::Perfect, 1));
         }
         k.apply(&JudgeEvent::Hold {
             time: 0.0,
@@ -505,7 +500,10 @@ mod tests {
             roll: false,
             result: HoldResult::Held,
         });
-        assert_eq!((k.ddr(), k.ddr_pace()), (259_990.0, 259_990.0));
+        for [score, pace] in of(&k) {
+            assert_eq!(score, pace, "all judged");
+        }
+        assert_eq!(k.by(Scoring::Percent), k.percent() * 100.0);
     }
 
     #[test]
@@ -535,10 +533,9 @@ mod tests {
     }
 
     #[test]
-    fn pace_and_ex() {
+    fn pace_counts_what_was_judged() {
         let mut k = keeper(4, 1);
         assert_eq!(k.pace(), 1.0);
-        assert_eq!(k.ex_percent(), 0.0);
         k.apply(&row(TapJudgment::Marvelous, 1));
         k.apply(&row(TapJudgment::Great, 1));
         // 3 + 1 of 6 possible so far; the percent counts the whole chart.
@@ -553,10 +550,7 @@ mod tests {
             result: HoldResult::Held,
         });
         k.apply(&row(TapJudgment::Perfect, 1));
-        // EX: (3.5 + 1 + 1 + 2) of 4 * 3.5 + 1.
-        assert!((k.ex_percent() - 7.5 / 15.0).abs() < 1e-12);
         k.apply(&row(TapJudgment::Marvelous, 1));
-        assert!((k.ex_percent() - 11.0 / 15.0).abs() < 1e-12);
         assert!(
             (k.pace() - k.percent()).abs() < 1e-12,
             "all judged: pace = final"

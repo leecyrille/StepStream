@@ -70,6 +70,8 @@ to add friends."). Code: `screens/leaderboards.rs`, `online/lists.rs`.
 - **Buttons.** Left/Right song, Up/Down level, Start opens the scores, Back the song menu. In the scores: Up/Down
   player, Left/Right ten at a time, Back the songs. Start on a player: add or remove as a friend, see the result on the website
   (not on a kiosk), report the name (Start twice).
+- **Scoring:** ITG, DDR and EX over the ranking, for a click, and "Scoring" in the hold-Start menu. Opens on ITG and stays as
+  chosen until the game closes. The chosen song stays chosen.
 - **Hold Start:** play this song (as a link from the website does, so it also says where to get a song that isn't
   here), which list, only My Collection or only levels where the next place is within reach (2%), everyone or only friends, dance pad or keyboard/controller, arrow speed (any, multipliers only, 1X only), song speed (100%
   and faster, or below), player, search by title or artist, add a friend by name, online account. A filter that isn't as usual shows
@@ -148,9 +150,13 @@ The game sends the presses, never a score: every press and release in units of 1
 microseconds of chart time, the steps hash (docs/SPEC.md "What identifies a chart"), pad or
 keyboard, arrow speed, song speed, mods and timing. The server judges them itself. It asks
 for a chart's text once, the first time anybody plays it, and checks it against the hash.
-- **Rules** (`stepcraft_online::rules`): ITG timing windows with the game's own points,
-  grades and life bar. A play on ITG timing, the default, has the same percent in both. It is
-  not the percent an ITG machine shows. A play on another timing is judged again by ITG's.
+- **Rules** (`stepcraft_online::rules`): ITG timing windows and the game's life bar. Every play is scored by ITG, DDR
+  and EX (docs/SPEC.md "Scoring"). A play on another timing is judged again by ITG's, so its scores can differ from the game's.
+- **ITG first** (Lee, Jan 1 2027: "make it so the online leaderboards default show ITG, but make it so you can view any
+  of them"): the leaderboards here and on the website show ITG whatever the game's Scoring is, with a switch to DDR or EX. Each
+  has its own best plays, places and, for ITG and DDR, grades. Places on the wheel, on Results and in "passed you" are ITG's. The game
+  sends `scoring` (`itg`, `ddr`, `ex`) with `/api/level` and `/api/songs`; scores come as the percent × 10,000, or DDR's points. Until then
+  they went by StepMania's percent (`RULES` 1); all plays were scored again. EX isn't ranked for a play whose presses are gone.
 - **Boards:** pad and keyboard apart; song speeds below 100% apart. Arrow speed is saved with
   each score, and is a filter, not a board. Each player's best counts.
 - **Ranked:** songs played to the end, also when life ran out on the way (shown as failed).

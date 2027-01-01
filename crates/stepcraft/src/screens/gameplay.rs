@@ -10,7 +10,7 @@ use stepcraft_chart::{Chart, Song, TimingData};
 use stepcraft_config::bindings::{Action, PlayMode};
 use stepcraft_config::settings::GameplaySettings;
 use stepcraft_config::{AccuracyPosition, PlayStyle, Quality, SongBackground};
-use stepcraft_config::{FailSetting, Launcher, Score, ScoreKey};
+use stepcraft_config::{FailSetting, Launcher, Score, ScoreKey, Scoring};
 use stepcraft_gameplay::away::AwayWatch;
 use stepcraft_gameplay::mods::{self, ArrowEffects, Hide, Modifiers};
 use stepcraft_gameplay::{
@@ -1576,7 +1576,7 @@ impl GameplayScreen {
                     song,
                     grade: p.session.grade(),
                     percent: p.session.score.percent(),
-                    points: p.session.score.ddr(),
+                    by: Scoring::ALL.map(|s| p.session.score.by(s)),
                     counts: *p.session.score.counts(),
                     max_combo: p.session.score.max_combo(),
                     failed: p.session.life.is_failed(),
@@ -1964,6 +1964,8 @@ impl GameplayScreen {
                     miss: c.miss,
                     ok: c.held,
                     ng: c.let_go + c.missed_hold,
+                    mines: Some(c.mines_hit),
+                    inner: Some(c.inner),
                     max_combo: r.max_combo,
                     failed: r.failed,
                     grade: r.grade.label().to_string(),
@@ -4217,7 +4219,7 @@ fn accuracy_px(big: bool, multi: bool) -> f32 {
 /// Points ("962,340 +37,990") are longer than the percent: beside another
 /// player they are drawn smaller, to stay on their own side.
 fn pace_fits(multi: bool, k: f32) -> f32 {
-    if multi && crate::scoring::in_use() == stepcraft_config::Scoring::Ddr {
+    if multi && crate::scoring::in_points() {
         k
     } else {
         1.0

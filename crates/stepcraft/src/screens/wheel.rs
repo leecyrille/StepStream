@@ -47,7 +47,7 @@ use stepcraft_gameplay::skill::{self, Fit, Skill};
 
 use stepcraft_audio::{PreviewConfig, PreviewLoad, PreviewStatus};
 use stepcraft_config::bindings::Action;
-use stepcraft_config::{Launcher, ScoreKey, Scoring, SpeedTier};
+use stepcraft_config::{Launcher, ScoreKey, SpeedTier};
 use stepcraft_gameplay::{
     charts_by_meter, nearest_chart, pick_chart, ChartStyle, DifficultyRange, FlowCommand,
     FlowConfig, FlowController, GroupKind, Screen as FlowScreen, Wheel, WheelConfig, WheelEntry,
@@ -3331,9 +3331,10 @@ impl WheelScreen {
                         Align::Left,
                     );
                     // Nothing under it by points: it sits lower in its box.
-                    let under = match crate::scoring::in_use() {
-                        Scoring::Percent => 0.55,
-                        Scoring::Ddr => 0.85,
+                    let under = if crate::scoring::in_points() {
+                        0.85
+                    } else {
+                        0.55
                     };
                     (bx, ly + lpx * 0.6 + vs * under, vs * 0.8, bx + colw - 14.0)
                 } else {
@@ -4668,12 +4669,13 @@ fn draw_badge(ctx: &Ctx, frame: &mut Frame<'_>, b: &Badge, r: Rect, s: f32, al: 
 /// A saved score as shown, and as it counts up while playing where that says
 /// more: "83.52%", "835,200".
 fn both(s: &stepcraft_config::Score) -> (String, String) {
-    let by = crate::scoring::in_use();
-    let counting = match by {
-        Scoring::Percent => crate::scoring::money(s.percent / 100.0),
-        Scoring::Ddr => String::new(),
+    let score = s.by(crate::scoring::in_use());
+    let counting = if crate::scoring::in_points() {
+        String::new()
+    } else {
+        crate::scoring::counted(score)
     };
-    (crate::scoring::text(s.by(by)), counting)
+    (crate::scoring::text(score), counting)
 }
 
 /// How the selected song's charts are laid out when they don't all fit.

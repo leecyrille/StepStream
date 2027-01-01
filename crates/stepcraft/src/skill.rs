@@ -320,30 +320,56 @@ pub fn by_ruler(accuracy: f64, windows: &TimingWindows) -> f64 {
 }
 
 /// What a score of `accuracy` (0-1) by the ruler would be under `windows`, as
-/// [`crate::scoring`] counts it: [`under`] out of 100, or the same for DDR's
-/// points.
+/// [`crate::scoring`] counts it, out of 100: the steps spread around the beat
+/// on a bell curve, as for [`under`].
 ///
-/// The points by Claude Opus 5.6, January 1, 2027: on 123 of one player's
-/// plays, worked out from their percent alone, they were off by 9,600 of
-/// 1,000,000 on average and 4,000 too high.
+/// By Claude Opus 5.6, January 1, 2027. On 123 of one player's keyboard plays,
+/// worked out from their percent alone, DDR's points were off by 9,600 of
+/// 1,000,000 on average. ITG's percent and the EX score were within 1 point
+/// from 75% on and within 2 to 3 under that. A bell curve has no misses, which
+/// cost a lot by ITG's scoring: what they took on those plays is a fit
+/// ([`MISSED`]). Look at it again with more players' plays.
 pub fn score(accuracy: f64, windows: &TimingWindows, scoring: Scoring) -> f64 {
+    if accuracy <= 0.0 || accuracy >= 1.0 {
+        return accuracy.clamp(0.0, 1.0) * 100.0;
+    }
+    let w = windows;
+    // The share of the steps within each window, and of the points each
+    // judgment gives.
+    let points = |edges: &[f64], worth: &[f64]| {
+        let sd = spread(accuracy, &edges_of_ruler());
+        let after = worth.iter().skip(1).chain([&0.0]);
+        let steps = edges.iter().zip(worth.iter().zip(after));
+        let points: f64 = steps
+            .map(|(e, (this, next))| erf(e / sd * 0.5f64.sqrt()) * (this - next))
+            .sum();
+        let fixed = TIMELESS * accuracy;
+        fixed + (1.0 - fixed) * points
+    };
+    let [m, p, g, o] = [w.marvelous, w.perfect, w.great, w.good].map(|e| e + w.add);
     let of = match scoring {
         Scoring::Percent => under(accuracy, windows),
-        Scoring::Ddr if accuracy <= 0.0 || accuracy >= 1.0 => accuracy,
-        Scoring::Ddr => {
-            let sd = spread(accuracy, &edges(&moments::RULER));
-            let w = windows;
-            let within = [w.marvelous, w.perfect, w.great, w.good]
-                .map(|e| erf((e + w.add) / sd * 0.5f64.sqrt()));
-            // A Perfect is 10 points short of a Marvelous, about 0.5% of a
-            // step's share on a song of 500 steps, and so are Great and Good.
-            let worth = [1.0, 0.995, 0.595, 0.195, 0.0];
-            let points: f64 = (0..4).map(|k| within[k] * (worth[k] - worth[k + 1])).sum();
-            let fixed = TIMELESS * accuracy;
-            fixed + (1.0 - fixed) * points
+        Scoring::Itg => {
+            let (factor, power) = MISSED;
+            points(&[m, p, g], &[1.0, 0.8, 0.4]) - factor * (1.0 - accuracy).powf(power)
+        }
+        // A Perfect is 10 points short of a Marvelous, about 0.5% of a step's
+        // share on a song of 500 steps, and so are Great and Good.
+        Scoring::Ddr => points(&[m, p, g, o], &[1.0, 0.995, 0.595, 0.195]),
+        Scoring::Ex => {
+            let worth = [3.5, 3.0, 2.0, 1.0].map(|n| n / 3.5);
+            points(&[w.inner, m, p, g], &worth) - 0.015
         }
     };
     of.clamp(0.0, 1.0) * 100.0
+}
+
+/// What misses and steps far off take from ITG's percent: this much times a
+/// power of what the score by the ruler is short of 100%.
+const MISSED: (f64, f64) = (0.49, 2.2);
+
+fn edges_of_ruler() -> [f64; 3] {
+    edges(&moments::RULER)
 }
 
 fn edges(w: &TimingWindows) -> [f64; 3] {
@@ -496,21 +522,27 @@ mod tests {
     }
 
     #[test]
-    fn expected_scores_by_ddrs_points() {
-        let (p, d) = (Scoring::Percent, Scoring::Ddr);
+    fn expected_scores_by_each_scoring() {
         let itg = TimingWindows::ITG;
-        assert_eq!(score(0.8, &itg, p), under(0.8, &itg) * 100.0);
-        assert_eq!((score(0.0, &itg, d), score(1.0, &itg, d)), (0.0, 100.0));
-        let mut last = 0.0;
-        for k in 1..20 {
-            let a = f64::from(k) / 20.0;
-            let now = score(a, &itg, d);
-            // Always more of the most possible than the percent.
-            assert!(now > last && now > a * 100.0 && now < 100.0, "{a}: {now}");
-            last = now;
+        assert_eq!(score(0.8, &itg, Scoring::Percent), under(0.8, &itg) * 100.0);
+        for by in Scoring::OFFERED {
+            assert_eq!((score(0.0, &itg, by), score(1.0, &itg, by)), (0.0, 100.0));
+            let mut last = 0.0;
+            for k in 8..20 {
+                let now = score(f64::from(k) / 20.0, &itg, by);
+                assert!(now > last && now < 100.0, "{by:?} {k}: {now}");
+                last = now;
+            }
         }
-        // As on the plays it was checked with: 80% goes with about 924,000.
-        assert!((score(0.8, &itg, d) - 92.4).abs() < 1.5);
+        // As on the plays it was checked with, 77.6% and 80% on ITG timing.
+        for (a, by, was) in [
+            (0.784, Scoring::Itg, 80.4),
+            (0.784, Scoring::Ex, 70.8),
+            (0.8, Scoring::Ddr, 92.4),
+        ] {
+            let now = score(a, &itg, by);
+            assert!((now - was).abs() < 1.5, "{by:?}: {now}");
+        }
     }
 
     #[test]

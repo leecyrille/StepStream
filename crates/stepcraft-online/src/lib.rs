@@ -7,6 +7,8 @@
 
 use serde::{Deserialize, Serialize};
 use stepcraft_chart::{HashedChart, TimingData};
+use stepcraft_config::scorings::{ddr_shown, itg_grade, MOST};
+use stepcraft_config::Scoring;
 use stepcraft_gameplay::{
     FailMode, GameplayConfig, JudgeEvent, LifeMeter, PlayerSession, ScoreKeeper, ScoreWeights,
     TapJudgment, TimingWindows,
@@ -15,17 +17,19 @@ use stepcraft_gameplay::{
 #[cfg(target_arch = "wasm32")]
 pub mod wasm;
 
-/// Version of the scoring rules, saved with every score.
-pub const RULES: u32 = 1;
+/// Version of the scoring rules, saved with every score. 2 (Jan 2027): ITG's
+/// percent and grades instead of StepMania's, with the DDR and EX scores
+/// beside them.
+pub const RULES: u32 = 2;
 
 /// Limits on what is accepted: far above any real play.
 pub const MAX_PRESSES: usize = 60_000;
 pub const MAX_CHART_BYTES: usize = 1_000_000;
 
-/// The rules all rankings use: ITG timing, and points, grades and life bar as
-/// the game has them, so a play on ITG timing (the default) has the same
-/// percent in both. Spelled out where a changed default would move the
-/// rankings; a change here is a new [`RULES`].
+/// The rules all rankings use: ITG timing and the life bar as the game has
+/// them, so a play on ITG timing (the default) has the same scores in both.
+/// Spelled out where a changed default would move the rankings; a change here
+/// is a new [`RULES`].
 pub fn rules() -> GameplayConfig {
     GameplayConfig {
         windows: TimingWindows::ITG,
@@ -72,13 +76,21 @@ pub struct Detail {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Scored {
     pub rules: u32,
-    /// Percent times 10,000 (`952_345` = 95.2345%), rounded down.
+    /// ITG's percent times 10,000 (`952_345` = 95.2345%), rounded down, and
+    /// its grade.
     pub score: u32,
     pub grade: String,
+    /// DDR's points, 0 to 1,000,000, in tens.
+    pub ddr: u32,
+    /// The EX score times 10,000, rounded down.
+    pub ex: u32,
     /// The life bar ran out on the way.
     pub failed: bool,
     /// Marvelous, Perfect, Great, Good, Boo, Miss.
     pub judgments: [u32; 6],
+    /// The Marvelous ones within 15 ms, which only the EX score tells apart.
+    pub inner: u32,
+    /// Holds and rolls held, and not.
     pub holds: [u32; 2],
     pub mines_hit: u32,
     pub max_combo: u32,
@@ -226,11 +238,16 @@ pub fn score(chart: &HashedChart, play: &Judged) -> Result<Scored, &'static str>
     let mean = offsets.iter().sum::<f64>() / n;
     let var = offsets.iter().map(|o| (o - mean).powi(2)).sum::<f64>() / n;
     let c = s.score.counts();
+    let failed = s.life.is_failed();
+    let itg = s.score.by(Scoring::Itg);
     Ok(Scored {
         rules: RULES,
-        score: points(s.score.dance_points(), s.score.possible_dance_points()),
-        grade: s.grade().label().into(),
-        failed: s.life.is_failed(),
+        score: whole(itg),
+        grade: itg_grade(itg, failed).into(),
+        ddr: ddr_shown(s.score.by(Scoring::Ddr) * MOST / 100.0),
+        ex: whole(s.score.by(Scoring::Ex)),
+        failed,
+        inner: c.inner,
         judgments: [c.marvelous, c.perfect, c.great, c.good, c.boo, c.miss],
         holds: [c.held, c.let_go + c.missed_hold],
         mines_hit: c.mines_hit,
@@ -244,12 +261,10 @@ pub fn score(chart: &HashedChart, play: &Judged) -> Result<Scored, &'static str>
     })
 }
 
-/// In whole numbers, so that it is the same everywhere.
-fn points(got: i64, possible: i64) -> u32 {
-    if possible <= 0 {
-        return 0;
-    }
-    (got.max(0) * 1_000_000 / possible).min(1_000_000) as u32
+/// A percent times 10,000, rounded down. The hair more is for shares that add
+/// up to just under a whole number (96% as 95.99999999999999).
+fn whole(percent: f64) -> u32 {
+    (percent * 1e4 + 1e-6).clamp(0.0, 1e6) as u32
 }
 
 /// Moves chart time `t` of the song as played (its `#OFFSET`, any song

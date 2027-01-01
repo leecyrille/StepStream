@@ -3,6 +3,7 @@
 //! timing, life and combos on the right as one connected block sharing one
 //! time scale, so a miss line runs down through what it cost.
 
+use stepcraft_config::Scoring;
 use stepcraft_gameplay::{TapJudgment, TimingWindows};
 use stepcraft_render::{Align, Color, Fade, Frame, Rect};
 
@@ -822,13 +823,14 @@ impl GameplayScreen {
         let c = sc.counts();
         let best = pl.best.map_or("\u{2014}".into(), crate::scoring::text);
         let holds = c.held + c.let_go + c.missed_hold;
+        let other = |by| crate::scoring::text_by(by, sc.by(by));
         let mut cells = vec![
             ("YOUR BEST", best, 190.0),
-            (
-                "STRICT SCORE (EX)",
-                format!("{:.2}%", sc.ex_percent() * 100.0),
-                232.0,
-            ),
+            // The EX score, or ITG's percent where that is on show already.
+            match crate::scoring::in_use() {
+                Scoring::Ex => ("ITG SCORE", other(Scoring::Itg), 232.0),
+                _ => ("STRICT SCORE (EX)", other(Scoring::Ex), 232.0),
+            },
             ("MAX COMBO", sc.max_combo().to_string(), 170.0),
             ("HOLDS", format!("{}/{holds}", c.held), 170.0),
             ("SCORE", crate::scoring::counting(sc), 310.0),

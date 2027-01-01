@@ -28,6 +28,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use stepcraft_chart::{Note, NoteKind, TimingData};
+use stepcraft_config::scorings::INNER;
 
 /// Timing windows in seconds (half-widths: early or late by up to this much).
 /// The default is [`ITG`](TimingWindows::ITG).
@@ -46,6 +47,9 @@ pub struct TimingWindows {
     pub mine: f64,
     /// Added to every window (SM's `TimingWindowAdd`).
     pub add: f64,
+    /// The Marvelous steps that count in full for the EX score, with nothing
+    /// added: the same 15 ms under every timing.
+    pub inner: f64,
 }
 
 impl Default for TimingWindows {
@@ -66,6 +70,7 @@ impl TimingWindows {
         roll: 0.350,
         mine: 0.070,
         add: 0.0015,
+        inner: INNER,
     };
 
     /// Dance Dance Revolution's, approximately: 1, 2, 5.5, 8.5 and 13.5
@@ -82,6 +87,7 @@ impl TimingWindows {
         roll: 0.5015,
         mine: 0.0915,
         add: 0.0,
+        inner: INNER,
     };
 
     /// StepMania 5's defaults: 24 / 46.5 / 91.5 / 136.5 / 181.5 ms with
@@ -97,6 +103,7 @@ impl TimingWindows {
         roll: 0.500,
         mine: 0.090,
         add: 0.0015,
+        inner: INNER,
     };
 
     /// The windows in song seconds at a music rate: at 1.5x a song second
@@ -118,7 +125,14 @@ impl TimingWindows {
             roll: self.roll * r,
             mine: self.mine * r,
             add: self.add * r,
+            inner: self.inner * r,
         }
+    }
+
+    /// Whether a step `|error|` seconds off is within [`inner`](Self::inner)
+    /// (1 microsecond is forgiven: saved offsets are rounded).
+    pub fn is_inner(&self, error: f64) -> bool {
+        error.abs() <= self.inner + 1e-6
     }
 
     /// The judgment for a step `|error|` seconds off, or `None` outside Boo.
@@ -241,6 +255,9 @@ pub enum JudgeEvent {
         judgment: TapJudgment,
         /// Number of step notes on the row.
         notes: u32,
+        /// Marvelous within [`TimingWindows::inner`].
+        #[serde(default)]
+        inner: bool,
     },
     Mine {
         time: f64,
@@ -734,11 +751,14 @@ impl Judge {
                 } else {
                     acc.latest.map_or(TapJudgment::Miss, |(_, j)| j)
                 };
+                let inner = judgment == TapJudgment::Marvelous
+                    && acc.latest.is_some_and(|(o, _)| self.windows.is_inner(o));
                 events.push(JudgeEvent::Row {
                     time: t,
                     row,
                     judgment,
                     notes: acc.total,
+                    inner,
                 });
             }
         }

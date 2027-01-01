@@ -76,9 +76,15 @@ impl Played {
 
     /// The score under `windows`, or as it was judged.
     fn keep(&self, windows: Option<&TimingWindows>) -> ScoreKeeper {
-        let judge = |s: &Judged| match (windows, s.offset) {
-            (Some(w), Some(ms)) => w.judge(ms / 1000.0).unwrap_or(TapJudgment::Boo),
-            _ => s.judgment,
+        let judge = |s: &Judged| {
+            let judgment = match (windows, s.offset) {
+                (Some(w), Some(ms)) => w.judge(ms / 1000.0).unwrap_or(TapJudgment::Boo),
+                _ => s.judgment,
+            };
+            let near = s
+                .offset
+                .is_some_and(|ms| TimingWindows::ITG.is_inner(ms / 1000.0));
+            (judgment, near && judgment == TapJudgment::Marvelous)
         };
         // Everything was judged, so what was judged is the whole chart.
         let totals = ChartTotals {
@@ -91,18 +97,19 @@ impl Played {
         let mut k = ScoreKeeper::new(totals, ScoreWeights::default(), GradeConfig::default());
         for row in &self.rows {
             // A miss, or judged by the last step.
-            let judgment = if row.iter().any(|s| s.judgment == TapJudgment::Miss) {
-                TapJudgment::Miss
+            let (judgment, inner) = if row.iter().any(|s| s.judgment == TapJudgment::Miss) {
+                (TapJudgment::Miss, false)
             } else {
                 row.iter()
                     .max_by(|a, b| a.offset.unwrap_or(0.0).total_cmp(&b.offset.unwrap_or(0.0)))
-                    .map_or(TapJudgment::Miss, judge)
+                    .map_or((TapJudgment::Miss, false), judge)
             };
             k.apply(&JudgeEvent::Row {
                 time: 0.0,
                 row: 0,
                 judgment,
                 notes: row.len() as u32,
+                inner,
             });
         }
         for &result in &self.holds {
@@ -158,6 +165,8 @@ impl Played {
             good: c.good,
             boo: c.boo,
             miss: c.miss,
+            mines: Some(c.mines_hit),
+            inner: Some(c.inner),
             max_combo: k.max_combo(),
             grade: k.grade(score.failed).label().to_string(),
             ..score.clone()
@@ -219,6 +228,7 @@ fn read_value(v: &serde_json::Value) -> Option<Logged> {
     let rate = moments::average_rate(&steps, &rates);
     let rate_mod = rates.len() > 1 || !crate::speed::is_normal(rate);
     let j = |k: usize| n(&result["judgments"][k]);
+    let counts = *played.keep(None).counts();
     let score = Score {
         percent: result["percent"].as_f64()?.clamp(0.0, 100.0),
         marvelous: j(0),
@@ -229,6 +239,8 @@ fn read_value(v: &serde_json::Value) -> Option<Logged> {
         miss: j(5),
         ok: n(&result["holds_ok"]),
         ng: n(&result["holds_ng"]),
+        mines: Some(counts.mines_hit),
+        inner: Some(counts.inner),
         max_combo: n(&result["max_combo"]),
         failed: result["failed"].as_bool().unwrap_or(false),
         grade: result["grade"].as_str().unwrap_or_default().to_string(),
@@ -367,8 +379,8 @@ fn skill_plays<'a>(store: &'a ConfigStore, player: &str) -> &'a [stepcraft_confi
 }
 
 /// Works out the bests `profile.toml` doesn't hold where they are missing: the
-/// ones under ITG and DDR timing, and by DDR's points under every timing. The
-/// first time, and for plays an older version of the game has added since.
+/// ones under ITG and DDR timing, and the ones by ITG's and DDR's scoring and
+/// the EX score under every timing. The first time, and for plays an older version of the game has added since.
 /// The ones in `profile.toml` aren't touched, and only charts that have one
 /// get one. Plays are scored again from the play log; a best that isn't in it
 /// is estimated ([`crate::skill::under`]). Returns whether there was anything
@@ -385,14 +397,14 @@ pub fn fill_saved(store: &mut ConfigStore) -> bool {
         };
         last > seen || JudgeTiming::ALL.into_iter().any(lacking)
     };
-    let fill: Vec<Scoring> = [
-        (Scoring::Percent, p.timed.seen),
-        (Scoring::Ddr, p.by_points.seen),
-    ]
-    .into_iter()
-    .filter(|(scoring, seen)| lacks(*scoring, *seen))
-    .map(|(scoring, _)| scoring)
-    .collect();
+    let seen = |s| match s {
+        Scoring::Percent => p.timed.seen,
+        _ => p.by_scoring.seen,
+    };
+    let fill: Vec<Scoring> = Scoring::ALL
+        .into_iter()
+        .filter(|s| lacks(*s, seen(*s)))
+        .collect();
     if fill.is_empty() {
         return false;
     }
@@ -433,7 +445,7 @@ pub fn fill_saved(store: &mut ConfigStore) -> bool {
         for s in &fill {
             let seen = match s {
                 Scoring::Percent => &mut p.timed.seen,
-                Scoring::Ddr => &mut p.by_points.seen,
+                _ => &mut p.by_scoring.seen,
             };
             *seen = last.max(*seen);
         }
@@ -461,19 +473,17 @@ fn estimate(s: &Score, t: JudgeTiming, scoring: Scoring) -> Score {
             percent,
             ..s.clone()
         },
-        // Without the judgments, which are another timing's, the points go by
-        // the percent ([`Score::ddr`]).
-        Scoring::Ddr => Score {
+        // Without the judgments, which are another timing's, the score goes by
+        // the percent ([`Score::by`]).
+        _ => Score {
             percent,
-            marvelous: 0,
-            perfect: 0,
-            great: 0,
-            good: 0,
-            boo: 0,
-            miss: 0,
-            ok: 0,
-            ng: 0,
-            ..s.clone()
+            max_combo: s.max_combo,
+            failed: s.failed,
+            speed_mod: s.speed_mod.clone(),
+            music_rate: s.music_rate,
+            paused: s.paused,
+            achieved: s.achieved,
+            ..Score::default()
         },
     }
 }
@@ -597,7 +607,7 @@ mod tests {
             store.record_score("Ann", key(song), score()).unwrap();
         }
         // The profile as an older version of the game leaves it.
-        for file in ["timing-scores.json", "ddr-scores.json"] {
+        for file in ["timing-scores.json", "scoring-scores.json"] {
             std::fs::remove_file(dir.path().join(file)).unwrap();
         }
         let line = |id: &str, time: u64| {
@@ -624,7 +634,11 @@ mod tests {
             let p = store.profile();
             p.best_for("Ann", &key(song)).map(|s| s.percent)
         };
-        assert_eq!(best(&store, "P/logged"), Some(score().percent));
+        assert!((best(&store, "P/logged").unwrap() - score().percent).abs() < 0.01);
+        // The steps within 15 ms come from the log: 2 Marvelous, 1 of them.
+        let p = store.profile();
+        let s = p.best_for("Ann", &key("P/logged")).unwrap();
+        assert_eq!((s.marvelous, s.inner, s.mines), (1, Some(0), Some(0)));
         store
             .set("settings.gameplay.timing", serde_json::json!("itg"))
             .unwrap();
@@ -636,7 +650,8 @@ mod tests {
         assert!(store.profile().best_for("Ann", &one_x).is_some());
         // Not in the log: estimated.
         let lost = best(&store, "P/lost").unwrap();
-        assert!((lost - score().percent).abs() < 2.0 && lost != score().percent);
+        // (by ITG's scoring, where the misses it must have had cost more).
+        assert!((10.0..40.0).contains(&lost), "{lost}");
         assert_eq!(best(&store, "P/gone"), None);
 
         // By DDR's points too, and that file alone can be made again.
@@ -646,7 +661,7 @@ mod tests {
                 store.set(&path, serde_json::json!(v)).unwrap();
             }
             let best = store.profile().best_for("Ann", &key(song));
-            best.map(|s| stepcraft_config::ddr_shown(s.ddr()))
+            best.map(|s| stepcraft_config::ddr_shown(s.by(Scoring::Ddr) * 1e4))
         };
         let all = |store: &mut ConfigStore| {
             ["stepmania", "itg", "ddr"].map(|t| {
@@ -661,7 +676,7 @@ mod tests {
         assert!(before[1][0] < before[0][0] && before[2][0] < before[1][0]);
         assert!(before[2][1] < before[1][1], "{before:?}");
         let percents = std::fs::read(dir.path().join("timing-scores.json")).unwrap();
-        std::fs::remove_file(dir.path().join("ddr-scores.json")).unwrap();
+        std::fs::remove_file(dir.path().join("scoring-scores.json")).unwrap();
         let mut store = open();
         assert!(fill_saved(&mut store));
         assert_eq!(all(&mut store), before);

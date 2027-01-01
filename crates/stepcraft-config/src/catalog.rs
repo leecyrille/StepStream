@@ -336,9 +336,9 @@ pub(crate) const SHARED: &[Desc] = &[
     d(
         "gameplay.scoring",
         || ValueKind::Choice {
-            values: vec!["percent".into(), "ddr".into()],
+            values: vec!["itg".into(), "ddr".into(), "ex".into()],
         },
-        "How a play is scored: \"percent\" (default) or \"ddr\" (out of 1,000,000 with DDR's grades; a Perfect costs 10 points). Every play is scored both ways, so best scores switch with it. The judgments are `gameplay.timing`'s. Skill and the online leaderboards always go by the percent.",
+        "How a play is scored: \"itg\" (In The Groove's percent and grades, default), \"ddr\" (out of 1,000,000 with DDR's grades) or \"ex\" (the EX score of ITG tournaments, strictest: only steps within 15 ms count in full). Every play is scored all three ways, so best scores switch with it. The judgments are `gameplay.timing`'s. Skill doesn't depend on it.",
     ),
     d(
         "gameplay.level_scale",

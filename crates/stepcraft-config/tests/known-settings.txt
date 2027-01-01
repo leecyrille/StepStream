@@ -33,7 +33,8 @@ settings.gameplay.noteskin_p4
 settings.gameplay.recent_n
 settings.gameplay.scoring
 settings.gameplay.scoring = "ddr"
-settings.gameplay.scoring = "percent"
+settings.gameplay.scoring = "ex"
+settings.gameplay.scoring = "itg"
 settings.gameplay.timing
 settings.gameplay.timing = "ddr"
 settings.gameplay.timing = "itg"

@@ -59,10 +59,11 @@ pub struct Profile {
     /// ([`crate::timed_scores`]); `scores` are the StepMania ones.
     #[serde(skip)]
     pub timed: crate::TimedScores,
-    /// Best scores by DDR's scoring, from `ddr-scores.json`
-    /// ([`crate::ddr_scores`]); all the others are by the percent.
+    /// Best scores by ITG's and DDR's scoring and the EX score, from
+    /// `scoring-scores.json` ([`crate::scorings`]); all the others are by
+    /// StepMania's percent.
     #[serde(skip)]
-    pub by_points: crate::DdrScores,
+    pub by_scoring: crate::ScoringScores,
     /// What people answered about sides, from `side-answers.json`.
     #[serde(skip)]
     pub sides: crate::SideAnswers,
@@ -282,6 +283,13 @@ pub struct Score {
     pub ok: u32,
     pub ng: u32,
     pub max_combo: u32,
+    /// Mines hit, and the Marvelous steps within 15 ms
+    /// ([`crate::scorings::INNER`]), where known: only in the bests by a
+    /// [`Scoring`] other than the percent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mines: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inner: Option<u32>,
     /// True if the life bar emptied (with fail off).
     pub failed: bool,
     /// Letter grade shown with it ("AAA", "AA", ...); empty if unknown.
@@ -340,8 +348,11 @@ impl ScoreOutcome {
 /// 3.5 and 8 a level costs just below and above a player's own. An estimate.
 const RATE_POINTS: f64 = 30.0;
 
-/// The same by DDR's scoring, in hundredths of its 1,000,000: on 123 logged
-/// plays a percentage point around 75% was worth about 0.75 of one there.
+/// The same by the other scorings, out of 100: on 123 logged plays a
+/// percentage point around 75% was worth about 1.4 of one by ITG's, 0.75 by
+/// DDR's and 1.05 by the EX score.
+const RATE_POINTS_ITG: f64 = 41.0;
+const RATE_POINTS_EX: f64 = 31.0;
 const RATE_POINTS_DDR: f64 = 22.0;
 
 impl Score {
@@ -355,21 +366,14 @@ impl Score {
         rank(self) > rank(other)
     }
 
-    /// How much of the most possible this is, 0-100: the percent, or DDR's
-    /// points out of 1,000,000.
-    pub fn by(&self, scoring: Scoring) -> f64 {
-        match scoring {
-            Scoring::Percent => self.percent,
-            Scoring::Ddr => self.ddr() * 100.0 / crate::ddr_scores::MOST,
-        }
-    }
-
     /// [`by`](Self::by) with the music rate counted in: [`RATE_POINTS`] per
     /// doubling, nothing at 1.0x.
     fn worth(&self, scoring: Scoring) -> f64 {
         let per_doubling = match scoring {
             Scoring::Percent => RATE_POINTS,
+            Scoring::Itg => RATE_POINTS_ITG,
             Scoring::Ddr => RATE_POINTS_DDR,
+            Scoring::Ex => RATE_POINTS_EX,
         };
         let of = self.by(scoring);
         match self.music_rate {
@@ -447,10 +451,8 @@ impl Profile {
 
     /// Every best under `timing`, by `scoring`.
     pub fn list(&self, timing: JudgeTiming, scoring: Scoring) -> &Vec<ScoreEntry> {
-        match scoring {
-            Scoring::Percent => self.timed.of(timing).unwrap_or(&self.scores),
-            Scoring::Ddr => self.by_points.of(timing),
-        }
+        let percents = || self.timed.of(timing).unwrap_or(&self.scores);
+        self.by_scoring.of(timing, scoring).unwrap_or_else(percents)
     }
 
     pub(crate) fn list_mut(
@@ -458,10 +460,9 @@ impl Profile {
         timing: JudgeTiming,
         scoring: Scoring,
     ) -> &mut Vec<ScoreEntry> {
-        match (scoring, self.timed.of_mut(timing)) {
-            (Scoring::Ddr, _) => self.by_points.of_mut(timing),
-            (Scoring::Percent, Some(b)) => b,
-            (Scoring::Percent, None) => &mut self.scores,
+        match self.by_scoring.of_mut(timing, scoring) {
+            Some(b) => b,
+            None => self.timed.of_mut(timing).unwrap_or(&mut self.scores),
         }
     }
 
@@ -495,17 +496,15 @@ impl Profile {
 
     /// Store `score` as `profile`'s best on `key` if it is the first or a
     /// better one, and say whether it is a new best and a new machine record.
-    /// Under the timing in use; by both scorings, and what it says is about
+    /// Under the timing in use; by every scoring, and what it says is about
     /// the one in use.
     pub fn record_score(&mut self, profile: &str, key: ScoreKey, score: Score) -> ScoreOutcome {
-        self.by_points.seen = self.by_points.seen.max(score.achieved);
-        let other = match self.scoring {
-            Scoring::Percent => Scoring::Ddr,
-            Scoring::Ddr => Scoring::Percent,
-        };
-        self.by(other, |p| {
-            p.record_here(profile, key.clone(), score.clone())
-        });
+        self.by_scoring.seen = self.by_scoring.seen.max(score.achieved);
+        for s in Scoring::ALL {
+            if s != self.scoring {
+                self.by(s, |p| p.record_here(profile, key.clone(), score.clone()));
+            }
+        }
         self.record_here(profile, key, score)
     }
 
@@ -525,8 +524,13 @@ impl Profile {
     }
 
     /// [`record_score`](Self::record_score) by the scoring in use alone.
-    fn record_here(&mut self, profile: &str, key: ScoreKey, score: Score) -> ScoreOutcome {
+    fn record_here(&mut self, profile: &str, key: ScoreKey, mut score: Score) -> ScoreOutcome {
         let by = self.scoring;
+        if by == Scoring::Percent {
+            // Older versions of the game read these lists too, and take
+            // nothing they don't know.
+            (score.inner, score.mines) = (None, None);
+        }
         let previous_record = self.record(&key).map(|(p, s)| (p.to_string(), s.clone()));
         let new_record = previous_record
             .as_ref()
@@ -1006,6 +1010,7 @@ mod tests {
             speed: SpeedTier::OneX,
             ..key("a")
         };
+        p.scoring = Scoring::Percent;
         assert_eq!(p.best_for("Lee", &k).unwrap().percent, 91.0);
         let t = toml::to_string(&p).unwrap();
         assert!(t.contains("speed = \"1x\""));
@@ -1110,7 +1115,7 @@ mod tests {
             },
         );
         // Those by points are in a file of their own.
-        p.by_points = crate::DdrScores::default();
+        p.by_scoring = crate::ScoringScores::default();
         let text = toml::to_string_pretty(&p).unwrap();
         let back = read(&text);
         assert_eq!(p, back);

@@ -144,7 +144,7 @@ impl Held {
         }
         if self.timed {
             done = done.and(results.timed.save(dir));
-            done = done.and(results.by_points.save(dir));
+            done = done.and(results.by_scoring.save(dir));
         }
         if self.moments {
             done = done.and(crate::moments::save(dir, results));
@@ -473,11 +473,11 @@ impl ConfigStore {
                 p.training = crate::Training::load(&self.dir);
                 p.sides = crate::SideAnswers::load(&self.dir);
                 p.timed = crate::TimedScores::load(&self.dir);
-                p.by_points = crate::DdrScores::load(&self.dir);
+                p.by_scoring = crate::ScoringScores::load(&self.dir);
                 if p.sort_sides(&self.launchers) {
                     self.backup("sides")?;
                     p.timed.save(&self.dir)?;
-                    p.by_points.save(&self.dir)?;
+                    p.by_scoring.save(&self.dir)?;
                     dirty = true;
                 }
                 self.profile = p;
@@ -630,7 +630,7 @@ impl ConfigStore {
         }
         let _ = self.settle();
         self.profile.timed.save(&self.dir)?;
-        self.profile.by_points.save(&self.dir)
+        self.profile.by_scoring.save(&self.dir)
     }
 
     fn save_moments(&mut self) -> Result<()> {
@@ -1220,7 +1220,7 @@ impl ConfigStore {
     pub(crate) fn save_beside_profile(&mut self) -> Result<()> {
         let _ = self.settle();
         self.profile.timed.save(&self.dir)?;
-        self.profile.by_points.save(&self.dir)?;
+        self.profile.by_scoring.save(&self.dir)?;
         self.profile.training.save(&self.dir)?;
         crate::moments::save(&self.dir, &self.profile)
     }
@@ -1339,7 +1339,7 @@ impl ConfigStore {
         let mut new = self.profile.clone();
         f(&mut new);
         self.profile.timed = new.timed;
-        self.profile.by_points = new.by_points;
+        self.profile.by_scoring = new.by_scoring;
         self.save_timed()
     }
 
