@@ -31,7 +31,7 @@ This is what we have used ourselves:
 |---|---|---|
 | The five levels rated 11 to 13 | Claude Code, Claude Opus 5.6 | Medium |
 | Workout versions of our songs | Claude Code, Claude Opus 5.6 | High |
-| The other levels of our seventeen songs, 102 levels | Claude Code, Claude Opus 5.6 | Not noted |
+| The other levels of our eighteen songs, 108 levels | Claude Code, Claude Opus 5.6 | Not noted |
 
 So the table above is our advice, not a test result: we can't say yet which effort gives better steps. We haven't tried Codex or any other
 agent. The skill is a text file and some Python programs, so others should be able to use it. If you try one, tell us how it went.

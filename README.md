@@ -117,6 +117,7 @@ We're looking for feedback on steps rated above 10: [tell us how they feel](http
 | Beowulf's Last Fight | Drum and bass rock, with vocals | 4:31 |
 | Boots of the Damned | Hard techno | 2:11 |
 | Fast Dark Socks | Dark synth | 2:32 |
+| Just Behind You | Dark trance, with vocals | 2:43 |
 | Nothing Happened | Techno, with vocals | 4:25 |
 | Objects Underfoot Are Closer | Electronic rock | 2:30 |
 | Sinister Steps | Dark synth | 1:45 |
