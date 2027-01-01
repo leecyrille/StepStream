@@ -40,6 +40,8 @@ What good steps do:
 7. **The other levels.** Write each one anew from the same ideas. An easier level is not the hard one with holes: it plays the main beats of the same phrase.
 8. **Finish.** Run the game's song timing check on the result, play it or have it played, and put what you learned in the songbook.
 
+**Levels from 11 to 13**: read [reference/hard.md](reference/hard.md) first. They are not a 10 with more streams: quicker short bursts, no idle verses, chains of jumps among the 8ths, and the song's 9 or 10 as the skeleton.
+
 A **workout version** (simple streams, the "StepStream Workout" pack) has rules of its own: [reference/workout.md](reference/workout.md).
 
 ## Feet: the one rule that saves most rewrites
@@ -64,7 +66,7 @@ Our old ones did it the other way round: 50 to 65% on all four, none rocking. So
 ## Jumps
 
 - A jump needs room before it: a quarter note is right, an 8th at 130 BPM or slower is the least. No jump inside a run with steps closer than 0.225 s below rating 11,
-  and one straight off such a run only as the last hit of a section.
+  and one straight off such a run only as the last hit of a section. From 11 up jumps may follow each other on 8ths, best with one arrow staying, but still never between two 16ths.
 - No room before a jump you want? Take out the step before it, not the jump. The small breath makes the hit land harder. The easiest way: let the bar before end on `x...`.
 - Don't step on an arrow of the jump right after it, and don't jump twice within a beat at speed.
 - Put them where a dancer would stamp: claps on 2 and 4, the hit after a stop, a shouted word. Beat 1 of every bar is the lazy place. Use all six pairs.

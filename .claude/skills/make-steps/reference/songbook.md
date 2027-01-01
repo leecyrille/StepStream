@@ -46,7 +46,7 @@ Take none of a recent song's ideas for the next one.
 
 | Said | What was there | What we do now |
 |---|---|---|
-| Doubles inside fast streams are super hard, I fail all of them | 108 jumps in runs with 0.154 s between steps; 43% missed, none where there was room | No jump inside a run faster than 0.225 s a step below rating 11 |
+| Doubles inside fast streams are super hard, I fail all of them | 108 jumps in runs with 0.154 s between steps; 43% missed, none where there was room | No jump inside a run faster than 0.225 s a step below rating 11, and none between two 16ths at any rating: official 11s to 13s don't do it either |
 | Doubles tight against bursts are very hard | Jumps straight off an 8th or a burst | A quarter note of room before a jump, bursts right after one are fine |
 | Gallops between doubles are tough for that level | A 16th pair with a jump within a beat on both sides, on Hard | One jump of the two goes |
 | Midrange songs often have longer streams too, not just technical combinations | Hard levels with short tricky figures only | Give a chorus on Hard a stream of 20 to 60 even 8ths |
