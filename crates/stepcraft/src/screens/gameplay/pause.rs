@@ -708,7 +708,7 @@ impl GameplayScreen {
             rx -= frame.measure_text(f.semi, &big, 22.0)[0] + 16.0;
             let level = f64::from(x10) / 10.0;
             let (o, _, _) = crate::skill::at_rate((level, level, level), self.speed_pick());
-            big = format!("{o:.1}");
+            big = crate::levels::text(o);
         }
         ui::label(frame, f.heavy, &big, rx, cy, 30.0, pal().text, Align::Right);
         [sel > 0, sel + 1 < levels.len()]

@@ -22,12 +22,18 @@ settings.gameplay.judge_windows.hold_ms
 settings.gameplay.judge_windows.marvelous_ms
 settings.gameplay.judge_windows.perfect_ms
 settings.gameplay.judge_windows.roll_ms
+settings.gameplay.level_scale
+settings.gameplay.level_scale = "ddr"
+settings.gameplay.level_scale = "itg"
 settings.gameplay.most_played_n
 settings.gameplay.noteskin
 settings.gameplay.noteskin_p2
 settings.gameplay.noteskin_p3
 settings.gameplay.noteskin_p4
 settings.gameplay.recent_n
+settings.gameplay.scoring
+settings.gameplay.scoring = "ddr"
+settings.gameplay.scoring = "percent"
 settings.gameplay.timing
 settings.gameplay.timing = "ddr"
 settings.gameplay.timing = "itg"

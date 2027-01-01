@@ -310,7 +310,7 @@ impl TrainingScreen {
                 Some(Some(l)) => (
                     l.name().to_string(),
                     match self.know.reaches(l) {
-                        Some(v) => format!("Level {v:.1}"),
+                        Some(v) => format!("Level {}", crate::levels::text(v)),
                         None => "Not tried yet".to_string(),
                     },
                 ),
@@ -342,7 +342,7 @@ impl TrainingScreen {
         );
         let mut stats = Vec::new();
         if self.city.towers.iter().any(|t| t.level.is_some()) {
-            stats.push((format!("{:.1}", self.know.level()), "SONG LEVEL"));
+            stats.push((crate::levels::text(self.know.level()), "SONG LEVEL"));
         }
         if let Some(t) = t.filter(|t| !t.is_new()) {
             stats.push((thousands(t.steps), "STEPS"));
@@ -1059,7 +1059,7 @@ impl TrainingScreen {
         }
         let mut x = W - 64.0;
         for (v, what) in [
-            (format!("{:.1}", s.know.level()), "SONG LEVEL"),
+            (crate::levels::text(s.know.level()), "SONG LEVEL"),
             (s.combo.to_string(), "BEST COMBO"),
             (thousands(u64::from(s.steps)), "STEPS"),
         ] {
@@ -1104,8 +1104,8 @@ impl TrainingScreen {
                 (After::Songs, _) => (
                     "PLAY SONGS",
                     format!(
-                        "Real songs around level {:.0} should suit you now.",
-                        (s.know.level() - 0.5).max(1.0)
+                        "Real songs around level {} should suit you now.",
+                        crate::levels::whole((s.know.level() - 0.5).max(1.0))
                     ),
                 ),
                 (After::Hub, _) => ("TRAINING", "Back to choosing what to train.".to_string()),

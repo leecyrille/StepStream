@@ -43,7 +43,7 @@ use std::sync::Arc;
 use stepcraft_audio::{PreviewConfig, PreviewLoad, PreviewStatus, Sound};
 use stepcraft_chart::Difficulty;
 use stepcraft_config::bindings::{Action, PlayMode};
-use stepcraft_config::ScoreOutcome;
+use stepcraft_config::{ScoreOutcome, Scoring};
 use stepcraft_gameplay::{ChartStyle, Grade, JudgmentCounts, TapJudgment};
 use stepcraft_render::{Align, Color, Frame, Image, Rect, Renderer, TextureId};
 
@@ -52,11 +52,11 @@ pub use side::SongPlayed;
 use super::gameplay::ring;
 use super::gameplay::{ComboRun, Graphs, PlayRequest, Plot, LIFE_SAMPLE};
 use super::upnext::{self, Fit, Pick};
-use super::wheel::pct;
 use super::Next;
 use crate::app::{Ctx, Input};
 use crate::hints::Press;
 use crate::images::{decode_file, Decode, ImageLoader, Job};
+use crate::levels;
 use crate::library::SongMeta;
 use crate::playlog::StepLog;
 use crate::ratings::Rating;
@@ -166,6 +166,8 @@ pub struct PlayerResult {
     pub grade: Grade,
     /// 0..=1.
     pub percent: f64,
+    /// By DDR's scoring, 0 to 1,000,000.
+    pub points: f64,
     pub counts: JudgmentCounts,
     pub max_combo: u32,
     pub failed: bool,
@@ -224,6 +226,24 @@ pub struct PlayerResult {
     pub filed: stepcraft_config::Filed,
     /// To be asked whether that was the right side.
     pub ask: Option<crate::pressed::Ask>,
+}
+
+impl PlayerResult {
+    /// The score, 0-100, by the scoring in use ([`crate::scoring`]).
+    pub fn score(&self) -> f64 {
+        match crate::scoring::in_use() {
+            Scoring::Percent => self.percent * 100.0,
+            Scoring::Ddr => self.points * 100.0 / stepcraft_config::ddr_scores::MOST,
+        }
+    }
+
+    /// The grade, in the same way.
+    fn grade_shown(&self) -> &'static str {
+        match crate::scoring::in_use() {
+            Scoring::Percent => self.grade.label(),
+            Scoring::Ddr => stepcraft_config::ddr_grade(self.points, self.failed),
+        }
+    }
 }
 
 /// What a play did online, as a tag. One player's place itself stands beside
@@ -343,6 +363,12 @@ pub struct SkillChange {
 }
 
 impl SkillChange {
+    /// The expected score as shown ([`crate::scoring`]).
+    pub fn expected_score(&self) -> f64 {
+        let expected = self.before.expected(self.level);
+        crate::skill::score(expected, &self.windows, crate::scoring::in_use())
+    }
+
     /// Where a result sits on the VS YOUR EXPECTED bar: 0 is as expected,
     /// the segments meet at -1.5, -0.5, 0.5 and 1.5.
     ///
@@ -1365,14 +1391,14 @@ impl ResultsScreen {
         let l = self.layout();
         self.draw_header(ctx, frame, l.head.0, l.head.1);
         let n = self.players();
-        let top_pct = self
+        let top_score = self
             .data
             .players
             .iter()
-            .map(|p| p.percent)
+            .map(PlayerResult::score)
             .fold(f64::NEG_INFINITY, f64::max);
         for (i, p) in self.data.players.iter().enumerate() {
-            let top = n > 1 && p.percent >= top_pct && !p.failed;
+            let top = n > 1 && p.score() >= top_score && !p.failed;
             self.draw_board(ctx, frame, &l, l.boards[i], i, p, top);
             if let Some(g) = l.graphs {
                 draw_song_panel(ctx, frame, g, player_color(i + 1), p);
@@ -1655,8 +1681,8 @@ impl ResultsScreen {
         }
         let gy = r.y + bar_h + l.grade_pad;
         let gcy = gy + (l.grade_h - l.grade_pad) * 0.5 - 2.0;
-        let score = pct(p.percent * 100.0);
-        let grade = p.grade.label();
+        let score = crate::scoring::text(p.score());
+        let grade = p.grade_shown();
         let tag_px = |c: Color| {
             if c == FAIL_RED {
                 (13.0, 1.0)
@@ -2289,10 +2315,10 @@ impl ResultsScreen {
             Align::Center,
         );
         y += 18.0;
-        let got = pct(p.percent * 100.0);
+        let got = crate::scoring::text(p.score());
         let sk = p.skill.as_ref();
         let arrow = match sk {
-            Some(s) => format!("{}  \u{2192}  ", pct(s.expected * 100.0)),
+            Some(s) => format!("{}  \u{2192}  ", crate::scoring::text(s.expected_score())),
             None => "\u{2014}  \u{2192}  ".to_string(),
         };
         let arrow = arrow.as_str();
@@ -2390,22 +2416,14 @@ impl ResultsScreen {
         y += 16.0;
         let rows = sk.map(|s| {
             [
-                (
-                    s.song.0,
-                    s.after.overall,
-                    s.after.overall - s.before.overall,
-                ),
-                (
-                    s.song.2,
-                    s.after.technical,
-                    s.after.technical - s.before.technical,
-                ),
-                (
-                    s.song.1,
-                    s.after.fitness,
-                    s.after.fitness - s.before.fitness,
-                ),
+                (s.song.0, s.after.overall, s.before.overall),
+                (s.song.2, s.after.technical, s.before.technical),
+                (s.song.1, s.after.fitness, s.before.fitness),
             ]
+            .map(|(song, now, before)| {
+                let [song, now, before] = [song, now, before].map(levels::shown);
+                (song, now, now - before)
+            })
         });
         for (k, (name, px, vpx, h)) in [
             ("OVERALL", 16.0, 30.0, 38.0),
@@ -2495,7 +2513,8 @@ impl ResultsScreen {
             let bx = Rect::new(lx, y, rx - lx, spark_bottom - y);
             frame.round_rect(bx, 8.0, Color::WHITE.with_alpha(0.04));
             if let Some(s) = sk.filter(|s| !s.history.is_empty()) {
-                draw_skill_line(frame, f, bx, &s.history, s.held);
+                let shown: Vec<f64> = s.history.iter().map(|v| levels::shown(*v)).collect();
+                draw_skill_line(frame, f, bx, &shown, s.held);
             } else {
                 let note = p.skill_note.as_deref().unwrap_or(
                     "This play didn't count toward the skill rating (autoplay or chart-changing mods).",
@@ -2555,7 +2574,7 @@ impl ResultsScreen {
             let part = (v as f32 / 20.0).clamp(0.0, 1.0);
             let on = Rect::new(bar.x, bar.y, (bar.w * part).max(10.0), bar.h);
             frame.round_rect(on, 5.0, color);
-            let v = format!("{v:.1}");
+            let v = levels::text(v);
             ui::label(frame, f.heavy, &v, rx, cy, vpx, white, Align::Right);
             y += h;
         }
@@ -3484,9 +3503,9 @@ fn new_tag(p: &PlayerResult, music_rate: f64) -> Option<String> {
             .as_ref()
             // The first without a pause can be lower than one with.
             .filter(|b| p.paused || !b.paused)
-            .map(|b| p.percent * 100.0 - b.percent);
+            .map(|b| crate::scoring::gain(p.score(), b.by(crate::scoring::in_use())).0);
         Some(match gain {
-            Some(g) => format!("NEW {t}BEST{tail} +{g:.2}%"),
+            Some(g) => format!("NEW {t}BEST{tail} {g}{}", crate::scoring::unit()),
             None => format!("NEW {t}BEST{tail}"),
         })
     } else {

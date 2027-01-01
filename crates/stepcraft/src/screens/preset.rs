@@ -1045,9 +1045,9 @@ impl PresetScreen {
         let (value, big, pink) = match field {
             Field::Name => (l.name.clone(), false, false),
             Field::Speed => (l.speed_mod.to_string(), true, true),
-            Field::Min => (l.min.to_string(), true, false),
-            Field::Nominal => (l.nominal.to_string(), true, true),
-            Field::Max => (l.max.to_string(), true, false),
+            Field::Min => (crate::levels::whole(l.min), true, false),
+            Field::Nominal => (crate::levels::whole(l.nominal), true, true),
+            Field::Max => (crate::levels::whole(l.max), true, false),
             Field::Fail => (
                 match l.fail {
                     stepcraft_config::FailSetting::DropLevel => {

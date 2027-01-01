@@ -7,7 +7,7 @@
 
 use stepcraft_chart::{Chart, Song};
 use stepcraft_config::profile::SESSION_GAP_SECS;
-use stepcraft_config::{Launcher, Moments, PlayStyle, Profile, SkillPlay};
+use stepcraft_config::{Launcher, Moments, PlayStyle, Profile, Scoring, SkillPlay};
 use stepcraft_gameplay::skill::{self, Estimate, Options, Skill};
 use stepcraft_gameplay::{ChartSummary, TimingWindows};
 
@@ -319,27 +319,65 @@ pub fn by_ruler(accuracy: f64, windows: &TimingWindows) -> f64 {
     convert(accuracy, windows, &moments::RULER)
 }
 
-fn convert(accuracy: f64, from: &TimingWindows, to: &TimingWindows) -> f64 {
-    let edges = |w: &TimingWindows| [w.marvelous, w.perfect, w.great].map(|e| e + w.add);
-    let (from, to) = (edges(from), edges(to));
-    if from == to || accuracy <= 0.0 || accuracy >= 1.0 {
-        return accuracy;
-    }
-    // Points (0-1) of steps spread with a standard deviation of `sd` seconds.
-    let points =
-        |w: &[f64; 3], sd: f64| w.iter().map(|e| erf(e / sd * 0.5f64.sqrt())).sum::<f64>() / 3.0;
+/// What a score of `accuracy` (0-1) by the ruler would be under `windows`, as
+/// [`crate::scoring`] counts it: [`under`] out of 100, or the same for DDR's
+/// points.
+///
+/// The points by Claude Opus 5.6, January 1, 2027: on 123 of one player's
+/// plays, worked out from their percent alone, they were off by 9,600 of
+/// 1,000,000 on average and 4,000 too high.
+pub fn score(accuracy: f64, windows: &TimingWindows, scoring: Scoring) -> f64 {
+    let of = match scoring {
+        Scoring::Percent => under(accuracy, windows),
+        Scoring::Ddr if accuracy <= 0.0 || accuracy >= 1.0 => accuracy,
+        Scoring::Ddr => {
+            let sd = spread(accuracy, &edges(&moments::RULER));
+            let w = windows;
+            let within = [w.marvelous, w.perfect, w.great, w.good]
+                .map(|e| erf((e + w.add) / sd * 0.5f64.sqrt()));
+            // A Perfect is 10 points short of a Marvelous, about 0.5% of a
+            // step's share on a song of 500 steps, and so are Great and Good.
+            let worth = [1.0, 0.995, 0.595, 0.195, 0.0];
+            let points: f64 = (0..4).map(|k| within[k] * (worth[k] - worth[k + 1])).sum();
+            let fixed = TIMELESS * accuracy;
+            fixed + (1.0 - fixed) * points
+        }
+    };
+    of.clamp(0.0, 1.0) * 100.0
+}
+
+fn edges(w: &TimingWindows) -> [f64; 3] {
+    [w.marvelous, w.perfect, w.great].map(|e| e + w.add)
+}
+
+/// The score (0-1) of steps spread with a standard deviation of `sd` seconds,
+/// part of a song that scored about `accuracy`.
+fn spread_score(accuracy: f64, w: &[f64; 3], sd: f64) -> f64 {
+    let points = w.iter().map(|e| erf(e / sd * 0.5f64.sqrt())).sum::<f64>() / 3.0;
     let fixed = TIMELESS * accuracy;
-    let score = |w: &[f64; 3], sd: f64| fixed + (1.0 - fixed) * points(w, sd);
+    fixed + (1.0 - fixed) * points
+}
+
+/// The standard deviation, in seconds, that scores `accuracy` under `from`.
+fn spread(accuracy: f64, from: &[f64; 3]) -> f64 {
     let (mut lo, mut hi) = (0.001, 100.0);
     for _ in 0..40 {
         let mid = f64::sqrt(lo * hi);
-        if score(&from, mid) > accuracy {
+        if spread_score(accuracy, from, mid) > accuracy {
             lo = mid;
         } else {
             hi = mid;
         }
     }
-    score(&to, lo).clamp(0.0, 1.0)
+    lo
+}
+
+fn convert(accuracy: f64, from: &TimingWindows, to: &TimingWindows) -> f64 {
+    let (from, to) = (edges(from), edges(to));
+    if from == to || accuracy <= 0.0 || accuracy >= 1.0 {
+        return accuracy;
+    }
+    spread_score(accuracy, &to, spread(accuracy, &from)).clamp(0.0, 1.0)
 }
 
 /// The error function for `x` >= 0 (Abramowitz and Stegun 7.1.26, good to
@@ -455,6 +493,24 @@ mod tests {
         assert!((under(0.8, &itg) - 0.792).abs() < 0.004);
         assert!((under(0.8, &ddr) - 0.711).abs() < 0.012);
         assert!((by_ruler(under(0.6, &ddr), &ddr) - 0.6).abs() < 0.005);
+    }
+
+    #[test]
+    fn expected_scores_by_ddrs_points() {
+        let (p, d) = (Scoring::Percent, Scoring::Ddr);
+        let itg = TimingWindows::ITG;
+        assert_eq!(score(0.8, &itg, p), under(0.8, &itg) * 100.0);
+        assert_eq!((score(0.0, &itg, d), score(1.0, &itg, d)), (0.0, 100.0));
+        let mut last = 0.0;
+        for k in 1..20 {
+            let a = f64::from(k) / 20.0;
+            let now = score(a, &itg, d);
+            // Always more of the most possible than the percent.
+            assert!(now > last && now > a * 100.0 && now < 100.0, "{a}: {now}");
+            last = now;
+        }
+        // As on the plays it was checked with: 80% goes with about 924,000.
+        assert!((score(0.8, &itg, d) - 92.4).abs() < 1.5);
     }
 
     #[test]

@@ -922,6 +922,8 @@ impl Capture {
         let fonts =
             crate::app::load_fonts(&mut renderer, store.dir(), &store.settings().theme.fonts)?;
         crate::theme::apply(&store.settings().theme);
+        crate::levels::show_on(store.settings().gameplay.level_scale);
+        crate::scoring::go_by(store.settings().gameplay.scoring);
         let library = crate::app::load_library(&store, &opts.song_dirs);
         log::info!("coinops: {} songs", library.songs.len());
         let audio = AudioEngine::null(48_000);

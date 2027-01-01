@@ -211,7 +211,18 @@ then inverted. Singles:
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | ITG | 0.4 | 1.1 | 2.3 | 3.0 | 3.6 | 4.2 | 4.9 | 5.5 | 6.1 | 6.7 | 7.2 | 7.7 | 8.7 | 9.3 | 10.1 | 10.8 | 11.5 | 12.2 | 12.8 |
 
-Doubles are within 0.4 of this. From DDR 9 up, an ITG level is about 1.5 DDR
+The game can show its ratings on DDR's scale (Settings > Game & menus > Level numbers). That goes by one
+table for singles and doubles, as a player has one skill for both, fitted again on January 1, 2027 to the
+ratings of version 3 (`crates/stepcraft/src/levels.rs`; fit it again when the rating changes):
+
+| DDR A | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| ITG | 0.64 | 1.31 | 2.28 | 2.97 | 3.59 | 4.34 | 5.00 | 5.57 | 6.16 | 6.79 | 7.34 | 7.79 | 8.77 | 9.49 | 10.12 | 10.77 | 11.53 | 12.25 | 12.91 |
+
+Shown that way, 96.9% of DDR A's singles and 96.6% of its doubles are within one of the official number (mean
+errors 0.55 and 0.59). Past the ends it goes on at 1.5 DDR levels per ITG level, a guess.
+
+Doubles are within 0.4 of the first table. From DDR 9 up, an ITG level is about 1.5 DDR
 levels (DDR 15 is about ITG 10); at the bottom DDR spreads its easiest charts
 over more numbers than ITG does.
 

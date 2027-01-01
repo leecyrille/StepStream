@@ -592,7 +592,9 @@ impl WheelScreen {
             x += frame.measure_text(f.semi, text, 26.0)[0] + 32.0;
             if *item == Item::Range {
                 let g = self.wheel.range();
-                let label = format!("{} \u{b7} {} \u{b7} {}", g.min(), g.nominal(), g.max());
+                let label = [g.min(), g.nominal(), g.max()]
+                    .map(crate::levels::whole)
+                    .join(" \u{b7} ");
                 for up in [false, true] {
                     let br = Rect::new(x, rr.y + 8.0, 48.0, rr.h - 16.0);
                     let dir = if up { Dir::Right } else { Dir::Left };

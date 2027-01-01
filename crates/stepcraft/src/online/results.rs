@@ -125,6 +125,16 @@ pub fn news(p: &Profile, name: &str, sent: &mut Sent) -> Vec<Item> {
     let mut scores = of(JudgeTiming::Stepmania, &p.scores);
     scores.extend(of(JudgeTiming::Itg, &p.timed.itg));
     scores.extend(of(JudgeTiming::Ddr, &p.timed.ddr));
+    // The best by DDR's points, where that is another play. An estimated one
+    // (no judgments) says nothing of its percent, which the other PC needs.
+    for t in JudgeTiming::ALL {
+        let mut more = of(t, p.by_points.of(t));
+        more.retain(|b| {
+            b.score.marvelous + b.score.perfect + b.score.great + b.score.good > 0
+                && !scores.contains(b)
+        });
+        scores.extend(more);
+    }
     let trained = [false, true].map(|keys| p.training.of(name, keys).cloned());
     let done = trained
         .iter()

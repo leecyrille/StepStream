@@ -5,7 +5,7 @@
 use stepcraft_render::{Align, Color, Frame, Rect};
 
 use super::panel::{stripe, tint, JUDGMENTS, SHADE};
-use super::{money, GameplayScreen, Player, BAR};
+use super::{GameplayScreen, Player, BAR};
 use crate::app::Ctx;
 use crate::theme::{self, judgment_color, pal, player_color, H, W};
 use crate::ui;
@@ -112,21 +112,21 @@ impl GameplayScreen {
                 "SKILL",
                 players.map(|p| {
                     let skill = p.skill_before.as_ref();
-                    skill.map_or_else(none, |s| format!("{:.1}", s.overall))
+                    skill.map_or_else(none, |s| crate::levels::text(s.overall))
                 }),
             ));
             rows.push((
                 "EXPECTED",
                 players.map(|p| {
                     let expected = p.expected(self.music_rate);
-                    expected.map_or_else(none, |e| format!("{e:.0}%"))
+                    expected.map_or_else(none, |e| crate::scoring::about(e))
                 }),
             ));
         }
         if players.iter().any(|p| !p.preset.guest()) {
             rows.push((
                 "BEST",
-                players.map(|p| p.best.map_or_else(none, |b| format!("{b:.2}%"))),
+                players.map(|p| p.best.map_or_else(none, crate::scoring::text)),
             ));
         }
         rows.push((
@@ -208,7 +208,7 @@ impl GameplayScreen {
 
         // StepStream's rating and, dimmer, the pack's.
         let rating = pl.calculated.map_or("\u{2014}".into(), |r| {
-            format!("{:.1}", crate::skill::at_rate((r, r, r), self.music_rate).0)
+            crate::levels::text(crate::skill::at_rate((r, r, r), self.music_rate).0)
         });
         let meter = pl.chart.meter.to_string();
         for (r, label, value, color) in [
@@ -251,7 +251,7 @@ impl GameplayScreen {
             dim(),
             Align::Right,
         );
-        let value = money(pl.session.score.percent());
+        let value = crate::scoring::counting(&pl.session.score);
         let px = shrink(frame, f.heavy, &value, 32.0, score.w - 20.0);
         ui::label(
             frame,

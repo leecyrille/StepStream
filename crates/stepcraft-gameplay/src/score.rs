@@ -380,6 +380,29 @@ impl ScoreKeeper {
         }
     }
 
+    /// DDR's points so far (0 to 1,000,000), out of the whole chart.
+    pub fn ddr(&self) -> f64 {
+        let t = &self.totals;
+        self.ddr_of(t.step_rows + t.holds + t.rolls)
+    }
+
+    /// [`pace`](Self::pace) in DDR's points (1,000,000 before anything is
+    /// judged).
+    pub fn ddr_pace(&self) -> f64 {
+        let c = &self.counts;
+        let rows = c.marvelous + c.perfect + c.great + c.good + c.boo + c.miss;
+        match rows + c.held + c.let_go + c.missed_hold {
+            0 => 1_000_000.0,
+            judged => self.ddr_of(judged),
+        }
+    }
+
+    fn ddr_of(&self, steps: u32) -> f64 {
+        let c = &self.counts;
+        let taps = [c.marvelous, c.perfect, c.great, c.good];
+        stepcraft_config::ddr_score(taps, c.held, steps)
+    }
+
     /// EX score (`0.0..=1.0`), ITG-style weights on StepStream's judgments:
     /// Marvelous 3.5, Perfect 2, Great 1, the rest 0, each held hold or roll
     /// 1, each mine hit -1; out of 3.5 per step row plus 1 per hold or roll
@@ -461,6 +484,28 @@ mod tests {
             mines: 1,
         };
         ScoreKeeper::new(totals, ScoreWeights::default(), GradeConfig::default())
+    }
+
+    #[test]
+    fn ddr_points_and_pace() {
+        let mut k = keeper(9, 1);
+        assert_eq!((k.ddr(), k.ddr_pace()), (0.0, 1_000_000.0));
+        k.apply(&row(TapJudgment::Marvelous, 1));
+        k.apply(&row(TapJudgment::Great, 2));
+        // 100,000 a step: 60% less 10 for the Great.
+        assert_eq!(k.ddr(), 159_990.0);
+        assert_eq!(k.ddr_pace(), 799_990.0);
+        for _ in 0..7 {
+            k.apply(&row(TapJudgment::Miss, 1));
+        }
+        k.apply(&JudgeEvent::Hold {
+            time: 0.0,
+            column: 0,
+            row: 0,
+            roll: false,
+            result: HoldResult::Held,
+        });
+        assert_eq!((k.ddr(), k.ddr_pace()), (259_990.0, 259_990.0));
     }
 
     #[test]

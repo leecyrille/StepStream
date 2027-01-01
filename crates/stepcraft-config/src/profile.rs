@@ -32,7 +32,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{JudgeTiming, PlayStyle};
+use crate::{JudgeTiming, PlayStyle, Scoring};
 
 /// The whole `profile.toml` file.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -59,6 +59,10 @@ pub struct Profile {
     /// ([`crate::timed_scores`]); `scores` are the StepMania ones.
     #[serde(skip)]
     pub timed: crate::TimedScores,
+    /// Best scores by DDR's scoring, from `ddr-scores.json`
+    /// ([`crate::ddr_scores`]); all the others are by the percent.
+    #[serde(skip)]
+    pub by_points: crate::DdrScores,
     /// What people answered about sides, from `side-answers.json`.
     #[serde(skip)]
     pub sides: crate::SideAnswers,
@@ -67,6 +71,9 @@ pub struct Profile {
     /// are about.
     #[serde(skip)]
     pub timing: JudgeTiming,
+    /// The scoring in use (`settings.gameplay.scoring`), in the same way.
+    #[serde(skip)]
+    pub scoring: Scoring,
 }
 
 /// A play session ends after this long without a play (2 hours, as for the
@@ -319,11 +326,12 @@ pub struct ScoreOutcome {
 }
 
 impl ScoreOutcome {
-    /// Percentage points gained over the previous best (0 when there was none).
-    pub fn best_gain(&self, now: &Score) -> f64 {
+    /// Percentage points ([`Score::by`]) gained over the previous best (0 when
+    /// there was none).
+    pub fn best_gain(&self, now: &Score, scoring: Scoring) -> f64 {
         self.previous_best
             .as_ref()
-            .map_or(0.0, |b| (now.percent - b.percent).max(0.0))
+            .map_or(0.0, |b| (now.by(scoring) - b.by(scoring)).max(0.0))
     }
 }
 
@@ -332,25 +340,50 @@ impl ScoreOutcome {
 /// 3.5 and 8 a level costs just below and above a player's own. An estimate.
 const RATE_POINTS: f64 = 30.0;
 
+/// The same by DDR's scoring, in hundredths of its 1,000,000: on 123 logged
+/// plays a percentage point around 75% was worth about 0.75 of one there.
+const RATE_POINTS_DDR: f64 = 22.0;
+
 impl Score {
     /// True if `self` beats `other`: one without a pause beats a paused one
-    /// whatever they are (it is the one that counts online), then a pass beats a fail, then higher
-    /// percent. Between scores at different music rates (the "other speed"
+    /// whatever they are (it is the one that counts online), then a pass beats a fail, then the
+    /// higher [`by`](Self::by). Between scores at different music rates (the "other speed"
     /// best, [`ScoreKey::rate_mod`]) the faster one gets a head start, so 90%
     /// at 120% beats 95% at 80%.
-    pub fn beats(&self, other: &Score) -> bool {
-        let rank = |s: &Score| (!s.paused, !s.failed, s.worth());
+    pub fn beats(&self, other: &Score, scoring: Scoring) -> bool {
+        let rank = |s: &Score| (!s.paused, !s.failed, s.worth(scoring));
         rank(self) > rank(other)
     }
 
-    /// The percent with the music rate counted in: [`RATE_POINTS`] per
-    /// doubling, nothing at 1.0x.
-    fn worth(&self) -> f64 {
-        match self.music_rate {
-            Some(r) if r > 0.0 => self.percent + RATE_POINTS * f64::from(r).log2(),
-            _ => self.percent,
+    /// How much of the most possible this is, 0-100: the percent, or DDR's
+    /// points out of 1,000,000.
+    pub fn by(&self, scoring: Scoring) -> f64 {
+        match scoring {
+            Scoring::Percent => self.percent,
+            Scoring::Ddr => self.ddr() * 100.0 / crate::ddr_scores::MOST,
         }
     }
+
+    /// [`by`](Self::by) with the music rate counted in: [`RATE_POINTS`] per
+    /// doubling, nothing at 1.0x.
+    fn worth(&self, scoring: Scoring) -> f64 {
+        let per_doubling = match scoring {
+            Scoring::Percent => RATE_POINTS,
+            Scoring::Ddr => RATE_POINTS_DDR,
+        };
+        let of = self.by(scoring);
+        match self.music_rate {
+            Some(r) if r > 0.0 => of + per_doubling * f64::from(r).log2(),
+            _ => of,
+        }
+    }
+}
+
+/// Every list of bests: a timing and a scoring.
+pub(crate) fn every_list() -> impl Iterator<Item = (JudgeTiming, Scoring)> {
+    JudgeTiming::ALL
+        .into_iter()
+        .flat_map(|t| Scoring::ALL.map(|s| (t, s)))
 }
 
 impl Profile {
@@ -398,21 +431,58 @@ impl Profile {
         s.last_played = s.last_played.max(when);
     }
 
-    /// Every best under the timing in use.
+    /// Takes on the timing and scoring of the settings.
+    pub(crate) fn goes_by(&mut self, s: &crate::settings::GameplaySettings) {
+        (self.timing, self.scoring) = (s.timing, s.scoring);
+    }
+
+    /// Every best under the timing and scoring in use.
     pub fn bests(&self) -> &Vec<ScoreEntry> {
-        self.timed.of(self.timing).unwrap_or(&self.scores)
+        self.list(self.timing, self.scoring)
     }
 
     fn bests_mut(&mut self) -> &mut Vec<ScoreEntry> {
-        self.under_mut(self.timing)
+        self.list_mut(self.timing, self.scoring)
     }
 
-    /// Every best under `timing`.
-    pub(crate) fn under_mut(&mut self, timing: JudgeTiming) -> &mut Vec<ScoreEntry> {
-        match self.timed.of_mut(timing) {
-            Some(b) => b,
-            None => &mut self.scores,
+    /// Every best under `timing`, by `scoring`.
+    pub fn list(&self, timing: JudgeTiming, scoring: Scoring) -> &Vec<ScoreEntry> {
+        match scoring {
+            Scoring::Percent => self.timed.of(timing).unwrap_or(&self.scores),
+            Scoring::Ddr => self.by_points.of(timing),
         }
+    }
+
+    pub(crate) fn list_mut(
+        &mut self,
+        timing: JudgeTiming,
+        scoring: Scoring,
+    ) -> &mut Vec<ScoreEntry> {
+        match (scoring, self.timed.of_mut(timing)) {
+            (Scoring::Ddr, _) => self.by_points.of_mut(timing),
+            (Scoring::Percent, Some(b)) => b,
+            (Scoring::Percent, None) => &mut self.scores,
+        }
+    }
+
+    /// Every best, whatever it is by.
+    pub fn every_best(&self) -> impl Iterator<Item = &ScoreEntry> {
+        every_list().flat_map(|(t, s)| self.list(t, s))
+    }
+
+    /// Changes every best, whatever it is by.
+    pub fn change_bests(&mut self, mut f: impl FnMut(&mut ScoreEntry)) {
+        for (t, s) in every_list() {
+            self.list_mut(t, s).iter_mut().for_each(&mut f);
+        }
+    }
+
+    /// Runs `f` with `scoring` in use.
+    fn by<R>(&mut self, scoring: Scoring, f: impl FnOnce(&mut Profile) -> R) -> R {
+        let before = std::mem::replace(&mut self.scoring, scoring);
+        let r = f(self);
+        self.scoring = before;
+        r
     }
 
     /// Runs `f` with `timing` in use.
@@ -425,9 +495,42 @@ impl Profile {
 
     /// Store `score` as `profile`'s best on `key` if it is the first or a
     /// better one, and say whether it is a new best and a new machine record.
+    /// Under the timing in use; by both scorings, and what it says is about
+    /// the one in use.
     pub fn record_score(&mut self, profile: &str, key: ScoreKey, score: Score) -> ScoreOutcome {
+        self.by_points.seen = self.by_points.seen.max(score.achieved);
+        let other = match self.scoring {
+            Scoring::Percent => Scoring::Ddr,
+            Scoring::Ddr => Scoring::Percent,
+        };
+        self.by(other, |p| {
+            p.record_here(profile, key.clone(), score.clone())
+        });
+        self.record_here(profile, key, score)
+    }
+
+    /// [`record_score`](Self::record_score) in the list of `timing` and
+    /// `scoring` alone.
+    pub fn record_in(
+        &mut self,
+        timing: JudgeTiming,
+        scoring: Scoring,
+        profile: &str,
+        key: ScoreKey,
+        score: Score,
+    ) {
+        self.under(timing, |p| {
+            p.by(scoring, |p| p.record_here(profile, key, score))
+        });
+    }
+
+    /// [`record_score`](Self::record_score) by the scoring in use alone.
+    fn record_here(&mut self, profile: &str, key: ScoreKey, score: Score) -> ScoreOutcome {
+        let by = self.scoring;
         let previous_record = self.record(&key).map(|(p, s)| (p.to_string(), s.clone()));
-        let new_record = previous_record.as_ref().is_none_or(|(_, r)| score.beats(r));
+        let new_record = previous_record
+            .as_ref()
+            .is_none_or(|(_, r)| score.beats(r, by));
         let shown = self.best_for(profile, &key).cloned();
         let mut out = ScoreOutcome {
             new_record,
@@ -441,13 +544,13 @@ impl Profile {
         {
             Some(e) => {
                 out.previous_best = Some(e.score.clone());
-                if score.beats(&e.score) {
+                if score.beats(&e.score, by) {
                     e.score = score;
                     out.new_best = true;
                 }
             }
             None => {
-                out.new_best = shown.as_ref().is_none_or(|b| score.beats(b));
+                out.new_best = shown.as_ref().is_none_or(|b| score.beats(b, by));
                 out.previous_best = shown;
                 self.bests_mut().push(ScoreEntry {
                     profile: profile.to_string(),
@@ -478,6 +581,24 @@ impl Profile {
                 (t, self.record_score(profile, k, score.clone()))
             })
             .collect()
+    }
+
+    /// [`record_score_tiers`](Self::record_score_tiers) in one list alone.
+    pub fn record_tiers_here(
+        &mut self,
+        timing: JudgeTiming,
+        scoring: Scoring,
+        profile: &str,
+        key: ScoreKey,
+        score: Score,
+    ) {
+        for speed in SpeedTier::for_speed_mod(score.speed_mod.as_deref().unwrap_or("")) {
+            let k = ScoreKey {
+                speed,
+                ..key.clone()
+            };
+            self.record_in(timing, scoring, profile, k, score.clone());
+        }
     }
 
     /// [`record_score_tiers`](Self::record_score_tiers) for a play scored
@@ -536,9 +657,9 @@ impl Profile {
     /// far as `steps` knows. Returns whether any changed.
     pub fn stamp_steps(&mut self, steps: impl Fn(&ScoreEntry) -> Option<String>) -> bool {
         let mut changed = false;
-        for t in JudgeTiming::ALL {
+        for (t, s) in every_list() {
             let mut known = Vec::new();
-            self.under_mut(t).retain(|e| {
+            self.list_mut(t, s).retain(|e| {
                 let found = e.key.steps.is_empty().then(|| steps(e)).flatten();
                 let Some(steps) = found.filter(|s| !s.is_empty()) else {
                     return true;
@@ -564,7 +685,7 @@ impl Profile {
         for e in self.bests() {
             if e.profile == profile
                 && e.key.counts_for(key)
-                && best.is_none_or(|b| e.score.beats(b))
+                && best.is_none_or(|b| e.score.beats(b, self.scoring))
             {
                 best = Some(&e.score);
             }
@@ -580,8 +701,9 @@ impl Profile {
             .filter(|e| e.key.counts_for(key))
             .fold(None, |best: Option<&ScoreEntry>, e| match best {
                 Some(b)
-                    if !e.score.beats(&b.score)
-                        && (b.score.beats(&e.score) || b.score.achieved <= e.score.achieved) =>
+                    if !e.score.beats(&b.score, self.scoring)
+                        && (b.score.beats(&e.score, self.scoring)
+                            || b.score.achieved <= e.score.achieved) =>
                 {
                     Some(b)
                 }
@@ -706,6 +828,34 @@ mod tests {
     }
 
     #[test]
+    fn each_scoring_has_its_own_bests() {
+        let mut p = stepmania();
+        // 60 Marvelous and 40 Great, then 90 Perfect and 10 Great.
+        let s = |percent, [marvelous, perfect, great]: [u32; 3], achieved| Score {
+            percent,
+            marvelous,
+            perfect,
+            great,
+            achieved,
+            ..Score::default()
+        };
+        let (a, b) = (s(73.3, [60, 0, 40], 1), s(63.3, [0, 90, 10], 2));
+        assert!(p.record_score("Lee", key("a"), a.clone()).new_best);
+        assert!(!p.record_score("Lee", key("a"), b.clone()).new_best);
+        assert_eq!(p.best_for("Lee", &key("a")), Some(&a));
+        p.scoring = Scoring::Ddr;
+        assert_eq!(p.best_for("Lee", &key("a")), Some(&b));
+        assert_eq!(p.record(&key("a")).unwrap().1, &b);
+        // A new best by points alone.
+        let c = s(64.0, [2, 90, 8], 3);
+        let o = p.record_score("Lee", key("a"), c.clone());
+        assert!(o.new_best && o.new_record);
+        assert_eq!(o.previous_best.as_ref(), Some(&b));
+        assert!((o.best_gain(&c, Scoring::Ddr) - 0.8).abs() < 0.01);
+        assert_eq!(p.scores[0].score, a);
+    }
+
+    #[test]
     fn each_timing_has_its_own_bests() {
         let mut p = Profile::default();
         let s = |percent, achieved| Score {
@@ -759,7 +909,7 @@ mod tests {
         let t = toml::to_string(&p).unwrap();
         assert_eq!(t.matches("rate_mod").count(), 1);
         let back = read(&t);
-        assert_eq!(back, p);
+        assert_eq!(back.scores, p.scores);
     }
 
     #[test]
@@ -769,17 +919,18 @@ mod tests {
             music_rate: Some(rate),
             ..Score::default()
         };
-        assert!(at(90.0, 1.2).beats(&at(95.0, 0.8)));
-        assert!(!at(95.0, 0.8).beats(&at(90.0, 1.2)));
+        let p = Scoring::Percent;
+        assert!(at(90.0, 1.2).beats(&at(95.0, 0.8), p));
+        assert!(!at(95.0, 0.8).beats(&at(90.0, 1.2), p));
         // Same speed: the percent alone. A much better score still wins.
-        assert!(at(91.0, 1.2).beats(&at(90.0, 1.2)));
-        assert!(at(95.0, 1.1).beats(&at(60.0, 1.2)));
+        assert!(at(91.0, 1.2).beats(&at(90.0, 1.2), p));
+        assert!(at(95.0, 1.1).beats(&at(60.0, 1.2), p));
         // A pass still beats a fail at any speed.
         let failed = Score {
             failed: true,
             ..at(90.0, 1.5)
         };
-        assert!(at(70.0, 0.8).beats(&failed));
+        assert!(at(70.0, 0.8).beats(&failed, p));
     }
 
     #[test]
@@ -858,7 +1009,7 @@ mod tests {
         assert_eq!(p.best_for("Lee", &k).unwrap().percent, 91.0);
         let t = toml::to_string(&p).unwrap();
         assert!(t.contains("speed = \"1x\""));
-        assert_eq!(read(&t), p);
+        assert_eq!(read(&t).scores, p.scores);
     }
 
     fn key(song: &str) -> ScoreKey {
@@ -893,7 +1044,7 @@ mod tests {
         let o = p.record_score("C450", key("a"), pct(90.0));
         assert!(o.new_best && o.new_record);
         assert_eq!(o.previous_best.as_ref().unwrap().percent, 80.0);
-        assert!((o.best_gain(&pct(90.0)) - 10.0).abs() < 1e-9);
+        assert!((o.best_gain(&pct(90.0), Scoring::Percent) - 10.0).abs() < 1e-9);
         assert_eq!(p.best_for("C450", &key("a")).unwrap().percent, 90.0);
         assert_eq!(p.scores.len(), 1);
     }
@@ -958,6 +1109,8 @@ mod tests {
                 ..Default::default()
             },
         );
+        // Those by points are in a file of their own.
+        p.by_points = crate::DdrScores::default();
         let text = toml::to_string_pretty(&p).unwrap();
         let back = read(&text);
         assert_eq!(p, back);

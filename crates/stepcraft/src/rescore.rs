@@ -6,10 +6,10 @@
 //! they went in the play, as do misses: which presses a wider window would
 //! have caught isn't known from the events.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeSet, HashMap};
 
 use stepcraft_config::{
-    ConfigStore, JudgeTiming, PlayStyle, Score, ScoreEntry, ScoreKey, SpeedTier,
+    ConfigStore, JudgeTiming, PlayStyle, Score, ScoreEntry, ScoreKey, Scoring, SpeedTier,
 };
 use stepcraft_gameplay::{
     ChartTotals, GradeConfig, HoldResult, JudgeEvent, ScoreKeeper, ScoreWeights, TapJudgment,
@@ -193,12 +193,12 @@ fn read(line: &str) -> Option<Logged> {
     read_value(&serde_json::from_str(line).ok()?)
 }
 
-/// The percent score of a line of the play log under `timing`; `None` for one
-/// that wasn't saved.
-pub fn percent_of(line: &serde_json::Value, timing: JudgeTiming) -> Option<f64> {
+/// The score ([`crate::scoring`]) of a line of the play log under `timing`;
+/// `None` for one that wasn't saved.
+pub fn score_of(line: &serde_json::Value, timing: JudgeTiming) -> Option<f64> {
     let l = read_value(line)?;
     let (_, score) = l.scores.into_iter().find(|(t, _)| *t == timing)?;
-    Some(score.percent)
+    Some(score.by(crate::scoring::in_use()))
 }
 
 fn read_value(v: &serde_json::Value) -> Option<Logged> {
@@ -366,22 +366,34 @@ fn skill_plays<'a>(store: &'a ConfigStore, player: &str) -> &'a [stepcraft_confi
     of.map_or(&[], |d| &d.skill)
 }
 
-/// Works out the bests under ITG and DDR timing where they are missing: the
+/// Works out the bests `profile.toml` doesn't hold where they are missing: the
+/// ones under ITG and DDR timing, and by DDR's points under every timing. The
 /// first time, and for plays an older version of the game has added since.
-/// The StepMania ones in `profile.toml` aren't touched, and only charts that
-/// have one get one. Plays are scored again from the play log; a best that
-/// isn't in it is estimated ([`crate::skill::under`]). Returns whether there
-/// was anything to do.
+/// The ones in `profile.toml` aren't touched, and only charts that have one
+/// get one. Plays are scored again from the play log; a best that isn't in it
+/// is estimated ([`crate::skill::under`]). Returns whether there was anything
+/// to do.
 pub fn fill_saved(store: &mut ConfigStore) -> bool {
     let p = store.profile();
     let id = |e: &ScoreEntry| (e.profile.clone(), e.key.clone());
-    let stepmania: BTreeMap<_, _> = p.scores.iter().map(|e| (id(e), &e.score)).collect();
-    let has = |of: &[ScoreEntry]| {
-        let have: std::collections::BTreeSet<_> = of.iter().map(id).collect();
-        stepmania.keys().all(|k| have.contains(k))
+    let stepmania: BTreeSet<_> = p.scores.iter().map(id).collect();
+    let last = p.scores.iter().map(|e| e.score.achieved).max().unwrap_or(0);
+    let lacks = |scoring, seen| {
+        let lacking = |t| {
+            let have: BTreeSet<_> = p.list(t, scoring).iter().map(id).collect();
+            !stepmania.is_subset(&have)
+        };
+        last > seen || JudgeTiming::ALL.into_iter().any(lacking)
     };
-    let newer = stepmania.values().any(|s| s.achieved > p.timed.seen);
-    if !newer && has(&p.timed.itg) && has(&p.timed.ddr) {
+    let fill: Vec<Scoring> = [
+        (Scoring::Percent, p.timed.seen),
+        (Scoring::Ddr, p.by_points.seen),
+    ]
+    .into_iter()
+    .filter(|(scoring, seen)| lacks(*scoring, *seen))
+    .map(|(scoring, _)| scoring)
+    .collect();
+    if fill.is_empty() {
         return false;
     }
     let started = std::time::Instant::now();
@@ -389,6 +401,12 @@ pub fn fill_saved(store: &mut ConfigStore) -> bool {
     let (mut scored, mut estimated) = (0, 0);
     let saved = store.update_timed_scores(|p| {
         let known: Vec<_> = p.scores.clone();
+        // What is to be filled; never the lists of `profile.toml`.
+        let lists: Vec<(JudgeTiming, Scoring)> = JudgeTiming::ALL
+            .into_iter()
+            .flat_map(|t| fill.iter().map(move |s| (t, *s)))
+            .filter(|l| *l != (JudgeTiming::Stepmania, Scoring::Percent))
+            .collect();
         for mut l in logged {
             // The log or the best may not say which steps it was.
             let of = known
@@ -399,37 +417,65 @@ pub fn fill_saved(store: &mut ConfigStore) -> bool {
             l.key.steps.clone_from(&e.key.steps);
             scored += 1;
             for (t, s) in l.scores {
-                if t != JudgeTiming::Stepmania {
-                    p.under(t, |p| p.record_score_tiers(&l.profile, l.key.clone(), s));
+                for (_, by) in lists.iter().filter(|(of, _)| *of == t) {
+                    p.record_tiers_here(t, *by, &l.profile, l.key.clone(), s.clone());
                 }
             }
         }
-        for t in [JudgeTiming::Itg, JudgeTiming::Ddr] {
-            p.under(t, |p| {
-                for e in &known {
-                    if p.best_for(&e.profile, &e.key).is_none() {
-                        estimated += 1;
-                        let percent = e.score.percent / 100.0;
-                        let score = Score {
-                            percent: crate::skill::under(percent, &windows(t)) * 100.0,
-                            ..e.score.clone()
-                        };
-                        p.record_score(&e.profile, e.key.clone(), score);
-                    }
-                }
-            });
+        for (t, by) in lists {
+            let have: BTreeSet<_> = p.list(t, by).iter().map(id).collect();
+            for e in known.iter().filter(|e| !have.contains(&id(e))) {
+                estimated += 1;
+                let score = estimate(&e.score, t, by);
+                p.record_in(t, by, &e.profile, e.key.clone(), score);
+            }
         }
-        let last = known.iter().map(|e| e.score.achieved).max().unwrap_or(0);
-        p.timed.seen = p.timed.seen.max(last);
+        for s in &fill {
+            let seen = match s {
+                Scoring::Percent => &mut p.timed.seen,
+                Scoring::Ddr => &mut p.by_points.seen,
+            };
+            *seen = last.max(*seen);
+        }
     });
     match saved {
         Ok(()) => log::info!(
-            "bests under ITG and DDR timing: {scored} plays from the play log, {estimated} estimated, {:.0?}",
+            "bests by {fill:?}: {scored} plays from the play log, {estimated} estimated, {:.0?}",
             started.elapsed()
         ),
-        Err(e) => log::warn!("bests under ITG and DDR timing: {e}"),
+        Err(e) => log::warn!("bests by {fill:?}: {e}"),
     }
     true
+}
+
+/// About what the StepMania score `s` is under timing `t`, by `scoring`, going
+/// by its percent alone.
+fn estimate(s: &Score, t: JudgeTiming, scoring: Scoring) -> Score {
+    if t == JudgeTiming::Stepmania {
+        // Its judgments are the ones of this timing.
+        return s.clone();
+    }
+    let percent = crate::skill::score(s.percent / 100.0, &windows(t), scoring);
+    match scoring {
+        Scoring::Percent => Score {
+            percent,
+            ..s.clone()
+        },
+        // Without the judgments, which are another timing's, the points go by
+        // the percent ([`Score::ddr`]).
+        Scoring::Ddr => Score {
+            percent,
+            marvelous: 0,
+            perfect: 0,
+            great: 0,
+            good: 0,
+            boo: 0,
+            miss: 0,
+            ok: 0,
+            ng: 0,
+            ..s.clone()
+        },
+    }
 }
 
 /// Marks the bests from before Dec 28, 2026 whose song was paused, as the play
@@ -442,9 +488,8 @@ pub fn mark_paused(store: &mut ConfigStore) -> bool {
     let logged = read_logs(store);
     let paused: Vec<&Logged> = logged.iter().filter(|l| l.scores[0].1.paused).collect();
     let p = store.profile();
-    let hit: Vec<ScoreEntry> = [&p.scores, &p.timed.itg, &p.timed.ddr]
-        .into_iter()
-        .flatten()
+    let hit: Vec<ScoreEntry> = p
+        .every_best()
         .filter(|e| !e.score.paused && paused.iter().any(|l| l.made(e)))
         .cloned()
         .collect();
@@ -453,13 +498,7 @@ pub fn mark_paused(store: &mut ConfigStore) -> bool {
     } else {
         store.update_results(|p| {
             p.timed.pauses = true;
-            let timed = &mut p.timed;
-            for e in [&mut p.scores, &mut timed.itg, &mut timed.ddr]
-                .into_iter()
-                .flatten()
-            {
-                e.score.paused |= paused.iter().any(|l| l.made(e));
-            }
+            p.change_bests(|e| e.score.paused |= paused.iter().any(|l| l.made(e)));
             for l in logged.iter().filter(|l| !l.scores[0].1.paused) {
                 let same = |e: &ScoreEntry| l.same_best(e) && l.key.steps == e.key.steps;
                 if hit.iter().any(same) {
@@ -558,7 +597,9 @@ mod tests {
             store.record_score("Ann", key(song), score()).unwrap();
         }
         // The profile as an older version of the game leaves it.
-        std::fs::remove_file(dir.path().join("timing-scores.json")).unwrap();
+        for file in ["timing-scores.json", "ddr-scores.json"] {
+            std::fs::remove_file(dir.path().join(file)).unwrap();
+        }
         let line = |id: &str, time: u64| {
             let events = serde_json::to_string(&song()).unwrap();
             format!(
@@ -597,6 +638,35 @@ mod tests {
         let lost = best(&store, "P/lost").unwrap();
         assert!((lost - score().percent).abs() < 2.0 && lost != score().percent);
         assert_eq!(best(&store, "P/gone"), None);
+
+        // By DDR's points too, and that file alone can be made again.
+        let points = |store: &mut ConfigStore, timing: &str, song: &str| {
+            for (path, v) in [("timing", timing), ("scoring", "ddr")] {
+                let path = format!("settings.gameplay.{path}");
+                store.set(&path, serde_json::json!(v)).unwrap();
+            }
+            let best = store.profile().best_for("Ann", &key(song));
+            best.map(|s| stepcraft_config::ddr_shown(s.ddr()))
+        };
+        let all = |store: &mut ConfigStore| {
+            ["stepmania", "itg", "ddr"].map(|t| {
+                let of = |song| points(store, t, song);
+                ["P/logged", "P/lost", "P/gone"].map(of)
+            })
+        };
+        let before = all(&mut store);
+        // 2 Marvelous with the hold, 1 Perfect and 1 Good of 6. Of the lost one
+        // only the percent is known.
+        assert_eq!(before[0], [Some(533_310), Some(444_440), None]);
+        assert!(before[1][0] < before[0][0] && before[2][0] < before[1][0]);
+        assert!(before[2][1] < before[1][1], "{before:?}");
+        let percents = std::fs::read(dir.path().join("timing-scores.json")).unwrap();
+        std::fs::remove_file(dir.path().join("ddr-scores.json")).unwrap();
+        let mut store = open();
+        assert!(fill_saved(&mut store));
+        assert_eq!(all(&mut store), before);
+        assert!(std::fs::read(dir.path().join("timing-scores.json")).unwrap() == percents);
+        assert!(!fill_saved(&mut store));
     }
 
     #[test]
