@@ -112,7 +112,7 @@ impl Links {
             Screen::Gameplay(_) => Busy::Song,
             Screen::Results(_) if ctx.nonstop.is_some() => Busy::Song,
             Screen::Training(t) if t.playing() => Busy::Song,
-            Screen::Results(r) if r.asking().is_some() => Busy::Moment,
+            Screen::Results(r) if r.card_open() => Busy::Moment,
             // A profile that isn't saved yet.
             Screen::Preset(_) => Busy::Moment,
             _ => Busy::No,

@@ -28,9 +28,12 @@
 //!   highlight starts on the profile's last choice (Solid at first). The
 //!   screen waits as long as you like; Back goes to the song wheel (Switch
 //!   profile is the way to the launcher).
+//! - The RATE tile opens a card on which every player rates the music and the
+//!   steps out of 10 ([`rate`]); a song can ask for it by itself.
 //! - Where it isn't clear that the result went to the right side of the
 //!   profile, a card asks first ([`side`]).
 
+mod rate;
 mod side;
 
 use std::collections::HashSet;
@@ -56,6 +59,7 @@ use crate::hints::Press;
 use crate::images::{decode_file, Decode, ImageLoader, Job};
 use crate::library::SongMeta;
 use crate::playlog::StepLog;
+use crate::ratings::Rating;
 use crate::theme::{self, judgment_color, pal, player_color, H, W};
 use crate::ui::{self, hit, Cap, Dir};
 use crate::visualizer;
@@ -169,6 +173,8 @@ pub struct PlayerResult {
     /// The level's name as players see it.
     pub level_name: String,
     pub meter: i32,
+    /// Names the level's steps (`stepcraft_chart::ChartHashes::steps`).
+    pub steps_hash: String,
     /// "Drop level": the meter of the easier chart the song finished on.
     pub dropped_to: Option<i32>,
     /// Changed on the pause card after steps were judged: the meter finished
@@ -433,6 +439,8 @@ const FAIL_RED: Color = Color::hex(0xFF4D6D);
 /// What an Up Next tile does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tile {
+    /// Opens the card that rates the song just played.
+    Rate,
     /// Index into `picks`.
     Song(usize),
     Wheel,
@@ -451,6 +459,7 @@ impl Tile {
                 Fit::Solid => "solid",
                 Fit::Spicy => "spicy",
             },
+            Tile::Rate => "rate",
             Tile::Wheel => "wheel",
             Tile::Retry => "retry",
             Tile::Favorite => "favorite",
@@ -477,6 +486,7 @@ struct NextSong {
 /// The highlighted tile's audio.
 #[derive(Default)]
 struct PreviewState {
+    /// `usize::MAX`: the song just played, while it is being rated.
     tile: Option<usize>,
     since: f64,
     /// Loading (quick clip, then the whole window); see [`PreviewLoad`].
@@ -530,6 +540,8 @@ pub struct ResultsScreen {
     retry: Vec<(usize, Level)>,
     tiles: Vec<Tile>,
     sel: usize,
+    /// Where the highlight starts, and goes back to after a rating.
+    home: usize,
     /// Per tile, 0 (resting) to 1 (highlighted), eased.
     grow: Vec<f32>,
     /// Multiplayer: when P1 picked the highlighted song.
@@ -551,6 +563,10 @@ pub struct ResultsScreen {
     fav_rect: std::cell::Cell<Option<Rect>>,
     /// The highlighted answer to a question about sides ([`side`]).
     ask_focus: usize,
+    /// What each player said about the song, now or before.
+    rated: Vec<Rating>,
+    /// The card they say it on, while it is open.
+    rate: Option<rate::RateCard>,
 }
 
 /// A standard banner's shape (418x164), width over height.
@@ -677,7 +693,12 @@ impl ResultsScreen {
                 })
                 .collect(),
         );
-        let mut tiles: Vec<Tile> = (0..next.len()).map(Tile::Song).collect();
+        let mut tiles: Vec<Tile> = Vec::new();
+        // First, as it is about the song before the next ones.
+        if !ctx.kiosk {
+            tiles.push(Tile::Rate);
+        }
+        tiles.extend((0..next.len()).map(Tile::Song));
         tiles.push(Tile::Wheel);
         if !nonstop {
             tiles.push(Tile::Retry);
@@ -696,6 +717,7 @@ impl ResultsScreen {
             .position(|t| t.key(&picks) == last && !nonstop)
             .or_else(|| tiles.iter().position(|t| t.key(&picks) == "solid"))
             .or_else(|| tiles.iter().position(|t| matches!(t, Tile::Song(_))))
+            .or_else(|| tiles.iter().position(|t| *t == Tile::Wheel))
             .unwrap_or(0);
         let mut grow = vec![0.0; tiles.len()];
         grow[sel] = 1.0;
@@ -704,7 +726,10 @@ impl ResultsScreen {
             .profile()
             .favorites
             .contains(&data.meta.summary.id);
-        ResultsScreen {
+        let rated = rate::known(ctx, &data);
+        let mut screen = ResultsScreen {
+            rated,
+            rate: None,
             nonstop,
             stage_title,
             fav,
@@ -724,6 +749,7 @@ impl ResultsScreen {
             next,
             tiles,
             sel,
+            home: sel,
             grow,
             picked_at: None,
             pending: None,
@@ -733,7 +759,11 @@ impl ResultsScreen {
             loader,
             p1_name,
             style,
+        };
+        if screen.asks_to_rate(ctx) {
+            screen.open_rating();
         }
+        screen
     }
 
     /// Frees the banner textures and stops the music.
@@ -832,6 +862,10 @@ impl ResultsScreen {
             self.toggle_fav(ctx);
             return Next::Stay;
         }
+        if tile == Tile::Rate {
+            self.open_rating();
+            return Next::Stay;
+        }
         self.remember_pick(ctx, tile);
         match tile {
             Tile::Song(_) | Tile::Retry => {
@@ -849,7 +883,7 @@ impl ResultsScreen {
                 ctx.nonstop = None;
                 Next::Wheel
             }
-            Tile::Favorite => Next::Stay,
+            Tile::Favorite | Tile::Rate => Next::Stay,
             Tile::Switch => Next::Menu,
         }
     }
@@ -933,6 +967,10 @@ impl ResultsScreen {
                 }
                 continue;
             }
+            if self.rate.is_some() {
+                self.rate_input(ctx, i);
+                continue;
+            }
             let p = usize::from(i.player.max(1)) - 1;
             let p1 = !self.multi() || p == 0;
             // Between P1's two taps: a second START opens Modifiers, Back
@@ -986,11 +1024,17 @@ impl ResultsScreen {
         if ready {
             let n = match self.asking() {
                 Some(p) => self.ask_mouse(ctx, p),
+                None if self.rate.is_some() => self.rate_mouse(ctx),
                 None => self.update_mouse(ctx),
             };
             if !matches!(n, Next::Stay) {
                 return n;
             }
+        }
+        // Nothing goes on by itself behind the card.
+        if ready && self.rate.is_some() {
+            self.entered += ctx.dt;
+            self.last_input = ctx.now;
         }
         // Nonstop: the next song starts when the countdown runs out (unless
         // the highlight is on the song wheel tile).
@@ -1073,7 +1117,15 @@ impl ResultsScreen {
     /// The highlighted song's preview; a side tile replays the song just
     /// played.
     fn update_audio(&mut self, ctx: &mut Ctx) {
-        let cur = Some(self.sel);
+        // The card is about the song just played, so that is what plays.
+        let rating = self.rate.is_some();
+        let on_song = self.sel_song().filter(|_| !rating);
+        let on_rate = self.tiles.get(self.sel) == Some(&Tile::Rate);
+        let cur = Some(if rating || on_rate {
+            usize::MAX
+        } else {
+            self.sel
+        });
         if cur != self.preview.tile {
             if self.preview.started {
                 ctx.audio.stop_preview(0.25);
@@ -1094,14 +1146,14 @@ impl ResultsScreen {
         }
         self.preview.started = true;
         // Ready to open: the highlighted song, or the one just played again.
-        let next = match self.sel_song() {
+        let next = match on_song {
             Some(i) => self.next[i].pick.song,
             None => self.data.request.song,
         };
         if let Some(m) = ctx.library.songs.get(next) {
             ctx.opening.prepare(m);
         }
-        let Some(i) = self.sel_song() else {
+        let Some(i) = on_song else {
             // Side tiles: the song just played, as before Up Next existed.
             play_results_music(ctx, self.replay.clone());
             return;
@@ -1344,6 +1396,8 @@ impl ResultsScreen {
         self.draw_footer(ctx, frame);
         if let Some(p) = self.asking() {
             self.draw_ask(ctx, frame, p);
+        } else if let Some(card) = &self.rate {
+            self.draw_rating(ctx, frame, card);
         }
     }
 
@@ -2578,6 +2632,10 @@ impl ResultsScreen {
             frame.round_rect(*r, 14.0, bg);
             match tile {
                 Tile::Song(i) => self.draw_song_tile(ctx, frame, *r, &self.next[i], on),
+                Tile::Rate => {
+                    side_head(frame, f, *r, "RATE");
+                    self.draw_rate_tile(ctx, frame, *r);
+                }
                 Tile::Wheel => {
                     side_head(frame, f, *r, "BROWSE");
                     wheel_icon(frame, [r.x + r.w * 0.5, r.y + 40.0 + (r.h - 40.0) * 0.5]);
@@ -3151,6 +3209,7 @@ impl ResultsScreen {
             Some(Tile::Switch) if multi => "Switch profiles",
             Some(Tile::Switch) => "Switch profile",
             Some(Tile::Retry) => "Play this song again",
+            Some(Tile::Rate) => "Rate music and steps",
             Some(Tile::Favorite) if self.fav => "Remove from favorites",
             Some(Tile::Favorite) => "Add to favorites",
             _ => "Song wheel",
@@ -3164,7 +3223,7 @@ impl ResultsScreen {
             // beside the tiles, "End run" on the BACK hint.
             if self.sel_song().is_none() {
                 return match self.tiles.get(self.sel) {
-                    Some(Tile::Favorite) => "Pick a song to go on",
+                    Some(Tile::Favorite | Tile::Rate) => "Pick a song to go on",
                     _ => "START ends the run",
                 }
                 .into();

@@ -36,6 +36,7 @@ What connecting on a new PC, or after losing this one, brings back:
 | best scores, per timing | songs |
 | totals: plays, sessions, steps | the full history of every play (`plays/`), so also replays |
 | the plays the skill rating learns from (the last 150 of each side) | how often each song was played (Most Played) |
+| | song ratings (`ratings.jsonl`) |
 | training progress and medals | graphics, resolution, sound, offsets, controllers, keys, song folders |
 | speed, levels, mods and noteskin of the dance pad and the keyboard side, timing, theme, favorites, collections | names of the PC's profiles: connect each one again |
 

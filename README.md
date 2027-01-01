@@ -176,7 +176,7 @@ You can sign in from the game if you want to:
 - **Compete on the [leaderboards](https://stepstreamgame.com/leaderboards).** Other players see your name and scores.
 - **Keep your scores and settings in sync** between PCs.
 - **Back up your data.** On a new PC you get back your best scores, totals, skill level, training
-  progress, settings and favorites. Your songs, the full record of every play, and your graphics,
+  progress, settings and favorites. Your songs, your song ratings, the full record of every play, and your graphics,
   sound and control settings are not backed up online. Copy the folder to keep those.
 
 Each profile on your PC has its own switch for this.
@@ -766,9 +766,10 @@ bindings). Back + Start quits from anywhere.
   right panel shows the chart's CALCULATED (StepStream) and OFFICIAL (pack) ratings,
   score, PACE (the % you are on course for), BEST (your best for
   this preset) and EX (ITG-style score), judgment counts, combo, holds and life.
-- **Results:** Left / Right picks what's next (a suggested song, Browse, Try again,
+- **Results:** Left / Right picks what's next (Rate, a suggested song, Browse, Try again,
   Favorite or Switch profile), Up / Down changes the difficulty of a song or of
   Try again, and Start does it (F also favorites the song); Back goes to the song wheel.
+  **Rate** gives the music and the steps a number from 1 to 10 each, for you alone.
   Each player's score is saved as the best
   for their preset (shown as BEST on the wheel); beating every preset's best is a
   NEW RECORD. `scores_get` over MCP reads both.

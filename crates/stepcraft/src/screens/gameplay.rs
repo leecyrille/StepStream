@@ -1582,6 +1582,7 @@ impl GameplayScreen {
                     difficulty: p.picked.0,
                     level_name: self.level_name(self.picked_chart(i)).into(),
                     meter: p.picked.1,
+                    steps_hash: self.originals.hashes(self.picked_chart(i)).steps,
                     dropped_to: p.dropped_to,
                     changed_to: (!p.changes.is_empty()).then_some(p.chart.meter),
                     speed_mod: p.preset.speed_mod.to_string(),
