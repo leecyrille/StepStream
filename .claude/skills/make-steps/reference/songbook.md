@@ -46,3 +46,6 @@ The thirteen older songs of the StepStream Song Pack were made by a script befor
 - Fast steps are half of a rating. At 125 BPM a level full of 8ths with bursts of nine 16ths ends near 8.1, and one with bars of 16ths near 9.1. Don't stuff a slow song to reach the usual 8.5 and 10.
 - A wave of six (`LDURUD`, over and over) is comfortable and turns over by itself at every bar, but it's still a plain stream: The Water's Fine's Expert+ shares 14% of its phrases with Beowulf's.
 - The tempo sets the ceiling: full 16th streams end near 11 at 130 to 140 BPM and near 12.7 at 175.
+- **Rhythm before arrows** (December 2026, a test with cheaper models on Sinister Steps, not played yet). Asked for rhythm and arrows together, they wrote rows of even 8ths with under 2% jumps, and the steps hardly
+  followed the sound. With the strongest places of each bar marked, the rhythm written first and a set number of jumps and holds, the same model sat on the music like our own levels do.
+  Rewriting a whole level after a list of faults made it worse as often as better; writing one section three or four times and keeping the best worked.
