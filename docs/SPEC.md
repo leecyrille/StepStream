@@ -1796,7 +1796,9 @@ between:
   6% more in a software renderer and wasn't measured on that chip).
 - That song also brings one of its own, **Cthulhu fights the ship**, in its folder (stepstream-songs), for the 26 s from
   "the chant" to "the sea took the city" (Lee, Dec 31: "a super dramatic scene ... where the Cthulhu is bursting up and
-  we can see his full body and he is fighting the ship"). It plays to the right of a single player's lanes.
+  we can see his full body and he is fighting the ship"). It plays to the right of a single player's lanes. He doesn't
+  breathe fire and nothing explodes: each of his blows throws up a column of water and drives a wave at the ship (Lee, Dec 31: "I mean
+  in the HP Lovecraft story. If he doesn't don't make him blow fire. Maybe you can make a bunch of water splashing effects").
 - **The dragon of Beowulf's Last Fight** comes with the song, not with the game: `Dragon wakes`, `Dragon fight`, `Dragon falls`
   and two pictures in `textures` are in the song's folder in `leecyrille/stepstream-songs`, and again in the workout version's. The
   pictures were made with Suno, so they can't be in this MIT repository. Lee, Dec 28 and 29: a dragon that attacks and blows fire,
