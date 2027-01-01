@@ -1176,6 +1176,7 @@ fn skill_moments_are_kept_beside_the_profile() {
     let moments = Moments {
         moments: vec![Moment(8.5, 0.75, 40)],
         tallies: vec![Tally(0, 12, 40, 2, 38, 9000.0)],
+        score: Some(0.79),
     };
     let play = |at, moments| SkillPlay {
         at,

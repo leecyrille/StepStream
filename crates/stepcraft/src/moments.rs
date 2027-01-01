@@ -262,13 +262,18 @@ fn read(line: &str) -> Option<(String, Logged)> {
     let rate = average_rate(&events, &rates);
     let time = v["time"].as_u64()?;
     let mods: Modifiers = serde_json::from_value(setup["mods"].clone()).unwrap_or_default();
-    let moments: stepcraft_config::Moments = measure(&steps, columns);
+    let mut moments: stepcraft_config::Moments = measure(&steps, columns);
     // Left after a few steps: logged, but too little to learn from.
     let enough = result["left_early"].is_null() || moments.moments.len() >= LEFT_EARLY_MOMENTS;
     let changed = (rates.len() > 1 || !list("level_changes").is_empty())
         && enough
         && !result["abandoned"].as_bool().unwrap_or(false)
         && !mods.changes_difficulty();
+    let as_it_is = rates.len() < 2 && list("level_changes").is_empty();
+    if result["left_early"].is_null() && as_it_is {
+        moments.score = f(&result["percent"])
+            .map(|p| crate::skill::by_ruler(p / 100.0, &windows_of(&v)) as f32);
+    }
     let axis = |k: &str| f(&v["rating"][k]).or(f(&chart["meter"])).unwrap_or(0.0);
     let (o, fi, t) =
         crate::skill::at_rate((axis("overall"), axis("fitness"), axis("technical")), rate);
@@ -508,6 +513,22 @@ mod tests {
             "{last} {half:?}"
         );
         assert!(first > last + 2.0);
+    }
+
+    #[test]
+    fn a_finished_song_keeps_its_score() {
+        let score = |setup: &str, result: &str| {
+            let l = read(&line(100, setup, result, 0.125)).unwrap().1;
+            l.play.moments.unwrap().score
+        };
+        let percent = r#","percent":80.0"#;
+        assert_eq!(score("", percent), Some(0.8));
+        let itg = score(r#""timing":"itg""#, percent).unwrap();
+        assert!(itg > 0.8 && itg < 0.82, "{itg}");
+        // Not of a song left early or changed on the way.
+        assert_eq!(score("", &format!(r#"{percent},"left_early":30.0"#)), None);
+        let slowed = format!(r#"{percent},"rate_changes":[{{"t":13.0,"rate":0.5}}]"#);
+        assert_eq!(score(r#""music_rate":1.0"#, &slowed), None);
     }
 
     #[test]

@@ -249,6 +249,55 @@ pub fn steady_accuracy(
     (accuracy + (gain / possible).max(0.0)).min(1.0)
 }
 
+/// How far over the expected score (0-1) a result is a PEAK for a player who
+/// isn't known yet: 10 points (Lee, Dec 26, 2026).
+const PEAK_NEW: f64 = 0.10;
+/// And the least it is for anyone, so that it always shows.
+const PEAK_LEAST: f64 = 0.03;
+/// A PEAK beats the expected score by more than this share of the player's
+/// last results did...
+const PEAK_RANK: f64 = 0.95;
+/// ...of which this many count.
+const PEAK_OF_LAST: usize = 40;
+/// Songs until it goes by the player's own results alone.
+const PEAK_SONGS: f64 = 20.0;
+
+/// How far over the expected score (0-1) a result is a PEAK. `over` is how
+/// far over it the player's results before this one were, oldest first
+/// ([`Estimate::over`]).
+///
+/// It goes by how much the player's own results vary (Lee, Jan 1, 2027: "for
+/// higher end players, the threshold ... needs to be a smaller percentage"):
+/// what their best 1 in 20 reach, 3 to 10 points. A new player's results are
+/// all over the place, a practised one's are within a few points. The first
+/// 20 songs move it there from 10 points. Never more than half of what is
+/// left to 100%.
+///
+/// By Claude Opus 5.6, Jan 1, 2027, in place of 10 points for everyone,
+/// checked on the plays of one player (Lee on a keyboard): see
+/// docs/SPEC.md, "VS YOUR EXPECTED". With the plays of more players, look
+/// again at the share and the least.
+pub fn peak_gain(expected: f64, over: &[Option<f64>]) -> f64 {
+    let mut last: Vec<f64> = over
+        .iter()
+        .rev()
+        .flatten()
+        .take(PEAK_OF_LAST)
+        .copied()
+        .collect();
+    last.sort_by(f64::total_cmp);
+    let own = if last.is_empty() {
+        PEAK_NEW
+    } else {
+        let at = PEAK_RANK * (last.len() - 1) as f64;
+        let (low, high) = (last[at.floor() as usize], last[at.ceil() as usize]);
+        (low + (high - low) * at.fract()).clamp(PEAK_LEAST, PEAK_NEW)
+    };
+    let known = (last.len() as f64 / PEAK_SONGS).min(1.0);
+    let gain = PEAK_NEW + (own - PEAK_NEW) * known;
+    gain.min((1.0 - expected) * 0.5).max(0.01)
+}
+
 /// Share of a score's points that don't hang on exact timing (holds, and
 /// steps hit dead on).
 const TIMELESS: f64 = 0.2;
@@ -406,6 +455,33 @@ mod tests {
         assert!((under(0.8, &itg) - 0.792).abs() < 0.004);
         assert!((under(0.8, &ddr) - 0.711).abs() < 0.012);
         assert!((by_ruler(under(0.6, &ddr), &ddr) - 0.6).abs() < 0.005);
+    }
+
+    #[test]
+    fn a_peak_is_nearer_the_steadier_the_player() {
+        // Results spread evenly up to `best` over the expected score.
+        let results = |n: u32, best: f64| -> Vec<Option<f64>> {
+            (0..n)
+                .map(|i| Some(best - 0.01 * f64::from(i * 7 % 20)))
+                .collect()
+        };
+        let gain = |over: &[Option<f64>]| (peak_gain(0.8, over) * 1000.0).round() / 10.0;
+        assert_eq!(gain(&[]), 10.0);
+        // Fails and songs left early say nothing.
+        assert_eq!(gain(&[None; 50]), 10.0);
+        // Steady: the least. Wild: as for a new player. Between: their own.
+        assert_eq!(gain(&results(40, 0.02)), 3.0);
+        assert_eq!(gain(&results(40, 0.30)), 10.0);
+        let own = gain(&results(40, 0.07));
+        assert!(own > 5.9 && own <= 7.0, "{own}");
+        // It gets there over 20 songs.
+        assert_eq!(gain(&results(10, 0.02)), 6.5);
+        // Old results make way for new ones.
+        let grown = [results(40, 0.30), results(40, 0.02)].concat();
+        assert_eq!(gain(&grown), 3.0);
+        // Near 100%, half of what is left.
+        assert!((peak_gain(0.96, &results(40, 0.02)) - 0.02).abs() < 1e-9);
+        assert_eq!(peak_gain(1.0, &[]), 0.01);
     }
 
     fn close(a: f64, b: f64) {

@@ -232,7 +232,7 @@ mod tests {
             moments: Some(
                 Moments {
                     moments: vec![Moment(9.0, 0.9, 40)],
-                    tallies: vec![],
+                    ..Default::default()
                 }
                 .into(),
             ),
@@ -333,7 +333,7 @@ mod tests {
             s.moments = Some(
                 Moments {
                     moments: vec![Moment(9.123, 0.912, 40); 40],
-                    tallies: vec![],
+                    ..Default::default()
                 }
                 .into(),
             );

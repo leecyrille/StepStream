@@ -39,12 +39,16 @@ impl SongPlayed {
     ) -> SkillChange {
         let (o, f, t) = self.level;
         let played = |level, on| before.song_level(level, on, self.accuracy);
+        let expected = crate::skill::under(before.expected(o), &self.windows);
+        // The last one is this song.
+        let earlier = now.over.split_last().map_or(&[][..], |(_, e)| e);
         SkillChange {
             before,
             after: now.skill,
             held: now.verdicts.last() == Some(&Verdict::Held),
             level: o,
-            expected: crate::skill::under(before.expected(o), &self.windows),
+            expected,
+            peak_gain: crate::skill::peak_gain(expected, earlier),
             windows: self.windows.clone(),
             song: (
                 played(before.overall, o),

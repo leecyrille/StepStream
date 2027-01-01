@@ -19,7 +19,8 @@ use crate::{ConfigError, Profile, Result};
 /// The file's name in the config directory.
 pub const FILE: &str = "skill-moments.json";
 /// Bumped when plays have to be measured again.
-pub const VERSION: u32 = 1;
+/// 2: the score each song ended with.
+pub const VERSION: u32 = 2;
 
 /// A few seconds of a play. Stored as `[level, accuracy, rows]`.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -53,6 +54,11 @@ pub struct Tally(
 pub struct Moments {
     pub moments: Vec<Moment>,
     pub tallies: Vec<Tally>,
+    /// The score (0-1) the song ended with, by the timing accuracy is counted
+    /// in: unlike [`crate::SkillPlay::accuracy`] with the song's steady offset
+    /// in it. `None` for a song left early or changed on the way.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub score: Option<f32>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
