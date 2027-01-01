@@ -14,6 +14,7 @@ use stepcraft_render::{Align, Frame, Rect};
 
 use super::{Folder, Hits, Next, WheelScreen, PANEL_W, PANEL_X, SEARCH_MAX};
 use crate::app::{Ctx, Input};
+use crate::long_name::{self, Scroll};
 use crate::theme::{self, pal, H, W};
 use crate::ui::{self, hit, Cap, Dir};
 
@@ -545,17 +546,11 @@ impl WheelScreen {
             (None, None) => self.wheel.group_name(self.wheel.group()),
             (Some(_), _) => "Song groups".to_string(),
         };
-        let title = theme::fit_text(frame, f.semi, &title, 34.0, w - 72.0);
-        ui::label(
-            frame,
-            f.semi,
-            &title,
-            r.x + 36.0,
-            r.y + 50.0,
-            34.0,
-            pal().text,
-            Align::Left,
-        );
+        let scroll = self
+            .selected_song()
+            .map_or(Scroll::STILL, |s| self.name_scroll(s, 1.0));
+        let (x, cy, room, col) = (r.x + 36.0, r.y + 50.0, w - 72.0, pal().text);
+        long_name::draw(frame, f.semi, &title, x, cy, 34.0, room, scroll, col);
         for (n, item) in rows.iter().enumerate() {
             let rr = Rect::new(r.x + 16.0, r.y + HEAD + n as f32 * ROW, w - 32.0, ROW - 8.0);
             let cy = rr.y + rr.h * 0.5;

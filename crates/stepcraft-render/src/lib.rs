@@ -64,7 +64,9 @@ pub use shapes::{
     rasterize, rasterize_skin, rounded_polygon, Image, NoteSkin, Shape, ShapeTable, SkinId,
     ARROW_POLYGON, BODY_TILE, BODY_WIDTH, NOTE_TEX,
 };
-pub use sprite::{Batch, BatchKind, Blend, DrawList, Fade, Instance, Shader, Sprite, TextureId};
+pub use sprite::{
+    Batch, BatchKind, Blend, DrawList, Fade, Instance, Shader, Slot, Sprite, TextureId,
+};
 pub use stream::{FrameStream, Upload};
 pub use text::{measure as measure_text, Align, FallbackSource, FontId, Soft, TextStyle};
 pub use tonemap::{linear_to_srgb, srgb_to_linear, ToneMap};

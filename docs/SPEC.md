@@ -259,6 +259,17 @@ INTERVALS, that start a Nonstop run playing only that group's songs (Lee, Dec 20
 "continuous mode within the groups"); not shown while searching.
 Song cache built once and saved to disk so the wheel opens instantly.
 
+### Long names
+A name on a row may take all the room up to the level chips (or the online place left of them).
+Lee (Jan 1): a song name too long for its place should "scale a little bit, and then start
+scrolling so you can actually read" it. It is drawn up to 20% smaller. If that isn't enough it is
+cut off in a soft edge, without dots, and the selected song's name scrolls: it stands still for
+1.2 s, moves to its end, stands there for 1.5 s and slides back, over and over. Leaving the song
+slides it back in 0.2 s. This goes for the title and artist on the rows, and for the title,
+artist, pack and the name in place of a missing banner on the left, and for the Start menu's
+heading. Names on the other rows stand still.
+Code: `long_name.rs`, with `Frame::set_slot` for the soft edges.
+
 ### Long chart lists
 The selected song's charts, easiest first: 6 rows, or 5 with 3-4 players. With more charts than
 that the list says so by its looks alone (Lee, Dec 28: "show that there are more, AND show a
