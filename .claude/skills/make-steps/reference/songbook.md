@@ -4,27 +4,36 @@ Take none of a recent song's ideas for the next one.
 
 ## Songs
 
-- **Sinister Steps** (Hard and Challenge written with this skill, December 2026): creeping, the same arrow twice and then a step away; a down-up-down shuffle on beat 3 where the
-  hats double; stomps on one pair of arrows, twice, then a run. Left+right is kept for the landings and the slam. One long hold on both arrows starts and ends it.
-- **Expert+ 11 to 13** (December 2026, written with this skill; nobody has played them, the numbers are the game's rating):
+- **The fifteen songs of the StepStream Song Pack** (January 2027: every level from Beginner to the first Expert+ written again by hand, rhythm first, because a player liked that method's level 10s
+  better than our old ones). What each one owns:
+  - **Sinister Steps**: creeping, the same arrow twice and then a step away; stomps on one pair of arrows, twice, then a run; one long hold at the start and the end.
+  - **Trial by Arrow**: short volleys with a full stop after them, a held arrow while the other foot works, the gallop `x..x`.
+  - **Boots of the Damned**: a march with a left boot (L and D) and a right boot (R and U), stomp and stomp, two hands at the slam.
+  - **Fast Dark Socks**: one sock slides, the other stays; two jumps a bar in the drop.
+  - **A Slow Descent Into Footwork**: stairs, the foot falls from up to down while the other stands; five quick steps over the third beat; long piano notes held; walking at the end.
+  - **Objects Underfoot Are Closer**: a square walked round and back in a mirror, 3-3-2 where the song counts in threes.
+  - **Useful Engine**: wheel rods, two arrows back and forth, then the whole rod moves over; a quick pair just after beat 2; the whistle is a long held arrow.
+  - **Backyard Zoomies**: a sprint of eight and a dead stop, the same sprint back in the mirror, sniffing in single steps.
+  - **Sir, Are You OK?**: an escalator, the phrase climbs; "Left! Down! Up! Right!" is exactly that on every level; one long hold for "hoooold".
+  - **Soft Shoes, Hard Feelings**: the stutter `x..x ..x. .x..`, always on two arrows; a brush, two quick steps and a stand; the hush is one long hold.
+  - **The Last Watch of the Emma**: oars, stroke and back with a longer pull held; "Run!" is a jump and a run; the deep voice is single steps far apart; three slow knocks are the same arrow three times.
+  - **Nothing Happened**: a clock on two arrows, the siren up and down, "Press it!" is two jumps across the bar line, "he didn't press it" leaves out that step, one step per number, next to nothing in "nothing happened".
+  - **The Music of Erich Zann**: the bow, long strings back and forth that turn only when the bow turns; the free-time parts have only the sure notes.
+  - **Beowulf's Last Fight**: two jumps on every "We will!", a jump on Swing, Burn, Down and Run, no step while nobody answers, one for the boy's "I will", the last question is one long hold.
+  - **The Water's Fine**: the creature's voice is down and up together, the choruses sway over two arrows like waves, "Go up!" jumps have the up arrow in them.
+- **Expert+ 11 to 13** (December 2026, written with this skill; the numbers are the game's rating):
   - **Trial by Arrow 13** (12.7): one foot nails its arrow while the other walks round it (`LDLU LRLD`), the gallop `X.XX`, and volleys of jumps that walk round the pad with one arrow staying.
   - **Beowulf's Last Fight 12** (11.7): the break rhythm `XX.X X.X.`, sweeps across the pad (`LDUR UDLD`) for the sword and the dragon, shield stomps to one side and the other, jumps half a beat late in the beer hall. The parts without a beat are the ones of its Expert+ 10.
   - **Boots of the Damned 11** (10.5): marching triplets of steps, `XXX.`, that start again on the same foot, stomp and stomp, a slow gallop `X..X`, two hands at the slam.
   - **Fast Dark Socks 11** (10.9): rolls of three arrows against the beat (`LDU RDU`), later with a jump on every third step.
   - **Useful Engine 11** (10.7): the only one that is mostly plain streams: two arrows go round like a wheel, then one foot shifts. Jump hits in 3-3-2.
 
-- **The Water's Fine** (all six levels written with this skill, December 2026; nobody has played them): slow drum and bass at 125, a diver and the thing that talks to him.
-  Down is the water, so there is no Down in the verses on land, and the first one is where he sinks. Down+up jumps belong to the creature's voice; three in a row are its three eyes.
-  Each depth he calls out is a hold on Down, one beat longer every ten metres. The drums leave out the third beat, and the step comes half a beat later.
-  "I breathe" is a wave that rolls out and back (`LDUR UDLD`), on Expert+ in the choruses too. "Come on in" is `R.U.D`, "a row of old shoes" is left-right pairs, "you were six" is six steps.
-- **StepStream Workout** (all fifteen songs, four levels each, December 2026, written by hand with `cues.py`; nobody has played them). One idea a song: Sinister Steps, one foot stays home and the other creeps;
+- **StepStream Workout** (all fifteen songs, four levels each, December 2026, written by hand with `cues.py`). One idea a song: Sinister Steps, one foot stays home and the other creeps;
   Trial by Arrow, a nailed arrow and volleys of four; Fast Dark Socks, rolls of three; Boots of the Damned, a left-right march; A Slow Descent, running first and walking at the end;
   Soft Shoes, the dotted-8th stutter; Objects Underfoot, a square and its mirror, 3-3-2 in the "Threes"; Useful Engine, pistons, then wheels; Backyard Zoomies, sprints and trots; Sir, an escalator, one step up a phrase;
   Erich Zann, the bow going back and forth; The Last Watch, oars; Beowulf, sword sweeps, the harp parts to recover; Nothing Happened (its folder is The Man Who Didn't Press It), a clock;
   The Water's Fine, a kick in the deep and a wave that comes back.
   They share 30 to 80% of their phrases with each other. That is expected here and only here.
-
-The thirteen older songs of the StepStream Song Pack were made by a script before this skill existed. They share 5 to 20% of their phrases with each other; official charts share 0 to 2%. Write them anew when you touch them.
 
 ## What players said
 
@@ -37,6 +46,7 @@ The thirteen older songs of the StepStream Song Pack were made by a script befor
 | A couple of spots I got pinched bad | A step right after a jump on one of its arrows | Not under 0.2 s |
 | The nine footer has a huge difficulty spike | One long run of 16ths in an otherwise even chart | On Challenge, 16th runs stay around 9 notes from 130 BPM up, unless the whole song is about streams |
 | Workout version starts out way too slow for a workout (Beowulf's Last Fight, 10) | One step a bar for 24 seconds, full speed after 28 | Quarters from the first drum, full speed after 5 seconds, on all four levels |
+| This ten is outstanding, better than what we did before (The Floor Fights Back, January 2027); the ten of Sinister Steps made the same way "felt very good" | Rocking between two arrows in 29 to 50% of the groups of four, all four arrows in 17 to 25%, 7% jumps, 4 holds per 100 steps, a new rhythm in most bars | The same mix in every level 10, see "Rocking, and turning" in the skill |
 | I don't want them all with the same patterns | Charts made by one script | Ideas drawn per song, and `repeats.py` before a song is done |
 
 ## What we learned while writing
@@ -46,6 +56,9 @@ The thirteen older songs of the StepStream Song Pack were made by a script befor
 - Fast steps are half of a rating. At 125 BPM a level full of 8ths with bursts of nine 16ths ends near 8.1, and one with bars of 16ths near 9.1. Don't stuff a slow song to reach the usual 8.5 and 10.
 - A wave of six (`LDURUD`, over and over) is comfortable and turns over by itself at every bar, but it's still a plain stream: The Water's Fine's Expert+ shares 14% of its phrases with Beowulf's.
 - The tempo sets the ceiling: full 16th streams end near 11 at 130 to 140 BPM and near 12.7 at 175.
-- **Rhythm before arrows** (December 2026, a test with cheaper models on Sinister Steps, not played yet). Asked for rhythm and arrows together, they wrote rows of even 8ths with under 2% jumps, and the steps hardly
+- **Rhythm before arrows** (December 2026, a test with cheaper models on Sinister Steps, later liked by a player). Asked for rhythm and arrows together, they wrote rows of even 8ths with under 2% jumps, and the steps hardly
   followed the sound. With the strongest places of each bar marked, the rhythm written first and a set number of jumps and holds, the same model sat on the music like our own levels do.
   Rewriting a whole level after a list of faults made it worse as often as better; writing one section three or four times and keeping the best worked.
+- **Two bars that always work are a trap.** Written fast, one level of Beowulf's Last Fight had `LR LR DU D` in every second bar: 45% of its phrases were repeats and it shared 20 to 30% with four other songs.
+  New arrows over the same rhythm brought that to 2%. Run `repeats.py` over all levels, not only the hardest: at Hard and below plain 8ths hide it best.
+- **Free-time parts are the same on every level.** Where the beat stops, pin the few sure notes once and use them from Beginner to Expert+; only the number of steps between them changes.

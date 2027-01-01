@@ -34,6 +34,19 @@ chart or part of one is in this repository. `official.json` has more rows and is
 
 The levels of the StepStream Song Pack aim for about 1.4 (Beginner), 3.6 (Easy), 5.4 (Medium), 7.4 (Hard), 8.5 (Expert, `Challenge` in the file) and 10 (Expert+, in the `Edit` slot); some songs have a second Expert+ at 11 to 13.
 
+## What a bar holds, by tempo
+
+What the fifteen songs of the StepStream Song Pack needed for those ratings (steps a bar over the whole song, calm parts included, December 2026):
+
+| Tempo | Running steps | Hard | Expert | Expert+ 9 to 10 |
+|---|---|---|---|---|
+| 98 | 16ths; no jumps inside them, 8 to 16 in a row | 7 | 8.5 | 10 |
+| 125 to 130 | 8ths, with groups of three 16ths; runs of 7 to 15 on Expert+ | 5.5 | 7 | 8.5 |
+| 135 to 141 | the same; 16th runs up to about 9 on Expert | 5 | 6.5 | 8 |
+| 175 to 178 | 8ths are the fast steps: no 16ths on Hard, a rare `xxx.` on Expert, groups of three but hardly any of five on Expert+; a quarter of room before every jump | 4 | 4.6 | 5.5 |
+
+Busy bars hold half as much again. A slow song may end half a point lower: don't stuff it.
+
 ## What it says
 
 - Speed is most of the difficulty. Jumps, holds and crossovers stay about the same from 5 to 11; only speed and the length of runs grow.

@@ -29,7 +29,8 @@ What good steps do:
    Use the numbers in [reference/patterns.md](reference/patterns.md) for the speed and the amount of everything.
    Do each section in two passes: **first the rhythm** (`x` a step, `J` a jump, `h4` a hold), **then the arrows**. Worked out together, the feet win and the music
    loses. `python3 scripts/strong.py song.ssc song.ogg --steps 8` marks the strongest places of every bar in this notation: sit on most of them, leave some out, add
-   a few for the shape. Decide beforehand how many steps, jumps and holds the section gets, then count them.
+   a few for the shape. Decide beforehand how many steps, jumps and holds the section gets, then count them. First drafts come out half a point to a point too low:
+   plan the top of the range for the strongest sections.
 5. **Review and rewrite.** `python3 scripts/review.py song.ssc song.ogg --level Hard` lists awkward spots, crossovers, loud beats without a step, the strongest
    8ths you skipped and numbers far from official charts. `python3 scripts/repeats.py song.ssc other1.ssc other2.ssc ...` shows phrases shared with
    other songs. `python3 scripts/strong.py song.ssc song.ogg --level Hard` says how well the steps sit on the sounds inside each bar: our songs have 70 to 87%; well
@@ -51,10 +52,20 @@ The count starts again after a jump, after a long rest, and shifts by one when a
 - Break the rule only for a crossover you mean: `L D R` turning the body, from Hard up, never on 16ths under about 0.15 s, and always resolved right after.
 - The same arrow twice needs about 0.3 s. Two different arrows with one foot need a rest.
 
+## Rocking, and turning
+
+The level 10s players liked best (see the songbook) spend 30 to 50% of their groups of four **rocking** between two arrows (`LRLR`, `UDUD`) and only about 20% on all four arrows.
+Our old ones did it the other way round: 50 to 65% on all four, none rocking. So from Hard up:
+- Write whole phrases as rocking strings that change their pair in the middle (`LRLRUDUDLR`), in about every second bar. Rocking is fast, easy to read and lets a run be a run.
+- Turn (`LDUR`, `RUDL`) where the music turns: the end of a phrase, a build, a shout. A turn is worth something when the bars around it rock.
+- Three-note figures like `URD` or `LUL` between 8ths push the chart back to all four arrows; `LRL` and `UDU` don't.
+- Don't fill a level with one string (`LRLRUDUD`): used over and over, it made 45% of one level's phrases repeats. Change the pair, the foot that starts or the place where it changes.
+
 ## Jumps
 
 - A jump needs room before it: a quarter note is right, an 8th at 130 BPM or slower is the least. No jump inside a run with steps closer than 0.225 s below rating 11,
   and one straight off such a run only as the last hit of a section.
+- No room before a jump you want? Take out the step before it, not the jump. The small breath makes the hit land harder. The easiest way: let the bar before end on `x...`.
 - Don't step on an arrow of the jump right after it, and don't jump twice within a beat at speed.
 - Put them where a dancer would stamp: claps on 2 and 4, the hit after a stop, a shouted word. Beat 1 of every bar is the lazy place. Use all six pairs.
 
