@@ -1,4 +1,4 @@
-//! Rewriting `.sm` and `.ssc` files after their media has been converted.
+//! Rewriting step files (`.sm`, `.ssc`, `.sma`, `.dwi`) after their media has been converted.
 //!
 //! Only the values that change are touched: everything else, including
 //! comments, line endings and non-UTF-8 text, is copied byte for byte.
@@ -87,6 +87,7 @@ pub enum Change {
 /// Tags whose whole value is one file reference.
 const FILE_TAGS: &[&str] = &[
     "MUSIC",
+    "FILE", // the music in a .dwi
     "BANNER",
     "BACKGROUND",
     "CDTITLE",
@@ -137,7 +138,7 @@ pub fn format_offset(v: f64) -> String {
     s
 }
 
-/// Rewrites file references with `lookup` and moves every `#OFFSET` so the
+/// Rewrites file references with `lookup` and moves every `#OFFSET` (`#GAP` in a `.dwi`) so the
 /// notes stay on the music after it plays `music_lag_s` seconds later.
 pub fn rewrite(
     data: &[u8],
@@ -221,6 +222,14 @@ pub fn rewrite(
             let tail = &value[value.trim_end().len()..];
             edits.push((tag.value.clone(), format!("{lead}{new}{tail}").into_bytes()));
             stats.offsets_adjusted += 1;
+        } else if name == "GAP" {
+            // Beat 0 plays after GAP milliseconds, a whole number.
+            let (Some(lag), Ok(old)) = (music_lag_s, value.trim().parse::<f64>()) else {
+                continue;
+            };
+            let new = (old + lag * 1000.0).round();
+            edits.push((tag.value.clone(), format!("{new}").into_bytes()));
+            stats.offsets_adjusted += 1;
         }
     }
     edits.sort_by_key(|e| e.0.start);
@@ -252,6 +261,16 @@ mod tests {
             "bg.avi" => Some(Change::Removed { still: None }),
             _ => None,
         }
+    }
+
+    #[test]
+    fn a_dwi_keeps_its_sync() {
+        let dwi = b"#TITLE:x;\r\n#FILE:Song.mp3;\r\n#GAP:-81;\r\n#SINGLE:BASIC:3:\r\n(40)8;\r\n";
+        let lookup = |r: &str| (r == "Song.mp3").then(|| Change::Renamed("Song.opus".into()));
+        let (out, stats) = rewrite(dwi, &lookup, Some(-0.0252));
+        let want = "#TITLE:x;\r\n#FILE:Song.opus;\r\n#GAP:-106;\r\n#SINGLE:BASIC:3:\r\n(40)8;\r\n";
+        assert_eq!(String::from_utf8(out).unwrap(), want);
+        assert_eq!((stats.references_updated, stats.offsets_adjusted), (1, 1));
     }
 
     #[test]

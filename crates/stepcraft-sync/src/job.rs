@@ -7,9 +7,9 @@ use std::time::{Duration, SystemTime};
 
 use stepcraft_chart::load_song_file;
 
-use crate::check::{check, Check, ALGORITHM_VERSION};
+use crate::check::{check, Check};
 use crate::onset::Envelope;
-use crate::store::{Entry, SongTiming};
+use crate::store::{version, Entry, SongTiming};
 
 /// A song to check.
 #[derive(Debug, Clone)]
@@ -150,7 +150,9 @@ impl Checker {
                 .filter(|i| !i.hash.is_empty())
                 .filter_map(|i| {
                     let bytes = std::fs::metadata(&i.music).ok()?.len();
-                    t.entry(&i.hash, bytes).is_none().then_some((i, bytes))
+                    t.entry(&i.hash, &i.music, bytes)
+                        .is_none()
+                        .then_some((i, bytes))
                 })
                 .collect()
         };
@@ -216,7 +218,7 @@ impl Checker {
                         Entry {
                             song: item.id.clone(),
                             audio_bytes: *bytes,
-                            version: ALGORITHM_VERSION,
+                            version: version(&item.music),
                             check,
                         },
                     );

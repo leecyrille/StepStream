@@ -6,16 +6,19 @@
 //! is 35 MB instead of 69), and what the files hold to begin with.
 
 use std::fs::File;
+use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::thread;
 
+use symphonia::core::codecs::audio::well_known::{CODEC_ID_OPUS, CODEC_ID_VORBIS};
 use symphonia::core::codecs::audio::{AudioCodecParameters, AudioDecoder, AudioDecoderOptions};
 use symphonia::core::errors::Error as SymError;
 use symphonia::core::formats::probe::Hint;
+use symphonia::core::formats::well_known::FORMAT_ID_MP3;
 use symphonia::core::formats::{FormatOptions, SeekMode, SeekTo, TrackType};
-use symphonia::core::io::MediaSourceStream;
+use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::packet::Packet;
 use symphonia::core::units::{Time, Timestamp};
@@ -269,11 +272,23 @@ fn decode_pieces(
         path: path.to_path_buf(),
         message,
     };
-    let file = File::open(path).map_err(|source| AudioError::Io {
+    let io = |source| AudioError::Io {
         path: path.to_path_buf(),
         source,
-    })?;
-    let mss = MediaSourceStream::new(Box::new(file), Default::default());
+    };
+    let mut file = File::open(path).map_err(io)?;
+    let inside = mp3_in_wav(&mut file).map_err(io)?;
+    let silent = match &inside {
+        Some(mp3) => silent_frame(&mut Cursor::new(mp3)),
+        None => silent_frame(&mut file),
+    }
+    .map_err(io)?;
+    file.rewind().map_err(io)?;
+    let source: Box<dyn MediaSource> = match inside {
+        Some(mp3) => Box::new(Cursor::new(mp3)),
+        None => Box::new(file),
+    };
+    let mss = MediaSourceStream::new(source, Default::default());
     let mut hint = Hint::new();
     if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
         hint.with_extension(ext);
@@ -297,23 +312,42 @@ fn decode_pieces(
         .and_then(|p| p.audio())
         .ok_or_else(|| err("no audio codec parameters".into()))?;
     let mut decoder = PacketDecoder::new(params).map_err(err)?;
-    // Opus timestamps count the encoder pre-skip, which is not part of the song.
-    let pts_offset = if decoder.is_opus() {
+    // Charts are synced to how StepMania plays an MP3: with the encoder's
+    // delay at the start (most players cut it), and with silence for a frame
+    // that holds an "Info" or "VBRI" tag instead of music.
+    let is_mp3 = format.format_info().format == FORMAT_ID_MP3;
+    let silent = if is_mp3 { silent } else { 0 };
+    // What to take off a timestamp to get the frame's place in the song.
+    let pts_offset = if is_mp3 {
+        -i64::from(track.delay.unwrap_or(0)) - silent as i64
+    } else if decoder.is_opus() {
+        // Opus timestamps count the encoder pre-skip, which is not part of the song.
         i64::from(track.delay.unwrap_or(0))
     } else {
         0
     };
 
     // Seek near the start for previews; fall back to decoding from 0 and skipping.
+    let mut from_top = true;
     if start > 0.0 {
-        if let Some(time) = Time::try_from_secs_f64(start) {
-            let _ = format.seek(
-                SeekMode::Accurate,
-                SeekTo::Time {
-                    time,
-                    track_id: Some(track_id),
-                },
-            );
+        // The reader counts an MP3's time without what goes before the music.
+        let before = if is_mp3 {
+            time_base
+                .and_then(|tb| tb.calc_time(Timestamp::new(-pts_offset)))
+                .map_or(0.0, |t| t.as_secs_f64())
+        } else {
+            0.0
+        };
+        if let Some(time) = Time::try_from_secs_f64(start - before).filter(|_| start > before) {
+            from_top = format
+                .seek(
+                    SeekMode::Accurate,
+                    SeekTo::Time {
+                        time,
+                        track_id: Some(track_id),
+                    },
+                )
+                .is_err();
             decoder.reset();
         }
     }
@@ -348,15 +382,30 @@ fn decode_pieces(
             .map(|t| t.as_secs_f64());
         let (ch, rt) = match decoder.decode(&packet, &mut scratch) {
             Ok(spec) => spec,
-            Err(SymError::DecodeError(_)) => continue, // skip a corrupt packet
+            // A corrupt packet is silent and takes its time, so the music
+            // after it stays on the steps. MP3s cut out of a longer one start
+            // with some.
+            Err(SymError::DecodeError(_)) if channels > 0 => {
+                scratch.clear();
+                scratch.resize(packet.dur.get() as usize * channels, 0.0);
+                (channels, rate)
+            }
+            Err(SymError::DecodeError(_)) => continue,
             Err(e) => return Err(err(e.to_string())),
         };
+        if scratch.is_empty() {
+            continue;
+        }
         if channels == 0 {
             channels = ch.max(1);
             rate = rt;
             // A negative first timestamp (Opus pre-skip) means those frames are dropped.
             let frames_to_skip = |t: f64| ((start - t).max(0.0) * rate as f64).round() as u64;
-            skip = Some(if start <= 0.0 && pts_offset > 0 {
+            skip = Some(if from_top && is_mp3 {
+                let first = vec![0.0; silent * channels];
+                scratch.splice(..0, first);
+                frames_to_skip(0.0)
+            } else if start <= 0.0 && pts_offset > 0 {
                 // From the top, exactly the Opus pre-skip goes. The first
                 // page's timestamp can be off by it in FFmpeg's files.
                 pts_offset as u64
@@ -407,10 +456,79 @@ fn decode_pieces(
     Ok((channels, rate))
 }
 
+/// The MP3 inside a WAV file (format 0x55), which is how some old packs hide one.
+fn mp3_in_wav(file: &mut File) -> std::io::Result<Option<Vec<u8>>> {
+    let mut head = Vec::new();
+    file.rewind()?;
+    file.take(64 * 1024).read_to_end(&mut head)?;
+    if !head.starts_with(b"RIFF") || head.get(8..12) != Some(b"WAVE") {
+        return Ok(None);
+    }
+    let (mut at, mut is_mp3) = (12, false);
+    while let Some(chunk) = head.get(at..at + 8) {
+        let size = u32::from_le_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]);
+        let body = at + 8;
+        match &chunk[..4] {
+            b"fmt " => is_mp3 = head.get(body..body + 2) == Some(&[0x55, 0]),
+            b"data" if is_mp3 => {
+                let mut mp3 = Vec::new();
+                file.seek(SeekFrom::Start(body as u64))?;
+                file.take(u64::from(size)).read_to_end(&mut mp3)?;
+                return Ok(Some(mp3));
+            }
+            b"data" => break,
+            _ => {}
+        }
+        at = body.saturating_add(size as usize + (size & 1) as usize);
+    }
+    Ok(None)
+}
+
+/// How long the first frame of an MP3 is, in samples, if it holds an "Info" or
+/// "VBRI" tag: the reader leaves those out, StepMania plays them as silence.
+/// ("Xing" tags it leaves out too.)
+fn silent_frame(file: &mut (impl Read + Seek)) -> std::io::Result<usize> {
+    let mut at = 0u64;
+    let mut buf = Vec::new();
+    loop {
+        file.seek(SeekFrom::Start(at))?;
+        buf.clear();
+        file.take(64 * 1024).read_to_end(&mut buf)?;
+        match buf.get(..10) {
+            Some(tag) if tag.starts_with(b"ID3") => {
+                let size = tag[6..]
+                    .iter()
+                    .fold(0, |n, b| (n << 7) | u64::from(b & 0x7f));
+                at += 10 + size + if tag[5] & 0x10 != 0 { 10 } else { 0 };
+            }
+            _ => break,
+        }
+    }
+    let found = buf.windows(40).find_map(|f| {
+        // Frame sync, then layer III.
+        if f[0] != 0xff || f[1] & 0xe6 != 0xe2 {
+            return None;
+        }
+        let (mpeg1, mono) = (f[1] & 0x18 == 0x18, f[3] >> 6 == 3);
+        let tag = match (mpeg1, mono) {
+            (true, false) => 36,
+            (true, true) | (false, false) => 21,
+            (false, true) => 13,
+        };
+        let silent = &f[tag..tag + 4] == b"Info" || &f[36..] == b"VBRI";
+        silent.then_some(if mpeg1 { 1152 } else { 576 })
+    });
+    Ok(found.unwrap_or(0))
+}
+
 /// Either one of symphonia's decoders, or libopus for Opus streams (which
 /// symphonia demuxes from Ogg, WebM and Matroska but cannot decode).
 enum PacketDecoder {
-    Symphonia(Box<dyn AudioDecoder>),
+    Symphonia {
+        inner: Box<dyn AudioDecoder>,
+        /// The next packet only prepares the one after it (Vorbis).
+        warm_up: bool,
+    },
     #[cfg(feature = "opus")]
     Opus(OpusDecoder),
 }
@@ -418,12 +536,17 @@ enum PacketDecoder {
 impl PacketDecoder {
     fn new(params: &AudioCodecParameters) -> std::result::Result<Self, String> {
         #[cfg(feature = "opus")]
-        if params.codec == symphonia::core::codecs::audio::well_known::CODEC_ID_OPUS {
+        if params.codec == CODEC_ID_OPUS {
             return OpusDecoder::new(params).map(Self::Opus);
         }
+        // `decode_pieces` cuts the padding itself, once.
+        let options = AudioDecoderOptions::default().gapless(false);
         symphonia::default::get_codecs()
-            .make_audio_decoder(params, &AudioDecoderOptions::default())
-            .map(Self::Symphonia)
+            .make_audio_decoder(params, &options)
+            .map(|inner| Self::Symphonia {
+                inner,
+                warm_up: params.codec == CODEC_ID_VORBIS,
+            })
             .map_err(|e| e.to_string())
     }
 
@@ -437,7 +560,10 @@ impl PacketDecoder {
 
     fn reset(&mut self) {
         match self {
-            Self::Symphonia(d) => d.reset(),
+            Self::Symphonia { inner, warm_up } => {
+                inner.reset();
+                *warm_up = inner.codec_params().codec == CODEC_ID_VORBIS;
+            }
             #[cfg(feature = "opus")]
             Self::Opus(d) => d.reset(),
         }
@@ -450,11 +576,16 @@ impl PacketDecoder {
         out: &mut Vec<f32>,
     ) -> std::result::Result<(usize, u32), SymError> {
         match self {
-            Self::Symphonia(d) => {
-                let buf = d.decode(packet)?;
+            Self::Symphonia { inner, warm_up } => {
+                let buf = inner.decode(packet)?;
+                let spec = (buf.spec().channels().count(), buf.spec().rate());
+                if std::mem::take(warm_up) {
+                    out.clear();
+                    return Ok(spec);
+                }
                 out.resize(buf.samples_interleaved(), 0.0);
                 buf.copy_to_slice_interleaved(&mut out[..]);
-                Ok((buf.spec().channels().count(), buf.spec().rate()))
+                Ok(spec)
             }
             #[cfg(feature = "opus")]
             Self::Opus(d) => d.decode(&packet.data, out),
@@ -890,6 +1021,71 @@ mod tests {
         let b = Sound::decode_file(&short, 48_000).unwrap();
         assert_eq!(a.frames(), b.frames());
         assert!(a == b);
+    }
+
+    #[test]
+    fn finds_the_silent_frame_of_an_mp3() {
+        // MPEG 1 and 2, layer III, stereo, after an ID3 tag of 300 bytes.
+        let mp3 = |version: u8, tag: &[u8; 4], at: usize| {
+            let mut f = b"ID3\x03\0\0\0\0\x02\x2c".to_vec();
+            f.extend([0xff; 300]);
+            f.extend([0xff, 0xe3 | version << 3, 0x90, 0]);
+            f.resize(f.len() + at - 4, 0);
+            f.extend(tag);
+            f.resize(2000, 0);
+            silent_frame(&mut Cursor::new(f)).unwrap()
+        };
+        assert_eq!(mp3(3, b"Info", 36), 1152);
+        assert_eq!(mp3(2, b"Info", 21), 576);
+        assert_eq!(mp3(3, b"VBRI", 36), 1152);
+        assert_eq!(mp3(3, b"Xing", 36), 0);
+        assert_eq!(silent_frame(&mut Cursor::new(b"RIFF")).unwrap(), 0);
+    }
+
+    /// Steps are synced to StepMania, which plays an MP3 from the encoder's
+    /// delay on, and an "Info" frame as silence. Needs ffmpeg, as below.
+    #[test]
+    fn songs_start_when_stepmania_starts_them() {
+        const DELAY: f64 = 1105.0 / 44_100.0;
+        const INFO: f64 = 1152.0 / 44_100.0;
+        let src = temp_path("click-src.wav");
+        let mut samples = vec![0i16; 44_100 * 3];
+        for (i, s) in samples[44_100..44_500].iter_mut().enumerate() {
+            *s = if i / 20 % 2 == 0 { 20_000 } else { -20_000 };
+        }
+        write_wav(&src, 44_100, 1, &samples);
+        for (name, late, opts) in [
+            ("cbr.mp3", DELAY + INFO, &["-b:a", "128k"][..]),
+            ("vbr.mp3", DELAY, &["-q:a", "2"]),
+            ("plain.mp3", DELAY, &["-write_xing", "0"]),
+            ("inside.wav", DELAY, &["-c:a", "libmp3lame"]),
+            ("click.ogg", 0.0, &["-c:a", "libvorbis"]),
+            ("click.flac", 0.0, &[]),
+        ] {
+            let out = temp_path(name);
+            let made = std::process::Command::new("ffmpeg")
+                .args(["-y", "-loglevel", "error", "-i"])
+                .arg(&src)
+                .args(opts)
+                .arg(&out)
+                .status()
+                .is_ok_and(|s| s.success());
+            if !made {
+                eprintln!("no ffmpeg that writes {name}: skipped");
+                continue;
+            }
+            let click = |s: Sound| {
+                let at = s.samples().step_by(2).position(|v| v.abs() > 0.3);
+                at.unwrap_or_else(|| panic!("{name}: no click")) as f64 / 44_100.0
+            };
+            for start in [0.0, 0.01, 0.04, 0.5] {
+                let s = Sound::decode_range(&out, 44_100, start, Some(2.0)).unwrap();
+                let at = click(s) + start;
+                assert!((at - 1.0 - late).abs() < 0.002, "{name} from {start}: {at}");
+            }
+            let clip = Sound::decode_clip(&out, 44_100, 0.5, 1.0).unwrap();
+            assert!((click(clip) - 0.5 - late).abs() < 0.002, "{name}: clip");
+        }
     }
 
     /// Other containers and codecs, encoded with ffmpeg when it is installed.

@@ -32,7 +32,7 @@ Not doing: song editor, Roku.
 
 ## Stack
 Rust workspace. wgpu (DX12/Vulkan/GL ES) rendering, SDL3 window + input
-(plus raw HID path for VID/PID locking), cpal audio, symphonia decode, .sm/.ssc
+(plus raw HID path for VID/PID locking), cpal audio, symphonia decode, .ssc/.sm/.sma/.dwi
 parser, TOML config with JSON schema, MCP server, Tauri launcher GUI (later).
 Platform code sits behind small traits (input, audio, window).
 Timing: notes are positioned from the audio clock, not frame time; input events
@@ -46,7 +46,7 @@ Pi 4, and at High with 1920x1080 elsewhere; saved settings are never changed.
 ## Crates
 | crate | role |
 |---|---|
-| stepcraft-chart | .sm/.ssc parsing, timing data (BPMs, stops, delays, offset), notes, meters |
+| stepcraft-chart | .ssc/.sm/.sma/.dwi parsing, timing data (BPMs, stops, delays, offset), notes, meters |
 | stepcraft-gameplay | judging, scoring, life bar, speed mods → note positions, song wheel range/groups logic |
 | stepcraft-config | TOML config model + single config API (get/set by path, schema), launchers/presets, bindings data, `.stepcraft` export/import |
 | stepcraft-input | device registry, binding resolution, debounce, menu/game actions, hold detection; SDL3 + raw HID backends |
@@ -618,8 +618,8 @@ first five; a sample start past that decodes five minutes from there). So the mu
 comes in at once, the worker first decodes a 20 s clip from the start point (about a
 tenth of a second) and plays it, then decodes the whole window (about a second, most of
 it resampling) and splices it in at the same moment with a 10 ms crossfade, lining the
-two up by matching the audio (seeking and decoding from the top can disagree by an
-encoder delay, about 25 ms for MP3). Moving off the song stops the second decode.
+two up by matching the audio (seeking and decoding from the top can disagree by a few
+ms in some containers). Moving off the song stops the second decode.
 Results' Up Next previews load the same way (after a 0.3 s rest).
 Group list previews (Lee, Dec 24: "when scrolling the groups, play a song from in the group
 at random"): each time the highlight lands on a group, a random song out of those it shows
@@ -932,6 +932,25 @@ chooses the song. The wheel filters by the lowest-difficulty player's range, so 
 player has something to play. Each player's chart defaults to the one closest to their
 own nominal, and each player can change their difficulty before the song starts.
 
+## Step file formats
+Lee, Jan 1 2027: every step and sound format seen in other song packs should work. The game reads
+the ones with four-arrow steps, one file per song folder, the first of:
+1. `.ssc` (StepMania 5, ITGmania, OutFox). Files with a `#VERSION` under 0.7 give a warp's end
+   beat instead of its length.
+2. `.sm` (StepMania 3.9 and later).
+3. `.sma` (StepMania AMX): an .sm whose timing and `#ROWSPERBEAT` can change for each chart. Written
+   from StepMania 5's behaviour and never tried with a file made by AMX, because we found none.
+4. `.dwi` (Dance With Intensity). Checked against 151 songs that have both a .dwi and an .sm:
+   674 levels, 643 with the same steps to the arrow, the others edited by hand in one of the two.
+
+`.dwi` and `.sma` are turned into the tags of an .sm or .ssc as they are read, so everything after
+that (timing, ratings, scores, the optimizer, export) is the same. A .dwi has no mines or rolls.
+Text that isn't UTF-8 is read as Windows-1252.
+
+Left out because their steps don't fit four arrows: `.ksf` (Pump It Up, five panels), `.bms` and
+its kin (beatmania keys), `.tja` (taiko), `.osu`, `.chart` (guitar). Other styles in an .ssc or
+.sm are skipped, the song's dance steps still show. Packs have to be unzipped first.
+
 ## Audio formats
 Decode with symphonia (pure Rust): OGG Vorbis, MP3 (and MP1/MP2), FLAC, WAV/AIFF/CAF
 PCM and ADPCM, AAC-LC and ALAC in MP4/M4A, and MKV/WebM containers. Opus (in OGG or
@@ -950,6 +969,16 @@ Opus is the recommended format for exported bundles and optimized packs.
   so the music ran further and further ahead of the steps. The song timing check found
   it: of 1,390 Opus songs, 995 were affected, half of them by 50 ms or more at the end
   and the worst by about half a second.
+- **MP3s start where StepMania starts them**, because that is what their steps are synced to. It keeps the
+  encoder's delay (1105 samples for LAME; most players cut it) and plays a first frame with an
+  "Info" (constant bitrate) or "VBRI" tag as silence (1152 samples, 576 under 32 kHz); one with a "Xing"
+  tag is left out. Before release 20270101_1731 the delay was cut twice and the silence was missing: such a song's
+  music was 50 ms (Xing) or 76 ms (Info) ahead of its steps. Ogg Vorbis started 3 ms early (12 at 22 kHz),
+  for the same reason. Nobody noticed because nearly all our test songs are Opus.
+- An MP3 inside a .wav is played as the MP3 it is. A file's contents count, not its
+  extension. Damaged packets are silent for as long as they last, so the rest stays in time.
+- `python3 scripts/check-audio-formats.py` makes about 60 kinds of files with FFmpeg and compares where
+  the music is. Not played: WMA, Speex, Opus with more than two channels. StepMania doesn't play them either.
 - Known gap: symphonia ignores the MP4 edit list, so AAC in M4A starts with ~1024
   frames (about 23 ms) of encoder priming. The optimizer's Opus conversion removes it;
   otherwise fix with #OFFSET.
@@ -1096,7 +1125,8 @@ A correction only counts if measuring again with it lands within 3 ms.
 
 Corrections never touch song files. They are kept in `<config>/song-timing.json` by
 simfile hash, with the audio file's size (other audio is another check) and the
-version of the check. "Fix" turns them on: the steps, BPMs and stops are moved as the
+version of the check (version 2 for MP3s, which start later since January 2027: older results for
+them are not used and are measured again). "Fix" turns them on: the steps, BPMs and stops are moved as the
 song loads, new finds included, and "Undo" turns them all off. Charts with split timing
 of their own are not checked and keep it. The check uses half the processor's threads
 (at most 6), waits while a song is played, saves every 50 songs, and picks up where it
@@ -1168,7 +1198,7 @@ Settings > Songs lists them as cards (path, kind guessed from the path, songs sh
 move down, Remove and "+ Add folder...", which opens the [folder picker](#folder-picker)
 (MCP: `song_roots_list`, `song_roots_add {path, position?}`, `song_roots_remove {path | index}`).
 The same song in two folders is shown once, from the folder listed first. Same means:
-the same SHA-256 of the .ssc/.sm with CRLF normalized to LF; or, failing that, the
+the same SHA-256 of the step file with CRLF normalized to LF; or, failing that, the
 same charts (style, difficulty, meter) with either the same pack, title and artist or the
 same pack folder and song folder (case-insensitive). The folders find a player's older copy of a song
 that got a new title since, like Nothing Happened. The first folder's copy still wins, so the game itself knows our own
@@ -1224,7 +1254,7 @@ Windows, Linux and Batocera. The settings keep `\\computer\share\folder` on Wind
 ## Songs without audio
 A song's music is its `#MUSIC` file, found in any letter case; if `#MUSIC` is missing
 or names a file that isn't there, the first audio file in the folder (by name; ogg,
-oga, opus, mp3, wav, flac, m4a, aac, aif, aiff) is used, as StepMania does. `#MUSIC` may lead to another
+oga, opus, mp3, mp2, wav, flac, m4a, aac, aif, aiff, aifc, mka, caf) is used, as StepMania does. `#MUSIC` may lead to another
 song's folder (`../Other song/music.ogg`, any letter case and either slash); if the file isn't there, that
 folder's first audio file is used, so it still plays after the optimizer changed it to Opus. This is
 checked on every scan, cached songs included, so adding the file later is noticed.
@@ -1548,7 +1578,7 @@ throwaway config and the Starter songs. A change to a screen retakes its picture
 `docs/screenshots/README.md`.
 
 ## Song folder layout
-Same as StepMania / ITGmania / OutFox: `Songs/<Pack>/<Song>/` with the .ssc/.sm,
+Same as StepMania / ITGmania / OutFox: `Songs/<Pack>/<Song>/` with the [step file](#step-file-formats),
 audio, banner, background and video side by side, so packs move between those games
 and StepStream unchanged. StepStream never writes into song folders except via the
 optimizer (its copy in `.stepcraft-optimizer`, and `.stepcraft-originals` when a copy

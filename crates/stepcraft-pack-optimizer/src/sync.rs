@@ -133,10 +133,11 @@ pub fn decode_reference(
     }
     let mut pcm = decode(ff, file, secs, true)?;
     if mp3_tag(&std::fs::read(file)?) == Mp3Tag::Info {
-        // The Info frame is 1152 samples at the file's own rate, so it is
+        // The Info frame is 1152 samples (576 under 32 kHz) at the file's own rate, so it is
         // inserted at that rate's length when expressed at 48 kHz.
         let src_rate = probe_rate(ff, file).unwrap_or(44_100);
-        let silence = (1152.0 * RATE as f64 / src_rate as f64).round() as usize;
+        let frame = if src_rate < 32_000 { 576.0 } else { 1152.0 };
+        let silence = (frame * RATE as f64 / src_rate as f64).round() as usize;
         let mut padded = vec![0.0; silence];
         padded.append(&mut pcm);
         pcm = padded;

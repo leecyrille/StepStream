@@ -1,7 +1,9 @@
 # Where to find songs
 
-StepStream comes with songs of its own, and it plays song packs made for StepMania, ITGmania and
-Project OutFox (`.sm` and `.ssc` files).
+StepStream comes with songs of its own, and it plays dance song packs made for StepMania, ITGmania,
+Project OutFox and Dance With Intensity: step files in `.ssc`, `.sm`, `.sma` and `.dwi`, with music in
+OGG, MP3, Opus, WAV, FLAC, M4A, AAC or AIFF. Steps for other games (Pump It Up, beatmania, taiko, osu!,
+Clone Hero) don't fit four arrows, so those don't show up.
 
 ## Places with song packs
 

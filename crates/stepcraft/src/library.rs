@@ -306,8 +306,9 @@ pub fn simfile_hash(file: &Path) -> std::io::Result<String> {
 
 /// Audio file extensions a song's music can have (what the audio engine
 /// decodes), for the "first audio file in the folder" fallback.
-pub const AUDIO_EXTS: [&str; 10] = [
-    "ogg", "oga", "opus", "mp3", "wav", "flac", "m4a", "aac", "aif", "aiff",
+pub const AUDIO_EXTS: [&str; 14] = [
+    "ogg", "oga", "opus", "mp3", "wav", "flac", "m4a", "aac", "aif", "aiff", "aifc", "mp2", "mka",
+    "caf",
 ];
 
 /// Whether `p` has one of [`AUDIO_EXTS`] (any letter case).

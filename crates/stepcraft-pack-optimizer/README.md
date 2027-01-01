@@ -39,7 +39,7 @@ or `--no-sync-fix` to turn this off.
 
 ## Safety
 
-- Files named by Lua, XML, BMS/PMS or other non-.sm/.ssc files in a song
+- Files named by Lua, XML, BMS/PMS or other files that aren't step files in a song
   folder keep their names and formats, since those references can't be
   rewritten.
 - Sprite sheets (`name 4x4.png`) are never resized.

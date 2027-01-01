@@ -7,7 +7,7 @@ use std::path::Path;
 use serde::Serialize;
 use stepcraft_audio::Sound;
 use stepcraft_chart::Song;
-use stepcraft_sync::check::{Fix, ALGORITHM_VERSION};
+use stepcraft_sync::check::Fix;
 use stepcraft_sync::{Check, Checker, Counts, Hits, Item, SongTiming, Verdict};
 
 use crate::library::{SongLibrary, SongMeta};
@@ -63,7 +63,7 @@ pub fn correct(
 ) -> Option<(Fix, f64)> {
     checker.refresh();
     let timing = checker.timing();
-    let (fix, check) = timing.fix(&meta.hash, music_len?)?;
+    let (fix, check) = timing.fix(&meta.hash, meta.music.as_deref()?, music_len?)?;
     fix.apply(song);
     log::info!(
         "song timing: {} steps moved {:+.1} ms",
@@ -102,9 +102,10 @@ pub fn report(timing: &SongTiming, library: &SongLibrary, hits: &HashMap<String,
         fixing: timing.enabled,
         ..Report::default()
     };
-    for m in library.songs.iter().filter(|m| m.music.is_some()) {
+    for m in &library.songs {
+        let Some(music) = &m.music else { continue };
         let entry = timing.songs.get(&m.hash);
-        let Some(e) = entry.filter(|e| e.version == ALGORITHM_VERSION) else {
+        let Some(e) = entry.filter(|e| e.version == stepcraft_sync::store::version(music)) else {
             r.unchecked += usize::from(!m.hash.is_empty());
             continue;
         };

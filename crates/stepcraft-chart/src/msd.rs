@@ -15,6 +15,13 @@ pub struct MsdValue {
 }
 
 impl MsdValue {
+    /// A value made by the loaders of other formats.
+    pub(crate) fn new<S: Into<String>>(params: impl IntoIterator<Item = S>) -> Self {
+        Self {
+            params: params.into_iter().map(Into::into).collect(),
+        }
+    }
+
     /// The tag name, trimmed and upper-cased (tags are case-insensitive).
     pub fn tag(&self) -> String {
         self.params
@@ -41,6 +48,16 @@ impl MsdValue {
 /// Splits MSD text into values. Never fails; junk outside `#...;` is ignored.
 /// A leading UTF-8 byte order mark is skipped.
 pub fn parse_msd(text: &str) -> Vec<MsdValue> {
+    parse(text, true)
+}
+
+/// [`parse_msd`] for `.dwi` files, where `\` is a plain character (their
+/// paths are written the Windows way).
+pub fn parse_msd_plain(text: &str) -> Vec<MsdValue> {
+    parse(text, false)
+}
+
+fn parse(text: &str, escapes: bool) -> Vec<MsdValue> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let buf = text.as_bytes();
     let len = buf.len();
@@ -97,7 +114,7 @@ pub fn parse_msd(text: &str) -> Vec<MsdValue> {
         }
 
         if !reading {
-            i += if buf[i] == b'\\' { 2 } else { 1 };
+            i += if escapes && buf[i] == b'\\' { 2 } else { 1 };
             continue;
         }
 
@@ -118,7 +135,7 @@ pub fn parse_msd(text: &str) -> Vec<MsdValue> {
             continue;
         }
 
-        if buf[i] == b'\\' {
+        if escapes && buf[i] == b'\\' {
             i += 1;
         }
         if i < len {
