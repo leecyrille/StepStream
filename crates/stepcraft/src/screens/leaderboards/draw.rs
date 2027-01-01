@@ -400,7 +400,11 @@ impl LeaderboardsScreen {
             // Two of the same name say which version they are, below the number.
             let up = if l.version.is_empty() { 0.0 } else { 1.0 };
             if up > 0.0 {
-                let day = theme::fit_text(frame, f.medium, &l.version, 15.0, w - 6.0);
+                // "20270101_0527" on a narrow tile: the year goes first.
+                let wide = frame.measure_text(f.medium, &l.version, 15.0)[0] > w - 6.0;
+                let day = l.version.get(4..).filter(|_| wide);
+                let day = day.unwrap_or(&l.version);
+                let day = theme::fit_text(frame, f.medium, day, 15.0, w - 6.0);
                 let y = b.y + 55.0;
                 text(frame, f.medium, &day, cx, y, 15.0, ink, Align::Center);
             }
