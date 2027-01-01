@@ -94,3 +94,54 @@ print({b:dict(c) for b,c in SRC.items()})
 for k in F['9-10']: print(f'{k:46}',' | '.join('%5.1f (%.1f-%.1f)'%tuple(q(F[b][k],p) for p in(.5,.25,.75)) if F[b][k] else '-' for b,_,_ in B))
 print('pairs',len(pairs)); 
 for k in pairs[0]: print(k,['%.1f'%q([p[k] for p in pairs],x) for x in(.25,.5,.75)])
+# second part: by tempo, and what bursts and chains of jumps look like
+print('\n== by tempo'); D2=defaultdict(lambda:defaultdict(list)); CNT=defaultdict(Counter)
+def tempo(c):
+    z=Counter(round((c.time(b+1)-c.time(b))*200)/200 for b in range(int(c.rows[0][1]),int(c.rows[-1][1]))).most_common(1)[0][0]; v=60/z
+    while v>=230: v/=2
+    while v<85: v*=2
+    return v
+for path,D in G.items():
+    ch={c.name:c for c in read(path)}
+    for d,r in D.items():
+        if d not in ch or r<9: continue
+        c=ch[d]; v=tempo(c); k=('85-115' if v<115 else '115-150' if v<150 else '150-175' if v<175 else '175-230'); b='9-10' if r<10 else '10-11' if r<11 else '11-12' if r<12 else '12-14'; f=feat(c.rows); R=c.rows; n=len(R); T=[x[0] for x in R]; P=[x[2] for x in R]; g=[y-x for x,y in zip(T,T[1:])]
+        key=(k,b); D2[key]['rating'].append(r); D2[key]['per s'].append(n/(T[-1]-T[0]))
+        bt=Counter(); 
+        for x in R: bt[int(x[1]//4)]+=1
+        D2[key]['rows a bar'].append(n/len(bt)); D2[key]['busiest tenth of bars'].append(q(list(bt.values()),.9)); beat=60/v
+        for x in('% rows on 12','% rows on 24','% rows on 32','best 4 s, steps/s','best 12 s, steps/s','jumps per min','jump straight after a jump, per min','jumps in runs <.225 per min','runs <.135 of 3-3 per min','runs <.135 of 5-8 per min','runs <.135 of 9-16 per min','runs <.135 of 17-32 per min','runs <.135 of 33-999 per min','runs <.095 of 3-3 per min','runs <.095 of 4-5 per min','runs <.095 of 6-9 per min','runs <.095 of 10-999 per min','% gaps 0-0.06','holds per min','same arrow within .225 s per min'): D2[key][x].append(f[x])
+        w=sum(y<beat*.24 for y in g); D2[key]['% gaps quicker than a 16th'].append(100*w/len(g)); D2[key]['% gaps of a 16th'].append(100*sum(beat*.24<=y<=beat*.26 for y in g)/len(g)); D2[key]['% gaps of an 8th'].append(100*sum(beat*.48<=y<=beat*.52 for y in g)/len(g)); D2[key]['% dotted 8ths'].append(100*sum(beat*.72<=y<=beat*.78 for y in g)/len(g))
+        # quicker than a 16th: lengths of such runs, where they start and end
+        i=0
+        while i<n-1:
+            if g[i]<beat*.24:
+                k2=i
+                while k2<n-1 and g[k2]<beat*.24: k2+=1
+                CNT[key,'quick runs: rows'][min(k2-i+1,12)]+=1; CNT[key,'quick runs: start'][sub(R[i][1])]+=1; CNT[key,'quick runs: end'][sub(R[k2][1])]+=1; i=k2
+            else: i+=1
+        i=0
+        while i<n-1:   # runs of exactly 16ths
+            if beat*.24<=g[i]<=beat*.26:
+                k2=i
+                while k2<n-1 and beat*.24<=g[k2]<=beat*.26: k2+=1
+                m=k2-i+1; CNT[key,'16th runs: rows'][m if m<10 else '10-16' if m<17 else '17-32' if m<33 else '33+']+=1
+                if m==3: 
+                    a=P[i:i+3]; CNT[key,'three 16ths: shape']['jump in it' if max(map(len,a))>1 else 'ABA' if a[0]==a[2]!=a[1] else 'ABC' if len(set(a))==3 else 'same arrow twice']+=1; CNT[key,'three 16ths: start on'][sub(R[i][1])]+=1; CNT[key,'three 16ths: jump right before']['yes' if i and len(P[i-1])>1 and g[i-1]<beat*.6 else 'no']+=1; CNT[key,'three 16ths: next step is a jump']['yes' if k2+1<n and len(P[k2+1])>1 and g[k2]<beat*.6 else 'no']+=1
+                i=k2
+            else: i+=1
+        i=0
+        while i<n:    # chains of jumps an 8th apart
+            if len(P[i])>1:
+                k2=i
+                while k2<n-1 and len(P[k2+1])>1 and g[k2]<=beat*.55: k2+=1
+                if k2>i:
+                    CNT[key,'jump chains, 8ths: jumps'][min(k2-i+1,8)]+=1
+                    for z in range(i,k2): CNT[key,'jump chains: next jump'][('same' if P[z]==P[z+1] else 'one arrow stays' if set(P[z])&set(P[z+1]) else 'other two')]+=1
+                i=k2+1
+            else: i+=1
+for t in('85-115','115-150','150-175','175-230'):
+    K=[(t,b) for b in('9-10','10-11','11-12','12-14') if (t,b) in D2]; print('\n--',t,'BPM',{b:len(D2[t,b]['rating']) for _,b in K})
+    for k in D2[K[0]]: print(f'{k:40}',' | '.join('%5.1f (%.1f-%.1f)'%tuple(q(D2[x][k],p) for p in(.5,.25,.75)) for x in K))
+    for what in sorted({w for (x,w) in CNT if x in K}):
+        print(what,' | '.join(x[1]+' '+' '.join(f'{a}:{100*c/max(1,sum(CNT[x,what].values())):.0f}%' for a,c in sorted(CNT[x,what].items(),key=lambda y:str(y[0]).zfill(5)))+f' (n {sum(CNT[x,what].values())})' for x in K))
