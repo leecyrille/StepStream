@@ -46,7 +46,7 @@ Take none of a recent song's ideas for the next one.
 
 | Said | What was there | What we do now |
 |---|---|---|
-| Doubles inside fast streams are super hard, I fail all of them | 108 jumps in runs with 0.154 s between steps; 43% missed, none where there was room | No jump inside a run faster than 0.225 s a step below rating 11 |
+| Doubles inside fast streams are super hard, I fail all of them | 108 jumps in runs with 0.154 s between steps; 43% missed, none where there was room | No jump inside a run faster than 0.225 s a step below rating 11, and none between two 16ths at any rating: official 11s to 13s don't do it either |
 | Doubles tight against bursts are very hard | Jumps straight off an 8th or a burst | A quarter note of room before a jump, bursts right after one are fine |
 | Gallops between doubles are tough for that level | A 16th pair with a jump within a beat on both sides, on Hard | One jump of the two goes |
 | Midrange songs often have longer streams too, not just technical combinations | Hard levels with short tricky figures only | Give a chorus on Hard a stream of 20 to 60 even 8ths |
@@ -54,6 +54,7 @@ Take none of a recent song's ideas for the next one.
 | The nine footer has a huge difficulty spike | One long run of 16ths in an otherwise even chart | On Challenge, 16th runs stay around 9 notes from 130 BPM up, unless the whole song is about streams |
 | Workout version starts out way too slow for a workout (Beowulf's Last Fight, 10) | One step a bar for 24 seconds, full speed after 28 | Quarters from the first drum, full speed after 5 seconds, on all four levels |
 | This ten is outstanding, better than what we did before (The Floor Fights Back, January 2027); the ten of Sinister Steps made the same way "felt very good" | Rocking between two arrows in 29 to 50% of the groups of four, all four arrows in 17 to 25%, 7% jumps, 4 holds per 100 steps, a new rhythm in most bars | The same mix in every level 10, see "Rocking, and turning" in the skill |
+| I don't think lyrically inspired steps matter much compared to energy and musical notes and tempo (January 2027) | Ideas that act out a line of the words | The music decides; an idea from the words only where it also fits the sound |
 | I don't want them all with the same patterns | Charts made by one script | Ideas drawn per song, and `repeats.py` before a song is done |
 
 ## What we learned while writing

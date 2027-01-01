@@ -3,9 +3,11 @@
 One bar is 16 places, one for each 16th note. Spaces are only for the eye; write four groups of four.
   .  nothing     L D U R  an arrow     [LR]  a jump     l d u r  a hold until just before the next step     l6  a hold of six 16ths
      [lr]4  both held for four 16ths    A line with # is a remark. Bars are separated by | or a new line.
+  A bar written as four groups, one for each beat, may have beats of 3 (triplets), 6 (24ths) or 8 places (32nds):  L.D. LRUDLR [LR]... D...
   L.D. U.R. [LR]... l6.U.      m('...') swaps left and right, v('...') swaps up and down, for a phrase that comes back changed.
 """
 import re
+from fractions import Fraction
 from steps import Row, notes
 
 TOKEN = re.compile(r'\[([LDUR]{2,3}|[ldur]{2})\](\d*)|([ldur])(\d*)|([LDUR.])')
@@ -15,6 +17,7 @@ def m(t): return t.translate(str.maketrans('LRlr', 'RLrl'))
 def v(t): return t.translate(str.maketrans('UDud', 'DUdu'))
 
 
+def _places(w): return len(re.sub(r'\[[^\]]*\]', 'x', re.sub(r'\d', '', w)))
 def bars(text): return [b.strip() for line in text.split('\n') for b in line.split('#')[0].split('|') if b.strip()]
 
 
@@ -22,21 +25,24 @@ def rows(text, first=0):
     """Written steps -> rows with arrows. first: the slot (16th) of the first bar."""
     out = []; open_ = []; wrong = []
     for n, bar in enumerate(bars(text)):
-        s = bar.replace(' ', ''); i = k = 0
-        while i < len(s):
-            t = TOKEN.match(s, i)
-            if not t: wrong.append(f'bar {n}: cannot read "{s[i:]}"'); k = 16; break
-            i = t.end(); a = t[1] or t[3] or t[5]
-            if a != '.':
-                r = Row(first + 16 * n + k, ''.join(sorted(a.upper(), key='LDUR'.index)))
-                if a.islower():
-                    if t[2] or t[4]: r.hold = int(t[2] or t[4])
-                    else: open_.append(len(out))
-                out.append(r)
-            k += 1
-        if k != 16: wrong.append(f'bar {n} has {k} places: {bar}')
+        beats = bar.split(); wide = [_places(w) for w in beats]
+        if len(beats) != 4 or sum(wide) == 16: beats = [bar.replace(' ', '')]; wide = [16]   # the usual bar of 16ths
+        for g, (w, places) in enumerate(zip(beats, wide)):
+            i = k = 0; size = Fraction(16 // len(beats), places if places in (3, 4, 6, 8, 16) else 4)
+            while i < len(w):
+                t = TOKEN.match(w, i)
+                if not t: wrong.append(f'bar {n}: cannot read "{w[i:]}"'); break
+                i = t.end(); a = t[1] or t[3] or t[5]
+                if a != '.':
+                    at = first + 16 * n + 4 * g + k * size; r = Row(int(at) if at.denominator == 1 else at, ''.join(sorted(a.upper(), key='LDUR'.index)))
+                    if a.islower():
+                        if t[2] or t[4]: r.hold = int(t[2] or t[4])
+                        else: open_.append(len(out))
+                    out.append(r)
+                k += 1
+            if k not in ((16,) if len(beats) == 1 else (3, 4, 6, 8)): wrong.append(f'bar {n} has {k} places: {bar}')
     assert not wrong, '\n'.join(wrong)
-    for i in open_: out[i].hold = max(1, (out[i + 1].slot if i + 1 < len(out) else out[i].slot + 10) - out[i].slot - 2)
+    for i in open_: out[i].hold = max(1, int((out[i + 1].slot if i + 1 < len(out) else out[i].slot + 10) - out[i].slot) - 2)
     return out
 
 

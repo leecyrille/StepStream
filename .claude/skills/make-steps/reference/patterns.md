@@ -69,3 +69,5 @@ Measured on the same packs with the audio (1,433 charts):
 - Bars with more going on get more steps, but only loosely.
 - The direction of a melody and the direction of the arrows are unrelated (51%), and so are repeated notes and repeated arrows. If you use such a link, it is your
   idea, and players can feel it because most charts don't have it.
+
+What changes from 11 up, and how slow songs get there, is in [hard.md](hard.md).

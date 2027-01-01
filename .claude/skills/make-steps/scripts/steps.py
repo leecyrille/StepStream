@@ -3,7 +3,7 @@ PAN = 'LDUR'
 
 
 class Row:
-    """slot: 16ths from the start. arrows: such as 'L' or 'LR'. hold: length in 16ths or 0."""
+    """slot: 16ths from the start, a Fraction for finer steps. arrows: such as 'L' or 'LR'. hold: length in 16ths or 0."""
     __slots__ = ('slot', 'arrows', 'hold')
     def __init__(self, slot, arrows, hold=0): self.slot, self.arrows, self.hold = slot, arrows, hold
 
@@ -26,17 +26,16 @@ def check(rows, sec, rating=8):
 
 
 def notes(rows, last_slot):
-    """The text of #NOTES: 16 lines a bar, fewer where a bar needs no more."""
-    n = last_slot // 16 + 1; g = [['0'] * 4 for _ in range(16 * n)]
+    """The text of #NOTES: 16 lines a bar, fewer where a bar needs no more, more where it has 24ths, 32nds or triplets."""
+    from fractions import Fraction
+    n = int(last_slot) // 16 + 1; at = [{} for _ in range(n)]; held = {}
+    def mark(slot, a, x): b = at[int(slot) // 16].setdefault(Fraction(slot) % 16, {}); assert a not in b, f'bar {int(slot) // 16}, 16th {float(slot % 16):g}: {a} twice'; b[a] = x
     for r in rows:
         for a in r.arrows:
-            c = PAN.index(a); assert g[r.slot][c] == '0', f'bar {r.slot // 16}, 16th {r.slot % 16}: {a} is still held'; g[r.slot][c] = '2' if r.hold else '1'
-            for k in range(r.slot + 1, r.slot + r.hold + 1): assert g[k][c] == '0'; g[k][c] = 'h'
-            if r.hold: g[r.slot + r.hold][c] = '3'
+            assert held.get(a, -1) < r.slot, f'bar {int(r.slot) // 16}, 16th {float(r.slot % 16):g}: {a} is still held'; mark(r.slot, a, '2' if r.hold else '1')
+            if r.hold: held[a] = r.slot + r.hold; mark(held[a], a, '3')
     out = []
-    for m in range(n):
-        b = [''.join(x).replace('h', '0') for x in g[16 * m:16 * m + 16]]
-        for d in (4, 2):
-            if all(x == '0000' for i, x in enumerate(b) if i % d): b = b[::d]; break
-        out.append('\n'.join(b))
+    for b in at:
+        d = next(d for d in (4, 8, 16, 12, 24, 32, 48, 96, 192) if all((s * d / 16).denominator == 1 for s in b))
+        out.append('\n'.join(''.join(b.get(Fraction(16 * k, d), {}).get(a, '0') for a in PAN) for k in range(d)))
     return '\n,\n'.join(out)

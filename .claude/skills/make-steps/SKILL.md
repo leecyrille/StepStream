@@ -18,10 +18,12 @@ What good steps do:
 
 1. **Listen.** `python3 scripts/listen.py song.ogg` (needs ffmpeg and numpy) finds the beats (`E0`, the tempo map) and prints for each bar how strong the bass,
    snare/hats and voices/synths attack on each 16th. Check the fit line before anything else: steps on a wrong beat map are worthless. Where the
-   music has no beat, use `--attacks` and pin the beats by hand. Get the lyrics or the story if there is one.
-2. **Map it.** Write down the sections with their first bar, what leads in each, how strong it is from 1 to 5, and the special moments: stops, drops, hits, a
-   line of the words you could act out. The strongest section gets the most steps, and the strongest one is rarely the first chorus.
-3. **Find this song's ideas.** Look at the music first: a rhythm in the riff, an echo, a word, a sound. Then run `python3 scripts/ideas.py`, which draws a few cards
+   music has no beat, use `--attacks` and pin the beats by hand. The lyrics or the story help to find the sections, no more than that.
+2. **Map it.** Write down the sections with their first bar, what leads in each, how strong it is from 1 to 5, and the special moments: stops, drops, hits,
+   fills. The strongest section gets the most steps, and the strongest one is rarely the first chorus.
+3. **Find this song's ideas.** They come from the music, in this order: how much energy a part has, the notes of the riff or
+   the voice (their rhythm, up and down, held or short), the tempo. Acting out a line of the words is a garnish: fine where it costs nothing, never where it
+   leaves out a strong sound or thins a busy part. Then run `python3 scripts/ideas.py`, which draws a few cards
    at random, and see which of them the song can carry. The draw is there because left alone you will write the same chart every time. Read
    [reference/songbook.md](reference/songbook.md) and don't take an idea that a recent song already owns. Write your choice down in the song's script.
 4. **Write the level you know best first** (usually Hard or Expert), section by section, in the notation of `scripts/compose.py`:
@@ -39,6 +41,8 @@ What good steps do:
    streams. Too high: look for the one spot that does it. Never add awkwardness to raise a number.
 7. **The other levels.** Write each one anew from the same ideas. An easier level is not the hard one with holes: it plays the main beats of the same phrase.
 8. **Finish.** Run the game's song timing check on the result, play it or have it played, and put what you learned in the songbook.
+
+**Levels from 11 to 13**: read [reference/hard.md](reference/hard.md) first. They are not a 10 with more streams: quicker short bursts, no idle verses, chains of jumps among the 8ths, and the song's 9 or 10 as the skeleton.
 
 A **workout version** (simple streams, the "StepStream Workout" pack) has rules of its own: [reference/workout.md](reference/workout.md).
 
@@ -64,7 +68,7 @@ Our old ones did it the other way round: 50 to 65% on all four, none rocking. So
 ## Jumps
 
 - A jump needs room before it: a quarter note is right, an 8th at 130 BPM or slower is the least. No jump inside a run with steps closer than 0.225 s below rating 11,
-  and one straight off such a run only as the last hit of a section.
+  and one straight off such a run only as the last hit of a section. From 11 up jumps may follow each other on 8ths, best with one arrow staying, but still never between two 16ths.
 - No room before a jump you want? Take out the step before it, not the jump. The small breath makes the hit land harder. The easiest way: let the bar before end on `x...`.
 - Don't step on an arrow of the jump right after it, and don't jump twice within a beat at speed.
 - Put them where a dancer would stamp: claps on 2 and 4, the hit after a stop, a shouted word. Beat 1 of every bar is the lazy place. Use all six pairs.
