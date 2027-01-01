@@ -27,9 +27,13 @@ What good steps do:
 4. **Write the level you know best first** (usually Hard or Expert), section by section, in the notation of `scripts/compose.py`:
    `L.D. U.R. [LR]... l6...` is one bar of sixteen 16ths. Print the matching bars from step 1 next to you while you write.
    Use the numbers in [reference/patterns.md](reference/patterns.md) for the speed and the amount of everything.
+   Do each section in two passes: **first the rhythm** (`x` a step, `J` a jump, `h4` a hold), **then the arrows**. Worked out together, the feet win and the music
+   loses. `python3 scripts/strong.py song.ssc song.ogg --steps 8` marks the strongest places of every bar in this notation: sit on most of them, leave some out, add
+   a few for the shape. Decide beforehand how many steps, jumps and holds the section gets, then count them.
 5. **Review and rewrite.** `python3 scripts/review.py song.ssc song.ogg --level Hard` lists awkward spots, crossovers, loud beats without a step, the strongest
    8ths you skipped and numbers far from official charts. `python3 scripts/repeats.py song.ssc other1.ssc other2.ssc ...` shows phrases shared with
-   other songs. Expect three or four rounds. Fix every awkward spot; treat the rest as questions.
+   other songs. `python3 scripts/strong.py song.ssc song.ogg --level Hard` says how well the steps sit on the sounds inside each bar: our songs have 70 to 87%; well
+   below that, look again. `python3 scripts/fixfeet.py song.ssc --level Hard` shows the fewest arrows to change where the feet can't take turns. Expect three or four rounds. Fix every awkward spot; treat the rest as questions.
 6. **Rate it.** `cargo run --release -p stepcraft-chart --example rate_dump -- out.csv FOLDER`, column `overall`. Too low: add steps on sounds you skipped, or longer
    streams. Too high: look for the one spot that does it. Never add awkwardness to raise a number.
 7. **The other levels.** Write each one anew from the same ideas. An easier level is not the hard one with holes: it plays the main beats of the same phrase.
