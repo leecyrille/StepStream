@@ -47,7 +47,7 @@ use crate::{ConfigError, ConfigStore, Result};
 /// Bundle format written by this version. Newer bundles are refused.
 pub const FORMAT_VERSION: u32 = 1;
 /// Chart file extensions that mark a folder as a song.
-pub const CHART_EXTENSIONS: [&str; 2] = ["sm", "ssc"];
+pub const CHART_EXTENSIONS: [&str; 4] = ["sm", "ssc", "sma", "dwi"];
 
 /// `manifest.json`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -148,7 +148,7 @@ fn sha256(bytes: &[u8]) -> String {
     hex(&Sha256::digest(bytes))
 }
 
-/// Is `dir` a song folder (contains a .sm or .ssc file)?
+/// Is `dir` a song folder (contains a step file)?
 pub fn is_song_dir(dir: &Path) -> bool {
     fs::read_dir(dir)
         .map(|rd| rd.flatten().any(|e| is_chart_file(&e.path())))

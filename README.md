@@ -502,7 +502,7 @@ How others do it:
 - **Songs at your level.** Each preset has a min / favourite / max difficulty. The wheel shows the songs in your range and picks your chart for you.
 - **Pads that stay put.** Dance pads are tied to their USB VID/PID, Xbox controllers keep their own slots, and the keyboard always works. Unplugging something never shuffles the players.
 - **1 to 4 players**, singles and doubles, each with their own speed, difficulty and colour.
-- **Reads what you already have:** StepMania 5, ITGmania and OutFox song folders (`.sm` and `.ssc`), note skins, judgment graphics, fonts and backgrounds.
+- **Reads what you already have:** dance song packs for StepMania, ITGmania, OutFox and Dance With Intensity (`.ssc`, `.sm`, `.sma` and `.dwi`, with music in OGG, MP3, Opus, WAV, FLAC, M4A, AAC or AIFF), note skins, judgment graphics, fonts and backgrounds.
 - **Songs from anywhere:** pick folders with a pad, mouse or keyboard, on this computer, a USB stick or another computer on your network.
 - **Looks good:** a live projectM visualizer (MilkDrop, the classic from Winamp) behind everything, song videos, whole-song previews, an attract mode that plays your most played songs when nobody is there, and a clean neon theme where every colour can be changed.
 - **Cabinet lights:** StepMania's SextetStream (file, pipe or serial), WLED and E1.31 / sACN.
@@ -569,7 +569,7 @@ Lee, is a long-time fan of StepMania and OutFox and has been playing StepMania s
 2006. StepStream wouldn't exist without them.
 
 **StepMania 5** (MIT, [stepmania/stepmania](https://github.com/stepmania/stepmania)), by the StepMania team:
-- The simfile format and its parsing rules (`.sm` / `.ssc`, the MSD tokenizer), timing data (BPM changes, stops, delays, warps, fakes), judging, hold and roll rules, the StepMania step timing, mines and the "Normal" life bar all follow StepMania 5's behaviour.
+- The simfile format and its parsing rules (`.ssc`, `.sm`, `.sma` and `.dwi`, the MSD tokenizer), timing data (BPM changes, stops, delays, warps, fakes), judging, hold and roll rules, the StepMania step timing, mines and the "Normal" life bar all follow StepMania 5's behaviour.
 - The SextetStream lights encoding is ported from StepMania 5 (code by Peter S. May; licence in [NOTICE](NOTICE)).
 - The modifiers (Turn, Remove, Insert, Accel, Drunk, Tornado, Hidden, Reverse, Hallway and the rest) are ported from StepMania 5's NoteDataUtil and ArrowEffects (Chris Danford, Glenn Maynard; licence in [NOTICE](NOTICE)).
 - Note skin, song folder and theme-part layouts, quantization colours, the global offset convention and banner fallbacks match StepMania so existing content just works.
@@ -956,7 +956,7 @@ a simfile names none. In songs the background is darkened by a tone map driven b
 the preset's background brightness (new presets default to 45%).
 
 Audio: OGG Vorbis/Opus, MP3, MP1/MP2, FLAC, WAV, AIFF, CAF, M4A (AAC/ALAC) and
-WebM/MKV. Opus uses libopus, built from source (needs CMake, like SDL3); it is the default
+WebM/MKV. MP3s start where StepMania starts them, so steps made there are in time. Opus uses libopus, built from source (needs CMake, like SDL3); it is the default
 `opus` feature, so `--no-default-features --features bundled` builds without it.
 
 ## Layout

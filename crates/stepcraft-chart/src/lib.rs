@@ -1,4 +1,4 @@
-//! stepcraft-chart: StepMania `.sm` / `.ssc` parsing, timing data and notes.
+//! stepcraft-chart: step files (`.ssc`, `.sm`, `.sma`, `.dwi`), timing data and notes.
 //! See docs/SPEC.md.
 //!
 //! Parsing works on `&str` without touching the file system
@@ -9,12 +9,14 @@
 //! rows-per-beat note grid, difficulty name aliases, and timing semantics for
 //! stops, delays and warps.
 
+mod dwi;
 mod error;
 mod hash;
 pub mod msd;
 mod notes;
 pub mod rating;
 pub mod scan;
+mod sma;
 mod song;
 mod timing;
 

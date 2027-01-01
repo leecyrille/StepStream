@@ -6,7 +6,7 @@
 //! - Videos are stripped (leaving a still image in their place) or re-encoded
 //!   to H.264 for low-end devices or AV1 for PCs.
 //! - Images become WebP.
-//! - `.sm` and `.ssc` files are rewritten to point at the new files.
+//! - Step files (`.sm`, `.ssc`, `.sma`, `.dwi`) are rewritten to point at the new files.
 //!
 //! The input is never modified: everything goes to a new output folder.
 //! FFmpeg does the encoding as an external program (see [`ffmpeg`]).
@@ -170,7 +170,7 @@ pub fn classify(path: &Path) -> Kind {
         "avi" | "mp4" | "m4v" | "mpg" | "mpeg" | "mkv" | "webm" | "wmv" | "flv" | "mov" | "f4v"
         | "ogv" => Kind::Video,
         "png" | "jpg" | "jpeg" | "bmp" | "tga" => Kind::Image,
-        "sm" | "ssc" => Kind::Simfile,
+        "sm" | "ssc" | "sma" | "dwi" => Kind::Simfile,
         _ => Kind::Other,
     }
 }
@@ -296,7 +296,7 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
     Ok(())
 }
 
-/// Text files scanned for media names. `.sm`/`.ssc` are rewritten instead,
+/// Text files scanned for media names. Step files are rewritten instead,
 /// and readme/licence text is ignored.
 fn is_scanned_text(path: &Path) -> bool {
     let ext = path
@@ -397,7 +397,7 @@ struct Job {
     is_music: bool,
 }
 
-/// Finds each simfile's music: its `#MUSIC`, or else the only audio file in
+/// Finds each simfile's music: its `#MUSIC` (`#FILE` in a `.dwi`), or else the only audio file in
 /// its folder (which is what StepMania falls back to).
 fn find_music(input: &Path, files: &[PathBuf]) -> HashMap<PathBuf, String> {
     let mut music = HashMap::new();
@@ -408,7 +408,8 @@ fn find_music(input: &Path, files: &[PathBuf]) -> HashMap<PathBuf, String> {
         };
         let mut found = false;
         for t in simfile::tags(&data) {
-            if data[t.name.clone()].eq_ignore_ascii_case(b"MUSIC") {
+            let name = &data[t.name.clone()];
+            if name.eq_ignore_ascii_case(b"MUSIC") || name.eq_ignore_ascii_case(b"FILE") {
                 let v = String::from_utf8_lossy(&data[t.value.clone()])
                     .trim()
                     .replace('\\', "/");
@@ -512,7 +513,7 @@ pub fn optimize_with_cancel(
     let mut files = Vec::new();
     walk(&input, &input, &mut files)?;
 
-    // Files named by anything other than a .sm/.ssc (Lua, XML, BMS and
+    // Files named by anything other than a step file (Lua, XML, BMS and
     // other chart formats) cannot be renamed safely, so they are kept.
     let protected = find_mentioned(&input, &files);
     let music = find_music(&input, &files);
