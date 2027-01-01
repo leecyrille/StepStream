@@ -499,6 +499,8 @@ pub struct GameplayScreen {
     /// How much brighter a dark preset of the song's makes the visualizer
     /// now (eased, 1 = not).
     bg_light: f32,
+    /// How far the one-player graphs have made way for a scene (0 = not, 1 = gone).
+    clear_view: f32,
     banner: Option<(TextureId, [u32; 2])>,
     /// The banner as the results show it, decoded as the song ends.
     results_banner: Option<stepcraft_render::Image>,
@@ -546,6 +548,9 @@ const CUE_LEAD: f64 = 0.5;
 /// How fast the background takes on the light such a preset asks for (1/s):
 /// nearly there when the preset is.
 const LIGHT_EASE: f64 = 3.0;
+/// How long the one-player graphs take to make way for a scene of the song's,
+/// and to come back.
+const CLEAR_SECONDS: f64 = 0.9;
 
 /// How long after a song its results are written: once their screen is open,
 /// which on a Raspberry Pi reads parts of the program from the same card.
@@ -1201,6 +1206,7 @@ impl GameplayScreen {
             video_waits,
             bg_brightness: preset.background_brightness,
             bg_light: 1.0,
+            clear_view: 0.0,
             banner: None,
             results_banner: None,
             start_logged: false,
@@ -2187,7 +2193,11 @@ impl GameplayScreen {
                 ctx.update_visualizer_cued(r, cue, next, self.presets.clone());
             }
             let k = 1.0 - (-ctx.dt * LIGHT_EASE).exp();
-            self.bg_light += (ctx.visualizer.light() - self.bg_light) * k as f32;
+            let asks = ctx.visualizer.in_songs();
+            self.bg_light += (asks.light - self.bg_light) * k as f32;
+            let step = (ctx.dt / CLEAR_SECONDS) as f32;
+            let to = f32::from(u8::from(asks.clear_view));
+            self.clear_view += (to - self.clear_view).clamp(-step, step);
         }
         let next = self.step(ctx, inputs, r);
         self.send_signals(ctx);

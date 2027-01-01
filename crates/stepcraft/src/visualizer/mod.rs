@@ -295,12 +295,12 @@ impl Visualizer {
         (!c.is_empty()).then_some(c)
     }
 
-    /// How much brighter than others the preset showing now wants to be
-    /// behind a song's notes (1 for nearly all, see [`presets::light_of`]).
-    pub fn light(&self) -> f32 {
+    /// What the preset showing now asks of a song's screen: to be brighter
+    /// than others behind the notes, or a clear view.
+    pub fn in_songs(&self) -> presets::InSongs {
         match &self.state {
-            State::Live(live) => live.shared.light(),
-            _ => 1.0,
+            State::Live(live) => live.shared.in_songs(),
+            _ => presets::InSongs::USUAL,
         }
     }
 

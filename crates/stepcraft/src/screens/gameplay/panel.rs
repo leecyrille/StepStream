@@ -4,7 +4,7 @@
 //! time scale, so a miss line runs down through what it cost.
 
 use stepcraft_gameplay::{TapJudgment, TimingWindows};
-use stepcraft_render::{Align, Color, Frame, Rect};
+use stepcraft_render::{Align, Color, Fade, Frame, Rect};
 
 use super::pictures::Picture;
 use super::{money, windows_from, GameplayScreen, Player, BAR, LIFE_SAMPLE};
@@ -247,6 +247,18 @@ fn verdict(offsets: &[f32]) -> Option<String> {
 pub(super) fn warm(frame: &mut Frame<'_>, font: stepcraft_render::FontId) {
     let white = Color::WHITE;
     ui::Neon::new(VERDICT_PX, white, white).warm(frame, font, "0123456789 MSLATERYONI");
+}
+
+/// The edge everything below the header fades out towards when the graphs have
+/// gone `gone` (0..1) of the way: up from below the screen to the header.
+fn clearing(gone: f32) -> Option<Fade> {
+    const EDGE: f32 = 110.0;
+    let k = gone * gone * (3.0 - 2.0 * gone);
+    let to = (H + EDGE) * (1.0 - k) + TOP * k;
+    (gone > 0.0).then_some(Fade {
+        from: to - EDGE,
+        to,
+    })
 }
 
 /// White at `a`: the rows' and strips' backgrounds.
@@ -544,8 +556,11 @@ impl Graphs<'_> {
 }
 
 impl GameplayScreen {
-    /// 1P: everything right of the field.
+    /// 1P: everything right of the field. For a scene that asks for a clear
+    /// view, all below the header runs off the screen, and back after it.
     pub(super) fn draw_solo_panel(&self, ctx: &Ctx, frame: &mut Frame<'_>, pl: &Player) {
+        let fade = clearing(self.clear_view);
+        frame.set_fade(fade);
         // Fades in from the field to an even dark.
         for k in 0..12 {
             let x = X0 - 48.0 + k as f32 * 4.0;
@@ -556,10 +571,13 @@ impl GameplayScreen {
             Rect::new(X0, BAR, W - X0, H - BAR),
             Color::BLACK.with_alpha(SHADE),
         );
+        if self.clear_view < 1.0 {
+            self.panel_steps(ctx, frame, pl);
+            self.panel_graphs(ctx, frame, pl);
+            self.panel_foot(ctx, frame, pl);
+        }
+        frame.set_fade(None);
         self.panel_header(ctx, frame, pl);
-        self.panel_steps(ctx, frame, pl);
-        self.panel_graphs(ctx, frame, pl);
-        self.panel_foot(ctx, frame, pl);
     }
 
     /// The song and its ratings, then the player and how they are doing.
@@ -953,6 +971,20 @@ mod tests {
         assert_eq!(verdict(&[0.4, -0.2]).as_deref(), Some("ON TIME"));
         assert_eq!(verdict(&[5.0, 7.0]).as_deref(), Some("6 MS LATE"));
         assert_eq!(verdict(&[-14.0]).as_deref(), Some("14 MS EARLY"));
+    }
+
+    #[test]
+    fn the_graphs_make_way_up_to_the_header_and_come_back() {
+        assert_eq!(clearing(0.0), None);
+        // It starts unseen, below the screen.
+        assert!(clearing(1e-3).unwrap().from > H - 1.0);
+        assert_eq!(clearing(1.0).unwrap().to, TOP);
+        let mut last = f32::MAX;
+        for k in 1..=20 {
+            let f = clearing(k as f32 / 20.0).unwrap();
+            assert!(f.to < last && f.from < f.to);
+            last = f.to;
+        }
     }
 
     #[test]

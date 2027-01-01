@@ -1772,6 +1772,11 @@ between:
   it when this one's part ends): a few frames of it go all the way to the screen's texture unseen, at the size it will be shown
   at. It is timed there first, a few
   frames at the smallest size it may get, then a size up as long as it fits, so nobody sees it change size and a GPU it is far too heavy for hardly notices. So nothing is left to load or make on the beat. That moment used to drop 2 to 4 frames at 144 Hz.
+- **A scene can ask for a clear view**, with `// Clear view in songs: yes` in its file: while it shows, everything below the
+  header of the one-player panel (judgments, graphs, score, and the shade behind them) runs off the screen in 0.9 s, and
+  comes back when the next entry starts. The lanes, the life bar, the percentage and the header stay, and nothing stops
+  counting. Made for the Cthulhu fight (Lee, Dec 31: "we can see his full body and he is fighting the ship"), of which the
+  panel hid nearly all. The 2P table and the 3P and 4P bars stay. Code: `clearing` in `screens/gameplay/panel.rs`.
 - Our own presets are in `assets/visualizer/presets` (MIT, made for the game), and only show when a song asks:
   **Train** (a steam engine at full speed under a neon sky) and **Train tunnel** (the same engine in a tunnel of
   lights). Lee, Dec 26, on the first, flat drawing: "looks lame". So both are 3D scenes: the camera cuts on a
@@ -1789,6 +1794,9 @@ between:
   On an Intel HD 630 at 1080p a frame takes 26 ms (Cthulhu) and 18 ms (Black ship) against 61 ms for Train; at 540p 13, 13 and 19 ms
   (Dec 28, the presets alone, before both were made a little brighter; the smoke over the ship, added after, costs about
   6% more in a software renderer and wasn't measured on that chip).
+- That song also brings one of its own, **Cthulhu fights the ship**, in its folder (stepstream-songs), for the 26 s from
+  "the chant" to "the sea took the city" (Lee, Dec 31: "a super dramatic scene ... where the Cthulhu is bursting up and
+  we can see his full body and he is fighting the ship"). It plays to the right of a single player's lanes.
 - **The dragon of Beowulf's Last Fight** comes with the song, not with the game: `Dragon wakes`, `Dragon fight`, `Dragon falls`
   and two pictures in `textures` are in the song's folder in `leecyrille/stepstream-songs`, and again in the workout version's. The
   pictures were made with Suno, so they can't be in this MIT repository. Lee, Dec 28 and 29: a dragon that attacks and blows fire,

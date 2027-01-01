@@ -352,8 +352,31 @@ pub fn texture_dirs(dirs: &[PathBuf], song: Option<&Path>) -> Vec<PathBuf> {
 /// A preset made for a song may be so dark that nothing is left of it at the
 /// brightness of the others. It then says how many times brighter it wants to
 /// be, in a comment: `// Light in songs: 2.2` (1 to [`LIGHT_MOST`]).
-pub fn light_of(path: &Path) -> f32 {
-    std::fs::read(path).map_or(1.0, |b| light_in(&String::from_utf8_lossy(&b)))
+///
+/// One that is a scene to look at can also ask for a clear view of it, with
+/// `// Clear view in songs: yes`: the one-player graphs go away while it shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct InSongs {
+    pub light: f32,
+    pub clear_view: bool,
+}
+
+impl InSongs {
+    /// A preset that asks for nothing, as nearly all do.
+    pub const USUAL: InSongs = InSongs {
+        light: 1.0,
+        clear_view: false,
+    };
+
+    pub fn of(path: &Path) -> Self {
+        std::fs::read(path).map_or(Self::USUAL, |b| {
+            let milk = String::from_utf8_lossy(&b);
+            InSongs {
+                light: light_in(&milk),
+                clear_view: clear_view_in(&milk),
+            }
+        })
+    }
 }
 
 /// The most a preset can ask for: a bright one would drown the notes.
@@ -365,6 +388,12 @@ fn light_in(milk: &str) -> f32 {
         .and_then(|v| v.trim().parse::<f32>().ok())
         .filter(|v| v.is_finite())
         .map_or(1.0, |v| v.clamp(1.0, LIGHT_MOST))
+}
+
+fn clear_view_in(milk: &str) -> bool {
+    milk.lines()
+        .find_map(|l| l.trim().strip_prefix("// Clear view in songs:"))
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("yes"))
 }
 
 fn folders_with_images(dirs: &[PathBuf]) -> Vec<PathBuf> {
@@ -633,9 +662,21 @@ mod tests {
         assert_eq!(light_in("// Light in songs: lots"), 1.0);
         assert_eq!(light_in("zoom=1"), 1.0);
         let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/visualizer/presets");
-        assert!(light_of(&shipped.join("Black ship.milk")) > 1.5);
-        assert!(light_of(&shipped.join("Cthulhu.milk")) > 1.0);
-        assert_eq!(light_of(&shipped.join("Train.milk")), 1.0);
+        assert!(InSongs::of(&shipped.join("Black ship.milk")).light > 1.5);
+        assert!(InSongs::of(&shipped.join("Cthulhu.milk")).light > 1.0);
+        assert_eq!(InSongs::of(&shipped.join("Train.milk")), InSongs::USUAL);
+        assert_eq!(InSongs::of(&shipped.join("none.milk")), InSongs::USUAL);
+    }
+
+    #[test]
+    fn a_scene_asks_for_a_clear_view() {
+        assert!(clear_view_in(
+            "[preset00]\r\n// Clear view in songs: yes\r\nzoom=1\r\n"
+        ));
+        assert!(clear_view_in("// Clear view in songs: Yes"));
+        assert!(!clear_view_in("// Clear view in songs: no"));
+        assert!(!clear_view_in("// Clear view in songs:"));
+        assert!(!clear_view_in("zoom=1"));
     }
 
     #[test]
