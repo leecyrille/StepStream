@@ -105,9 +105,9 @@ so it can update.
 ### Songs
 
 The download comes with the **StepStream Song Pack**: original songs by PactoTech, made with
-Suno. Every song has five levels from Beginner to Expert, and at least one harder one called
-Expert+, rated 9 or 10. Five songs have a second Expert+ for very strong players: Boots of the
-Damned 11, Fast Dark Socks 11, Useful Engine 11, Beowulf's Last Fight 12 and Trial by Arrow 13.
+Suno. Every song has five levels from Beginner to Expert, and at least three harder ones called
+Expert+: one rated 9 or 10, then an 11 and a 12. Five songs also have a 13: Beowulf's Last Fight, Boots
+of the Damned, Fast Dark Socks, Just Behind You and Trial by Arrow.
 We're looking for feedback on steps rated above 10: [tell us how they feel](https://github.com/leecyrille/StepStream/issues).
 
 | Song | Style | Length |
