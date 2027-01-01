@@ -54,3 +54,6 @@ Official In The Groove and Dance Dance Revolution single charts, sorted by the g
 - In a long even run a simple check keeps the feet right. If the left foot starts a bar, every odd place may be L, D or U and every even place R, D or U. Groups of four, six and eight keep the order; a group of three or five turns it over.
 - Groups finer than 16ths are written by the beat: a beat of six places (`LRUDLR`) is 24ths, of eight is 32nds, of three is triplets. See `compose.py`. `fixfeet.py`, `strong.py` and parts of `review.py` still think in 16ths, so check the finer groups by eye.
 - Our first 12 at 138 BPM was mostly full bars of 16ths: 12.3, and 26% of its phrases were repeats. With holes and groups of six 24ths in their place it had fewer steps, 12.5, and 13% repeats.
+- **Don't let every quick group be a trill.** In our first draft of 36 levels nearly every beat of 24ths was `LRLRLR` or `DUDUDU`: two songs shared 5% of their phrases on average and up to 26%, and a quarter of the groups of four
+  went back and forth (official 9%). Giving each song two or three figures of its own for those beats, another pair in every section, with a plain trill every third time, brought that to 1.7% and 15%, at the same rating.
+- Official charts go to a third and fourth arrow more than ours still do. When in doubt, turn instead of trilling.

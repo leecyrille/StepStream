@@ -29,7 +29,8 @@ This is what we have used ourselves:
 
 | Steps | Agent | Effort |
 |---|---|---|
-| The five levels rated 11 to 13 | Claude Code, Claude Opus 5.6 | Medium |
+| Five levels rated 11 to 13 (December 2026) | Claude Code, Claude Opus 5.6 | Medium |
+| The other 36 levels rated 11 to 13 (January 2027) | Claude Code, Claude Opus 5.6 | Not noted |
 | Workout versions of our songs | Claude Code, Claude Opus 5.6 | High |
 | The other levels of our eighteen songs, 108 levels | Claude Code, Claude Opus 5.6 | Not noted |
 

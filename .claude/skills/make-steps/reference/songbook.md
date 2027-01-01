@@ -34,6 +34,10 @@ Take none of a recent song's ideas for the next one.
   - **Fast Dark Socks 11** (10.9): rolls of three arrows against the beat (`LDU RDU`), later with a jump on every third step.
   - **Useful Engine 11** (10.7): the only one that is mostly plain streams: two arrows go round like a wheel, then one foot shifts. Jump hits in 3-3-2.
 
+- **Expert+ 11, 12 and 13 for the whole pack** (January 2027, 36 levels, written after the study in [hard.md](hard.md)). Every song has an 11 and a 12; Beowulf's Last Fight, Boots of the Damned,
+  Fast Dark Socks, Just Behind You and Trial by Arrow have a 13. Each keeps its song's idea from above and adds quick figures (six steps a beat below about 150 BPM, threes and fives of 16ths above) that only this song has:
+  stairs (`LDURUR`, `LUDRLR`) in A Slow Descent, creeping (`LRLUDR`) in Sinister Steps, an escalator (`LDURUR`, `LDUDUR`) in Sir, wheel rods (`LRLDLR`, `LDLRLR`) in Useful Engine, waves (`LULUDR`) in The Water's Fine,
+  the bow, half trills at 98 BPM and 32nds on the 12, in Erich Zann.
 - **StepStream Workout** (all eighteen songs, four levels each, since December 2026, written by hand with `cues.py`). One idea a song: Sinister Steps, one foot stays home and the other creeps;
   Trial by Arrow, a nailed arrow and volleys of four; Fast Dark Socks, rolls of three; Boots of the Damned, a left-right march; A Slow Descent, running first and walking at the end;
   Soft Shoes, the dotted-8th stutter; Objects Underfoot, a square and its mirror, 3-3-2 in the "Threes"; Useful Engine, pistons, then wheels; Backyard Zoomies, sprints and trots; Sir, an escalator, one step up a phrase;
