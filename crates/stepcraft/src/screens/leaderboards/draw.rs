@@ -234,7 +234,7 @@ impl LeaderboardsScreen {
             let ink = theme::difficulty_color(l.difficulty);
             text(frame, f.bold, &level, x, cy + 20.0, 23.0, ink, Align::Left);
             let x = x + frame.measure_text(f.bold, &level, 23.0)[0] + 16.0;
-            let more = about(song, self.sort);
+            let more = with_version(&about(song, self.sort), &l.version);
             let more = theme::fit_text(frame, f.medium, &more, 22.0, room + r.x + 24.0 - x);
             text(
                 frame,
@@ -287,7 +287,13 @@ impl LeaderboardsScreen {
             text(frame, f.xbold, l, x, cy, px, WHITE, Align::Left);
             cy += 32.0;
         }
-        let artist = theme::fit_text(frame, f.medium, &song.artist, 23.0, room);
+        // The chosen level's, once the server told; the row's until then.
+        let version = match self.board(ctx) {
+            Some(Ok(b)) => &b.version,
+            _ => &song.level.version,
+        };
+        let artist = with_version(&song.artist, version);
+        let artist = theme::fit_text(frame, f.medium, &artist, 23.0, room);
         let cy = TOP + if two { 94.0 } else { 80.0 };
         text(frame, f.medium, &artist, x, cy, 23.0, soft(), Align::Left);
 
@@ -391,13 +397,20 @@ impl LeaderboardsScreen {
             };
             frame.round_rect(b, 8.0, back);
             let cx = b.x + w * 0.5;
+            // Two of the same name say which version they are, below the number.
+            let up = if l.version.is_empty() { 0.0 } else { 1.0 };
+            if up > 0.0 {
+                let day = theme::fit_text(frame, f.medium, &l.version, 15.0, w - 6.0);
+                let y = b.y + 55.0;
+                text(frame, f.medium, &day, cx, y, 15.0, ink, Align::Center);
+            }
             let name = theme::fit_text(frame, f.semi, &l.name, 19.0, w - 10.0);
             text(
                 frame,
                 f.semi,
                 &name,
                 cx,
-                b.y + 19.0,
+                b.y + 19.0 - 5.0 * up,
                 19.0,
                 ink,
                 Align::Center,
@@ -408,8 +421,8 @@ impl LeaderboardsScreen {
                 f.xbold,
                 &meter,
                 cx,
-                b.y + 45.0,
-                29.0,
+                b.y + 45.0 - 10.0 * up,
+                29.0 - 3.0 * up,
                 ink,
                 Align::Center,
             );
@@ -626,6 +639,14 @@ fn about(song: &Song, sort: Sort) -> String {
         (Sort::Mine, _, Some(mine)) => format!("{}, {players}", percent(mine)),
         _ if song.players == 0 => song.artist.clone(),
         _ => players,
+    }
+}
+
+/// A level that is there with other steps too says which version it is.
+fn with_version(words: &str, version: &str) -> String {
+    match version {
+        "" => words.into(),
+        v => format!("{words} \u{b7} version {v}"),
     }
 }
 

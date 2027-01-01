@@ -1211,6 +1211,19 @@ songs in the song cache: they leave the wheel, the card says "N songs hidden", a
 back without being read again. A folder that opens but is suddenly empty and had songs before counts
 as gone too: that is what an unmounted drive looks like. Scores never depend on it.
 
+### Versions of a song
+A song can be here twice with other steps: an older copy of one that got new steps since, or the same song in two packs.
+Each then says which one it is (Lee, Jan 1 2027: "If multiple step files show up for the same song, we can maybe add an
+identifier like version added YYYYMMDD"). A song that is here once says nothing. Code: `versions.rs`.
+- The same song means the same title and artist (any case). Identical copies are still hidden, see above.
+- After the artist, on the wheel's row and in the details: "PactoTech · version 20270101". The day is the step file's own
+  date, in local time. The game doesn't know when a file arrived, and copying usually keeps the date.
+- When the days don't tell them apart (a whole library copied on one day), the row says the subtitle, then the pack, then
+  the folder instead; only as many of these as it takes. The details show only the day, because the rest is there already.
+- Only when another song of that name is in the list on screen: inside one pack there is usually nothing to tell apart.
+- The leaderboards, here and on the website, say it per level, with the days from the server: see
+  [ONLINE.md](ONLINE.md#versions-of-a-level).
+
 ### Folder picker
 `screens/folders.rs`. Three columns: **places** (home and its usual folders, drives, mapped or
 mounted network drives, computers on the network), the **folders** of the place that is open under a
