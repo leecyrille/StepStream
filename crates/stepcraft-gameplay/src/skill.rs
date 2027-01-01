@@ -93,6 +93,11 @@
 //! - Claude Opus 5.6, Dec 25, 2026 (Lee's ask): songs played faster than
 //!   normal count in full, not half, as the harder songs they are; slowed ones
 //!   stay at half. Reasoned, not checked against play data.
+//! - Claude Opus 5.6, Jan 1, 2027 (Lee's ask): PEAK on Results goes by how much
+//!   the player's own results vary ([`Estimate::over`], `peak_gain` in the
+//!   game), not 10 points for everyone. No number here changed. Over 99 of
+//!   Lee's keyboard plays the expected score is now off by 3.3 points on charts
+//!   under 9 and 4.7 from 9 up.
 //!
 //! These numbers are estimates, not exact rules. A significantly newer or more
 //! capable model, or anyone with a much larger set of play data, should offer
@@ -383,6 +388,11 @@ pub struct Estimate {
     pub verdicts: Vec<Verdict>,
     /// Overall after each play that counted, oldest first.
     pub history: Vec<f64>,
+    /// Per play, in the order given: its score less the one expected from
+    /// the plays before it (0-1). `None` for a fail, a song not played as it is
+    /// to the end, a play that doesn't count, and while the first
+    /// [`LEARNING_SONGS`] are being learned.
+    pub over: Vec<Option<f64>>,
 }
 
 /// Options for [`estimate`].
@@ -823,6 +833,7 @@ pub fn estimate(plays: &[SkillPlay], o: &Options) -> Estimate {
     // Residual of each play against the skill learned from the plays
     // before it (in Overall terms).
     let mut residuals: Vec<Option<f64>> = vec![None; plays.len()];
+    let mut over = residuals.clone();
     let mut learner = Learner::new(plays, o);
     for i in 0..plays.len() {
         if verdicts[i] == Verdict::Discarded {
@@ -833,6 +844,10 @@ pub fn estimate(plays: &[SkillPlay], o: &Options) -> Estimate {
         let p = &plays[i];
         let r = before.play_residual(p);
         residuals[i] = Some(r);
+        if !p.failed && !before.learning() {
+            let score = p.moments.as_ref().and_then(|m| m.score);
+            over[i] = score.map(|s| f64::from(s) - before.expected(f64::from(p.overall)));
+        }
         if counted_before < OUTLIER_AFTER || verdicts[i] != Verdict::Counted {
             learner.count(i);
             continue;
@@ -884,7 +899,13 @@ pub fn estimate(plays: &[SkillPlay], o: &Options) -> Estimate {
             }
         }
     }
+    for (o, v) in over.iter_mut().zip(&verdicts) {
+        if !matches!(v, Verdict::Counted | Verdict::Confirmed) {
+            *o = None;
+        }
+    }
     Estimate {
+        over,
         skill: learner.skill(),
         verdicts,
         history: learner.history,
@@ -924,7 +945,8 @@ mod tests {
         SkillPlay {
             moments: Some(std::sync::Arc::new(stepcraft_config::Moments {
                 moments,
-                tallies: Vec::new(),
+                score: Some(acc),
+                ..Default::default()
             })),
             ..scored(at, chart, level, acc)
         }
@@ -944,6 +966,26 @@ mod tests {
         assert!((expected_accuracy(9.0, 7.0) - 0.955).abs() < 0.01);
         assert!((expected_accuracy(9.0, 11.0) - 0.72).abs() < 0.01);
         assert!((expected_accuracy(9.0, 13.0) - 0.47).abs() < 0.02);
+    }
+
+    #[test]
+    fn results_are_held_against_what_was_expected_then() {
+        let mut plays: Vec<SkillPlay> = (0..12)
+            .map(|i| by(9.0, 0.95, 1_000_000 + i * 86_400, &format!("c{i}"), 8.5))
+            .collect();
+        plays[8].failed = true;
+        plays[9].verdict = -1;
+        let e = estimate(&plays, &opts(2_000_000));
+        let none: Vec<bool> = e.over.iter().map(Option::is_none).collect();
+        let left_out = [0, 1, 2, 3, 4, 8, 9];
+        assert!(
+            (0..12).all(|i| none[i] == left_out.contains(&i)),
+            "{none:?}"
+        );
+        // The last one as the eleven before it said.
+        let before = estimate(&plays[..11], &opts(2_000_000)).skill;
+        let over = f64::from(plays[11].accuracy) - before.expected(8.5);
+        assert!((e.over[11].unwrap() - over).abs() < 1e-9);
     }
 
     #[test]

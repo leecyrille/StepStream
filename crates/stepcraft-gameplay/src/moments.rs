@@ -58,6 +58,7 @@ pub fn measure(steps: &[Step], columns: u8) -> Moments {
     let mut out = Moments {
         moments: Vec::new(),
         tallies: abilities::tally(steps, columns),
+        score: None,
     };
     let Some(first) = steps.first() else {
         return out;

@@ -328,6 +328,9 @@ pub struct SkillChange {
     /// The accuracy expected of the player on this chart (0-1), under the
     /// timing it was played with.
     pub expected: f64,
+    /// How far over it a result is a PEAK (0-1, see
+    /// [`crate::skill::peak_gain`]).
+    pub peak_gain: f64,
     /// That timing's windows, in real time.
     pub windows: stepcraft_gameplay::TimingWindows,
     /// How this song played, per axis (Overall, Fitness, Technical): the
@@ -345,13 +348,13 @@ impl SkillChange {
     ///
     /// Below the expected score that is how many levels off it was. Above it,
     /// it goes by the percent points shown on the panel, PEAK from
-    /// [`peak_gain`] up and STRONG from half of that. Levels don't work there:
+    /// [`Self::peak_gain`] up and STRONG from half of that. Levels don't work there:
     /// near a player's top accuracy a better score hardly says "higher level",
     /// so 12 points over the expected score was no PEAK, and on easier charts
     /// not even a perfect score was.
     pub fn vs_expected(&self, actual: f64) -> f64 {
-        // A hair more, so that exactly 10 points over is 10 points.
-        let over = (actual - self.expected + 1e-9) / peak_gain(self.expected);
+        // A hair more, so that exactly the gain over is a PEAK.
+        let over = (actual - self.expected + 1e-9) / self.peak_gain;
         if over <= 0.0 {
             let actual = crate::skill::by_ruler(actual, &self.windows);
             self.before.residual(self.level, actual).min(0.0)
@@ -361,18 +364,6 @@ impl SkillChange {
             0.5 + (over - 0.5) * 2.0
         }
     }
-}
-
-/// How far over the expected score (0-1) a result is a PEAK: 10 points
-/// (Lee, Dec 26), or half of what was left to 100% where that is less.
-///
-/// Checked by Claude Opus 5.6, Dec 26, 2026, against 35 of Lee's keyboard
-/// plays (each judged from the ones before, the first 5 songs left out): the
-/// expected score was off by 5 points on average, and 2 plays were PEAKs
-/// (none before). One player's data: with a few hundred plays, look again at
-/// whether the line should tighten as a profile gets more songs.
-fn peak_gain(expected: f64) -> f64 {
-    ((1.0 - expected) * 0.5).clamp(0.01, 0.10)
 }
 
 /// Where a result `d` off (see [`SkillChange::vs_expected`]) sits on the VS
@@ -3836,8 +3827,14 @@ mod tests {
         assert_eq!(label(&[0.0, 0.0]), "0 ms");
     }
 
-    /// The verdict for `actual` where `expected` was expected (percent).
+    /// A new player's verdict for `actual` where `expected` was expected
+    /// (percent).
     fn verdict(expected: f64, actual: f64) -> usize {
+        verdict_after(&[], expected, actual)
+    }
+
+    /// The same for a player whose results were `over` the expected scores.
+    fn verdict_after(over: &[Option<f64>], expected: f64, actual: f64) -> usize {
         let before = stepcraft_gameplay::skill::Skill {
             top: 0.96,
             ..stepcraft_gameplay::skill::Skill::starting(8.2)
@@ -3853,6 +3850,7 @@ mod tests {
             held: false,
             level,
             expected: expected / 100.0,
+            peak_gain: crate::skill::peak_gain(expected / 100.0, over),
             windows: crate::moments::RULER,
             song: (0.0, 0.0, 0.0),
             history: Vec::new(),
@@ -3881,6 +3879,20 @@ mod tests {
         assert_eq!(verdict(80.0, 80.0), 2);
         assert_eq!(verdict(80.0, 73.0), 1);
         assert_eq!(verdict(80.0, 50.0), 0);
+    }
+
+    #[test]
+    fn a_practised_players_peak_is_nearer() {
+        // Around where Lee's results were on Jan 1, 2027; the play that read
+        // TYPICAL, and the full combo that read STRONG.
+        let over: Vec<Option<f64>> = (0..40)
+            .map(|i| Some(f64::from(i % 10) * 0.01 - 0.07))
+            .collect();
+        assert_eq!(verdict_after(&over, 79.4, 83.55), 4);
+        assert_eq!(verdict_after(&over, 81.4, 87.3), 4);
+        assert_eq!(verdict_after(&over, 81.4, 83.1), 3);
+        assert_eq!(verdict_after(&over, 81.4, 82.4), 2);
+        assert_eq!(verdict(79.4, 83.55), 2);
     }
 
     #[test]

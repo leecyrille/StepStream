@@ -392,7 +392,6 @@ mod tests {
     fn player(limit: f64, top: f64, plays: usize) -> Vec<Moments> {
         (0..plays)
             .map(|k| Moments {
-                moments: Vec::new(),
                 tallies: (16..=(top.log2() * 8.0) as i8)
                     .map(|bin| {
                         let x = (speed_of(bin) / limit).log2();
@@ -403,6 +402,7 @@ mod tests {
                         Tally(0, bin, 100, lost.round() as u16, 90, 90.0 * 900.0)
                     })
                     .collect(),
+                ..Moments::default()
             })
             .collect()
     }

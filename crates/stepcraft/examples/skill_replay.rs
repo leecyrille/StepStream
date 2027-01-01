@@ -8,6 +8,21 @@
 use stepcraft_config::ConfigStore;
 use stepcraft_gameplay::{abilities, skill};
 
+/// The score of the last play against the expected one, and the gain that
+/// makes a PEAK there.
+fn vs_expected(expected: f64, over: &[Option<f64>]) -> String {
+    let Some((Some(last), earlier)) = over.split_last() else {
+        return String::new();
+    };
+    let gain = stepcraft::skill::peak_gain(expected, earlier);
+    let word = match last / gain {
+        x if x >= 1.0 => "PEAK",
+        x if x > 0.5 => "STRONG",
+        _ => "",
+    };
+    format!("{:+.1} of {:.1} {word}", last * 100.0, gain * 100.0)
+}
+
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [dir, name, rest @ ..] = &args[..] else {
@@ -51,13 +66,14 @@ fn main() -> anyhow::Result<()> {
             n[hard] += 1.0;
         }
         println!(
-            "{:5.2} top {:.2} | {level:5.2} {:9} expected {expected:3.0} got {got:3.0}{} {:3} moments {}",
+            "{:5.2} top {:.2} | {level:5.2} {:9} expected {expected:3.0} got {got:3.0}{} {:3} moments {} {}",
             s.overall,
             s.top,
             s.fit(level).label(),
             if p.failed { " FAILED" } else { "       " },
             p.moments.as_ref().map_or(0, |m| m.moments.len()),
             p.chart,
+            vs_expected(s.expected(level), &skill::estimate(&plays[..=i], &o).over),
         );
     }
     println!(

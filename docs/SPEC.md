@@ -1289,9 +1289,15 @@ Built from the final Results board (Lee approved it Dec 20). Code: `screens/resu
   outside each board): VS YOUR EXPECTED (the five verdicts WEAK / SUBPAR / TYPICAL /
   STRONG / PEAK, the reached one lit, and a vertical line
   marks the exact result, stopping at the ends, Lee, Dec 25). Over the expected score
-  the percent points decide: PEAK is 10 points over (Lee, Dec 26), or half of what was
-  left to 100% where that is less (expected 90%: from 95%), and STRONG starts halfway
-  there. Under it, SUBPAR starts half a level down and WEAK a level and a half. PLAYER SKILL has
+  the percent points decide. PEAK starts where the player's own best 1 in 20 results are:
+  of their last 40 finished songs on that side, each against what was expected of them then.
+  That is never under 3 points nor over 10, and never more than half of what was left to
+  100% (expected 96%: from 98%). A new player starts at 10 points (Lee, Dec 26) and moves
+  there over 20 songs. STRONG starts halfway. (Lee, Jan 1 2027: 10 points were out of reach
+  for a practised player, "the threshold needs to be a smaller percentage". Of Lee's 86
+  keyboard results after the first 5 songs none was 10 points over, a full combo included;
+  now 4 are PEAKs and 12 STRONG, and the line is about 3 points. `peak_gain` in `skill.rs`; replay a profile with the example `skill_replay`.)
+  Under it, SUBPAR starts half a level down and WEAK a level and a half. PLAYER SKILL has
   OVERALL / TECHNICAL / FITNESS stacked (this song and the profile), the OVERALL SKILL ·
   LAST 15 SONGS graph, then STEPS TODAY and the song's timing. Plays that don't count (autoplay, chart-changing mods) say so instead
   of showing skill. With 3-4 players STEPS TODAY sits beside the LIFE label.

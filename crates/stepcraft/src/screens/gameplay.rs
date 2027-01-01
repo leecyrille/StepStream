@@ -1847,7 +1847,10 @@ impl GameplayScreen {
                 // moments say something about the player.
                 let changed =
                     (!p.changes.is_empty()).then_some("You changed the difficulty mid-song");
-                let (steps, moments) = std::mem::take(&mut up_close[k]);
+                let (steps, mut moments) = std::mem::take(&mut up_close[k]);
+                if changed.is_none() && !self.tempo.changed() {
+                    moments.score = Some(crate::skill::by_ruler(r.percent, &windows) as f32);
+                }
                 if let Some(what) = changed {
                     if abandoned[k] || !may_count[k] || moments.moments.is_empty() {
                         r.skill_note = Some(format!(
