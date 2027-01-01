@@ -306,8 +306,10 @@ pub struct Shared {
     /// The preset showing (path below the preset folder).
     pub current: Mutex<String>,
     /// How much brighter than others the preset showing wants to be in a
-    /// song (`f32` bits, see [`presets::light_of`]).
+    /// song (`f32` bits, see [`presets::InSongs`]).
     light: AtomicU32,
+    /// It is a scene that wants the one-player graphs out of its way.
+    clear_view: AtomicBool,
     /// The colours of the frames showing.
     pub tint: Mutex<Tint>,
     /// The game's own frames, to stay out of their way.
@@ -324,6 +326,7 @@ impl Shared {
             gpu: Mutex::new(String::new()),
             current: Mutex::new(String::new()),
             light: AtomicU32::new(1.0_f32.to_bits()),
+            clear_view: AtomicBool::new(false),
             tint: Mutex::new(Tint::default()),
             frames: GameFrames::default(),
         }
@@ -333,15 +336,24 @@ impl Shared {
         Status::from_u8(self.status.load(Ordering::Acquire))
     }
 
-    pub fn light(&self) -> f32 {
-        f32::from_bits(self.light.load(Ordering::Relaxed))
+    /// What the preset showing asks of a song's screen.
+    pub fn in_songs(&self) -> presets::InSongs {
+        presets::InSongs {
+            light: f32::from_bits(self.light.load(Ordering::Relaxed)),
+            clear_view: self.clear_view.load(Ordering::Relaxed),
+        }
     }
 
-    fn set_light(&self, light: f32) {
-        self.light.store(light.to_bits(), Ordering::Relaxed);
+    fn set_in_songs(&self, asks: presets::InSongs) {
+        self.light.store(asks.light.to_bits(), Ordering::Relaxed);
+        self.clear_view.store(asks.clear_view, Ordering::Relaxed);
     }
 
     fn set_status(&self, s: Status) {
+        if s != Status::Running {
+            // No preset shows, so none asks for anything.
+            self.set_in_songs(presets::InSongs::USUAL);
+        }
         self.status.store(s as u8, Ordering::Release);
     }
 
@@ -827,7 +839,7 @@ fn run_inner(
             if let Ok(mut c) = shared.current.lock() {
                 c.clone_from(&list[i].rel);
             }
-            shared.set_light(presets::light_of(&list[i].path));
+            shared.set_in_songs(presets::InSongs::of(&list[i].path));
             shared.set_status(Status::Running);
         }
         let holds = config.lock.is_some() || cued.is_some();
@@ -860,7 +872,7 @@ fn run_inner(
                     pm.load_preset(&list[i].path, showing && was_active);
                     current = Some(i);
                     showing = true;
-                    shared.set_light(1.0);
+                    shared.set_in_songs(presets::InSongs::USUAL);
                     if let Ok(mut c) = shared.current.lock() {
                         c.clone_from(&list[i].rel);
                     }
@@ -1363,6 +1375,20 @@ impl Readback {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_preset_asks_for_ends_with_it() {
+        let s = Shared::new();
+        let asks = presets::InSongs {
+            light: 2.0,
+            clear_view: true,
+        };
+        s.set_in_songs(asks);
+        s.set_status(Status::Running);
+        assert_eq!(s.in_songs(), asks);
+        s.set_status(Status::NoPresets);
+        assert_eq!(s.in_songs(), presets::InSongs::USUAL);
+    }
 
     #[test]
     fn a_song_preset_is_tried_from_the_smallest_size_up() {
