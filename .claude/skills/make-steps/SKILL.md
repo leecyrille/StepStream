@@ -18,10 +18,12 @@ What good steps do:
 
 1. **Listen.** `python3 scripts/listen.py song.ogg` (needs ffmpeg and numpy) finds the beats (`E0`, the tempo map) and prints for each bar how strong the bass,
    snare/hats and voices/synths attack on each 16th. Check the fit line before anything else: steps on a wrong beat map are worthless. Where the
-   music has no beat, use `--attacks` and pin the beats by hand. Get the lyrics or the story if there is one.
-2. **Map it.** Write down the sections with their first bar, what leads in each, how strong it is from 1 to 5, and the special moments: stops, drops, hits, a
-   line of the words you could act out. The strongest section gets the most steps, and the strongest one is rarely the first chorus.
-3. **Find this song's ideas.** Look at the music first: a rhythm in the riff, an echo, a word, a sound. Then run `python3 scripts/ideas.py`, which draws a few cards
+   music has no beat, use `--attacks` and pin the beats by hand. The lyrics or the story help to find the sections, no more than that.
+2. **Map it.** Write down the sections with their first bar, what leads in each, how strong it is from 1 to 5, and the special moments: stops, drops, hits,
+   fills. The strongest section gets the most steps, and the strongest one is rarely the first chorus.
+3. **Find this song's ideas.** They come from the music, in this order: how much energy a part has, the notes of the riff or
+   the voice (their rhythm, up and down, held or short), the tempo. Acting out a line of the words is a garnish: fine where it costs nothing, never where it
+   leaves out a strong sound or thins a busy part. Then run `python3 scripts/ideas.py`, which draws a few cards
    at random, and see which of them the song can carry. The draw is there because left alone you will write the same chart every time. Read
    [reference/songbook.md](reference/songbook.md) and don't take an idea that a recent song already owns. Write your choice down in the song's script.
 4. **Write the level you know best first** (usually Hard or Expert), section by section, in the notation of `scripts/compose.py`:

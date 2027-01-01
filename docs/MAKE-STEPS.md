@@ -64,7 +64,7 @@ stop and tell me which ideas you used and where, so I can play it.
 Put the .ssc file next to the music. Don't change anything in the StepStream folder.
 ```
 
-- **Paste the lyrics** if there are any, and say which lines players should be able to act out.
+- **Say what you hear**: where the energy peaks, which riff or melody the feet should follow. That matters more than the words. Lyrics help the agent find the sections.
 - **Start with one level.** Play it, say what you think, and ask for the others once you like it. Mistakes in the first level end up in all of them.
 - **One song per conversation.** It keeps the ideas of one song out of the next.
 - **Ask what it checked.** It should tell you that the beat fits the music within about 5 ms, that no awkward spots are left, and which phrases
