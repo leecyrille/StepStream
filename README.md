@@ -122,6 +122,8 @@ We're looking for feedback on steps rated above 10: [tell us how they feel](http
 | Sinister Steps | Dark synth | 1:45 |
 | Sir, Are You OK? | Electronic rock opera, with vocals | 2:57 |
 | Soft Shoes, Hard Feelings | Stutter house | 2:10 |
+| Still Calling | Electronic rock, with vocals | 3:45 |
+| The Colour in the Well | Drum and bass rock, with vocals | 3:30 |
 | The Last Watch of the Emma | Dark electro, with vocals | 4:30 |
 | The Music of Erich Zann | Dark electro, with vocals | 2:59 |
 | The Water's Fine | Slow drum and bass, with vocals | 4:44 |
