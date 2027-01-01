@@ -218,25 +218,25 @@ impl Instance {
         }
     }
 
-    /// The part between two heights in canvas pixels (`y0 < y1`, both inside
-    /// it), or `None` for what can't be cut along them: turned quads,
+    /// The part between two heights (`axis` 1) or two places across (`axis` 0)
+    /// in canvas pixels (`y0 < y1`, both inside it), or `None` for what can't be cut along them: turned quads,
     /// triangles and leaning boxes.
-    fn between(&self, y0: f32, y1: f32) -> Option<Self> {
+    fn between(&self, axis: usize, y0: f32, y1: f32) -> Option<Self> {
         let textured = self.shape[0] == 0.0;
         if self.rot != [1.0, 0.0] || !(textured || self.shader() == Shader::Box) {
             return None;
         }
         let mut i = *self;
-        i.pos[1] = (y0 + y1) * 0.5;
-        i.size[1] = y1 - y0;
+        i.pos[axis] = (y0 + y1) * 0.5;
+        i.size[axis] = y1 - y0;
         if textured {
-            let top = self.pos[1] - self.size[1] * 0.5;
-            let [_, v0, _, v1] = self.uv;
-            let v = |y: f32| v0 + (v1 - v0) * (y - top) / self.size[1];
-            (i.uv[1], i.uv[3]) = (v(y0), v(y1));
+            let top = self.pos[axis] - self.size[axis] * 0.5;
+            let (v0, v1) = (self.uv[axis], self.uv[axis + 2]);
+            let v = |y: f32| v0 + (v1 - v0) * (y - top) / self.size[axis];
+            (i.uv[axis], i.uv[axis + 2]) = (v(y0), v(y1));
         } else {
             // Where the box's middle is, seen from the quad's.
-            i.uv[1] += self.pos[1] - i.pos[1];
+            i.uv[axis] += self.pos[axis] - i.pos[axis];
         }
         Some(i)
     }
@@ -294,44 +294,86 @@ pub struct Fade {
 }
 
 impl Fade {
-    /// Canvas pixels to a step.
-    const STEP: f32 = 1.0;
-
     /// What is left at height `y`, 0..1.
     fn left(self, y: f32) -> f32 {
         ((self.to - y) / (self.to - self.from)).clamp(0.0, 1.0)
     }
 
-    /// Hands `inst` to `out` in strips that share their edges exactly.
-    fn cut(self, inst: Instance, mut out: impl FnMut(Instance)) {
-        let mut put = |mut i: Instance, left: f32| {
-            i.color = i.color.map(|c| c * left);
-            if left > 0.0 {
-                out(i);
+    fn cut(self, inst: Instance, out: impl FnMut(Instance)) {
+        let soft = [self.from.min(self.to), self.from.max(self.to)];
+        cut(inst, 1, &[soft], |y| self.left(y), out);
+    }
+}
+
+/// A place for a line too long for it, see [`DrawList::set_slot`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Slot {
+    /// Its left edge, canvas pixels.
+    pub x0: f32,
+    /// Its right edge.
+    pub x1: f32,
+    /// How far inside the left and the right edge things start to fade. 0:
+    /// nothing is cut off on that side.
+    pub fade: [f32; 2],
+}
+
+impl Slot {
+    /// What is left at `x`, 0..1.
+    fn left(self, x: f32) -> f32 {
+        let side = |into: f32, fade: f32| {
+            if fade > 0.0 {
+                (into / fade).clamp(0.0, 1.0)
+            } else {
+                1.0
             }
         };
-        let (top, end) = (
-            inst.pos[1] - inst.size[1] * 0.5,
-            inst.pos[1] + inst.size[1] * 0.5,
-        );
-        let (lo, hi) = (self.from.min(self.to), self.from.max(self.to));
-        let mut y = top;
-        while y < end {
-            // The whole of what lies before or after the fade is one strip.
-            let next = if y < lo {
-                lo
-            } else if y >= hi {
-                end
-            } else {
-                lo + (((y - lo) / Self::STEP).floor() + 1.0) * Self::STEP
-            };
-            let next = if y < hi { next.min(hi) } else { next }.min(end);
-            let Some(strip) = inst.between(y, next) else {
-                return put(inst, self.left(inst.pos[1]));
-            };
-            put(strip, self.left((y + next) * 0.5));
-            y = next;
+        side(x - self.x0, self.fade[0]) * side(self.x1 - x, self.fade[1])
+    }
+
+    fn cut(self, inst: Instance, out: impl FnMut(Instance)) {
+        let soft = [
+            [self.x0, self.x0 + self.fade[0]],
+            [self.x1 - self.fade[1], self.x1],
+        ];
+        cut(inst, 0, &soft, |x| self.left(x), out);
+    }
+}
+
+/// Hands `inst` to `out` in strips along `axis` that share their edges
+/// exactly: thin ones in the `soft` stretches, whole ones between them, each
+/// as strong as `left` says at its middle.
+fn cut(
+    inst: Instance,
+    axis: usize,
+    soft: &[[f32; 2]],
+    left: impl Fn(f32) -> f32,
+    mut out: impl FnMut(Instance),
+) {
+    /// Canvas pixels to a strip.
+    const STEP: f32 = 1.0;
+    let mut put = |mut i: Instance, left: f32| {
+        i.color = i.color.map(|c| c * left);
+        if left > 0.0 {
+            out(i);
         }
+    };
+    let half = inst.size[axis] * 0.5;
+    let (mut y, end) = (inst.pos[axis] - half, inst.pos[axis] + half);
+    while y < end {
+        let next = match soft.iter().find(|[lo, hi]| (*lo..*hi).contains(&y)) {
+            Some([lo, hi]) => (lo + (((y - lo) / STEP).floor() + 1.0) * STEP).min(*hi),
+            None => soft
+                .iter()
+                .map(|s| s[0])
+                .filter(|lo| *lo > y)
+                .fold(end, f32::min),
+        }
+        .min(end);
+        let Some(strip) = inst.between(axis, y, next) else {
+            return put(inst, left(inst.pos[axis]));
+        };
+        put(strip, left((y + next) * 0.5));
+        y = next;
     }
 }
 
@@ -385,6 +427,8 @@ pub struct DrawList {
     clip: Option<[i32; 4]>,
     /// Instances pushed now fade out towards an edge.
     fade: Option<Fade>,
+    /// Instances pushed now only show in this slot.
+    slot: Option<Slot>,
 }
 
 impl DrawList {
@@ -395,6 +439,7 @@ impl DrawList {
         self.in_layer = false;
         self.clip = None;
         self.fade = None;
+        self.slot = None;
     }
 
     /// Fades following instances out towards an edge, whatever is behind
@@ -402,6 +447,13 @@ impl DrawList {
     /// need no more draw calls: fine for a row at the end of a list.
     pub fn set_fade(&mut self, fade: Option<Fade>) {
         self.fade = fade;
+    }
+
+    /// Shows following instances only between two places across, fading out
+    /// towards them, or stops that with `None`: for a line that scrolls. Cut
+    /// into strips like [`set_fade`](Self::set_fade), and goes together with it.
+    pub fn set_slot(&mut self, slot: Option<Slot>) {
+        self.slot = slot;
     }
 
     /// Clip following instances to `rect` (canvas pixels, rounded out to
@@ -426,8 +478,16 @@ impl DrawList {
     #[inline]
     pub fn push(&mut self, texture: TextureId, inst: Instance) {
         match self.fade {
+            None => self.push_slotted(texture, inst),
+            Some(fade) => fade.cut(inst, |i| self.push_slotted(texture, i)),
+        }
+    }
+
+    #[inline]
+    fn push_slotted(&mut self, texture: TextureId, inst: Instance) {
+        match self.slot {
             None => self.append(texture, inst),
-            Some(fade) => fade.cut(inst, |i| self.append(texture, i)),
+            Some(slot) => slot.cut(inst, |i| self.append(texture, i)),
         }
     }
 
@@ -648,6 +708,45 @@ mod tests {
         dl.push(TextureId::ATLAS, turned);
         assert_eq!(dl.instances.len(), 1);
         assert_eq!(dl.instances[0].color[3], 0.5);
+    }
+
+    #[test]
+    fn a_slot_cuts_off_both_sides() {
+        let mut dl = DrawList::default();
+        dl.set_slot(Some(Slot {
+            x0: 10.0,
+            x1: 40.0,
+            fade: [4.0, 2.0],
+        }));
+        let quad = |x: f32, w: f32| {
+            let (at, size) = ([x + w * 0.5, 5.0], [w, 10.0]);
+            Instance::new(at, size, 0.0, UvRect::FULL, Color::WHITE, Blend::Alpha)
+        };
+        dl.push(TextureId::ATLAS, quad(0.0, 50.0));
+        let strips: Vec<_> = dl
+            .instances
+            .iter()
+            .map(|i| (i.pos[0] - i.size[0] * 0.5, i.size[0], i.color[3]))
+            .collect();
+        assert_eq!(strips.len(), 4 + 1 + 2);
+        assert_eq!(strips[0], (10.0, 1.0, 0.125));
+        assert_eq!(strips[4], (14.0, 24.0, 1.0));
+        assert_eq!(strips[6], (39.0, 1.0, 0.25));
+        assert_eq!(dl.instances[4].uv, [0.28, 0.0, 0.76, 1.0]);
+        // Wholly outside or inside.
+        dl.clear();
+        dl.set_slot(Some(Slot {
+            x0: 10.0,
+            x1: 40.0,
+            fade: [4.0, 0.0],
+        }));
+        dl.push(TextureId::ATLAS, quad(0.0, 9.0));
+        assert!(dl.instances.is_empty());
+        // Nothing hidden on the right: letters may hang over that edge.
+        dl.push(TextureId::ATLAS, quad(20.0, 21.0));
+        let widths: f32 = dl.instances.iter().map(|i| i.size[0]).sum();
+        assert_eq!(widths, 21.0);
+        assert!(dl.instances.iter().all(|i| i.color[3] == 1.0));
     }
 
     #[test]

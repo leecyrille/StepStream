@@ -2178,6 +2178,12 @@ impl Frame<'_> {
         self.r.draw.set_fade(fade);
     }
 
+    /// Show following draws only between two places across (`None`: stop). See
+    /// [`crate::DrawList::set_slot`].
+    pub fn set_slot(&mut self, slot: Option<crate::Slot>) {
+        self.r.draw.set_slot(slot);
+    }
+
     /// Draw a sprite.
     #[inline]
     pub fn sprite(&mut self, sprite: &Sprite) {

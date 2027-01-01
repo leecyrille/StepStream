@@ -64,6 +64,7 @@ use crate::hints::Press;
 use crate::images::{Decode, ImageLoader, Job, TextureCache};
 use crate::library::{MenuPick, SongMeta};
 use crate::logo_colors::{LogoColors, LogoFade};
+use crate::long_name::{self, Scroll};
 use crate::online::places::{ordinal, Place};
 use crate::theme::{self, pal, player_color, rgb8, H, W};
 use crate::ui::{self, hit, HintStyle};
@@ -472,6 +473,9 @@ pub struct WheelScreen {
     anim: f32,
     /// Its speed in rows per second (see [`WheelScreen::ease_anim`]).
     anim_v: f32,
+    /// The song selected before this one, from when to when: a long name
+    /// slides back from there.
+    left: Option<(usize, f64, f64)>,
     /// The mouse holds the scroll bar beside the charts.
     bar_held: bool,
     loader: ImageLoader<ImgKey>,
@@ -708,6 +712,7 @@ impl WheelScreen {
             suggest_group: 0,
             anim: 0.0,
             anim_v: 0.0,
+            left: None,
             bar_held: false,
             loader: ImageLoader::new(2),
             textures: TextureCache::new(BANNER_CACHE)
@@ -2028,6 +2033,9 @@ impl WheelScreen {
             if self.preview.started {
                 ctx.audio.stop_preview(0.25);
             }
+            if let Some(song) = self.preview.song {
+                self.left = Some((song, self.preview.since, ctx.now));
+            }
             self.preview = Preview {
                 song: cur,
                 since: ctx.now,
@@ -2772,6 +2780,7 @@ impl WheelScreen {
             return;
         };
         let m = &ctx.library.songs[song];
+        let scroll = self.name_scroll(song, 1.0);
         // Banner on the row colour: the whole banner (or jacket), fitted and
         // centred, never cropped (Lee, Dec 20: logos were cut off); a
         // background standing in for one fills the box.
@@ -2793,17 +2802,10 @@ impl WheelScreen {
             }
             None => {
                 let fg = m.text_color.map_or(pal().text, rgb8);
-                let t = theme::fit_text(frame, f.heavy, &m.summary.title, 56.0, w - 80.0);
-                ui::label(
-                    frame,
-                    f.heavy,
-                    &t,
-                    x + w * 0.5,
-                    y + bh * 0.5,
-                    56.0,
-                    fg,
-                    Align::Center,
-                );
+                let (t, room) = (&m.summary.title, w - 80.0);
+                let tw = frame.measure_text(f.heavy, t, 56.0)[0].min(room);
+                let (tx, cy) = (x + (w - tw) * 0.5, y + bh * 0.5);
+                long_name::draw(frame, f.heavy, t, tx, cy, 56.0, room, scroll, fg);
             }
         }
 
@@ -2824,25 +2826,15 @@ impl WheelScreen {
             )
         };
         let mut ty = y + bh + 18.0 + 24.0;
-        let title = theme::fit_text(frame, f.semi, &m.summary.title, 44.0, vw);
-        ui::label(frame, f.semi, &title, vx, ty, 44.0, pal().text, Align::Left);
+        let (title, col) = (&m.summary.title, pal().text);
+        long_name::draw(frame, f.semi, title, vx, ty, 44.0, vw, scroll, col);
         key(frame, "SONG", x, ty + 9.0);
         ty += 24.0 + 6.0 + 16.0;
         let mut artist = m.summary.artist.clone();
         if !m.subtitle.is_empty() {
             artist = format!("{artist}   {}", m.subtitle);
         }
-        let artist = theme::fit_text(frame, f.medium, &artist, 26.0, vw);
-        ui::label(
-            frame,
-            f.medium,
-            &artist,
-            vx,
-            ty,
-            26.0,
-            pal().text,
-            Align::Left,
-        );
+        long_name::draw(frame, f.medium, &artist, vx, ty, 26.0, vw, scroll, col);
         key(frame, "ARTIST", x, ty + 3.0);
         ty += 16.0 + 6.0 + 13.0;
         key(frame, "BPM", x, ty + 2.0);
@@ -2855,8 +2847,8 @@ impl WheelScreen {
         ui::label(frame, f.semi, &len, cx, ty, 22.0, pal().text, Align::Left);
         cx += frame.measure_text(f.semi, &len, 22.0)[0] + 28.0;
         cx += key(frame, "PACK", cx, ty + 2.0) + 14.0;
-        let pack = theme::fit_text(frame, f.semi, &m.summary.pack, 22.0, (x + w - cx).max(40.0));
-        ui::label(frame, f.semi, &pack, cx, ty, 22.0, pal().text, Align::Left);
+        let (pack, room) = (&m.summary.pack, (x + w - cx).max(40.0));
+        long_name::draw(frame, f.semi, pack, cx, ty, 22.0, room, scroll, col);
         ty += 13.0 + 18.0;
 
         let picks: Vec<Option<usize>> = (0..self.session.players())
@@ -3906,7 +3898,7 @@ impl WheelScreen {
         // Title (27 / 32 px) over artist (20 / 22 px), centred as a block.
         let tx = r.x + 22.0;
         // One player's place online stands left of the chips; a long title
-        // is cut before it.
+        // scrolls before it.
         let place = (n == 1)
             .then(|| self.place(ctx, 0, song, row_chart(0)?))
             .flatten();
@@ -3926,7 +3918,7 @@ impl WheelScreen {
             );
             title_end -= frame.measure_text(f.display, &text, px)[0] + 14.0;
         }
-        let max_w = (title_end - tx).clamp(60.0, 400.0 + 42.0 * s);
+        let max_w = (title_end - tx).max(60.0);
         let tp = 27.0 + 5.0 * s;
         let ap = 20.0 + 2.0 * s;
         let block = tp * 1.15 + 2.0 + ap * 1.21;
@@ -3936,36 +3928,32 @@ impl WheelScreen {
         let star = tp * 0.95;
         let star_gap = 10.0;
         let title_w = if fav { max_w - star - star_gap } else { max_w };
-        let title = theme::fit_text(frame, f.semi, &sum.title, tp, title_w);
+        let scroll = self.name_scroll(song, s);
+        let col = pal().text.with_alpha(al);
+        let cy = top + tp * 0.575;
+        let w = long_name::draw(frame, f.semi, &sum.title, tx, cy, tp, title_w, scroll, col);
         if fav {
-            let x = tx + frame.measure_text(f.semi, &title, tp)[0] + star_gap + star * 0.5;
-            let c = [x, top + tp * 0.575];
+            let c = [tx + w + star_gap + star * 0.5, cy];
             ui::star(frame, f.semi, c, star, ui::STAR.with_alpha(al), true);
         }
-        ui::label(
-            frame,
-            f.semi,
-            &title,
-            tx,
-            top + tp * 0.575,
-            tp,
-            pal().text.with_alpha(al),
-            Align::Left,
-        );
-        let artist = theme::fit_text(frame, f.semi, &sum.artist, ap, max_w);
-        ui::label(
-            frame,
-            f.semi,
-            &artist,
-            tx,
-            top + tp * 1.15 + 2.0 + ap * 0.6,
-            ap,
-            pal().text.lerp(pal().label, 0.15).with_alpha(al),
-            Align::Left,
-        );
+        let col = pal().text.lerp(pal().label, 0.15).with_alpha(al);
+        let cy = top + tp * 1.15 + 2.0 + ap * 0.6;
+        long_name::draw(frame, f.semi, &sum.artist, tx, cy, ap, max_w, scroll, col);
         // Outside the range (filter off): dimmed.
         if self.wheel.show_all() && !self.wheel.in_range(song) {
             frame.round_rect(r, 12.0, pal().background.with_alpha(0.62 * al));
+        }
+    }
+
+    /// Where a long name of `song` has scrolled to, on a row that looks `s`
+    /// selected: the selected song's scroll, the one left just now slides back,
+    /// and another row of the same song (a suggestion) stands still.
+    fn name_scroll(&self, song: usize, s: f32) -> Scroll {
+        match self.left {
+            _ if s <= 0.0 => Scroll::STILL,
+            _ if self.preview.song == Some(song) => Scroll::selected(self.preview.since, self.now),
+            Some((left, since, until)) if left == song => Scroll::left(since, until, self.now),
+            _ => Scroll::STILL,
         }
     }
 
