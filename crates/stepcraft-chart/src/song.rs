@@ -267,6 +267,10 @@ pub struct Song {
     /// in it. `None`: the file doesn't say.
     #[serde(default)]
     pub lyrics: Option<bool>,
+    /// StepStream's own `#STEPSTREAMASKRATING` tag: the game asks for a
+    /// rating after the song.
+    #[serde(default)]
+    pub ask_rating: bool,
     /// Paths as written in the file, relative to the song folder.
     pub music: Option<String>,
     pub banner: Option<String>,
@@ -633,6 +637,7 @@ fn read(values: &[MsdValue], ssc: bool) -> (Song, TimingSegments, Vec<(PendingCh
             "GENRE" => song.genre = trimmed(v),
             "CREDIT" => song.credit = trimmed(v),
             "STEPSTREAMLYRICS" => song.lyrics = parse_yes_no(&trimmed(v)),
+            "STEPSTREAMASKRATING" => song.ask_rating = parse_yes_no(&trimmed(v)) == Some(true),
             "MUSIC" => song.music = opt_path(v),
             "BANNER" => song.banner = opt_path(v),
             "BACKGROUND" => song.background = opt_path(v),
@@ -744,6 +749,14 @@ mod tests {
         let e = &s.charts[2];
         assert_eq!(e.difficulty, Difficulty::Challenge);
         assert_eq!(e.meter, 1);
+    }
+
+    #[test]
+    fn ask_rating_tag() {
+        let asks = |tag: &str| parse_sm(&format!("{tag}{SM}")).unwrap().ask_rating;
+        assert!(asks("#STEPSTREAMASKRATING:YES;\n"));
+        assert!(!asks("#STEPSTREAMASKRATING:NO;\n"));
+        assert!(!asks(""));
     }
 
     #[test]

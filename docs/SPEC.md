@@ -1315,6 +1315,31 @@ star and ADD, or a filled one and ADDED. It leaves you on Results.
 Favourites are gold stars everywhere (`ui::star`): here, on the Favorites group card, and
 right after the title of every favourited song on the wheel.
 
+### Rate a song
+Lee, Jan 1 2027: "Add a x/10 rating system, with a rating for music, and another for steps". Code:
+`screens/results/rate.rs` (the card), `ratings.rs` (the file).
+
+- **The RATE tile** is the first one in the Up Next row, left of the songs, and shows what was said (in the player
+  colours with more players, a dash for not rated). START or a click opens the card. Not in a kiosk.
+- **The card** has MUSIC and STEPS, each 1 to 10, and names the level the steps rating is for. ◀ ▶ choose (the first press starts in the
+  middle: 5 or 6), ▲ ▼ switch between the two, START goes from music to steps and then saves, Back saves nothing.
+  One of the two alone is fine. With the mouse, click a number. The song just played plays behind it.
+- **With 2 to 4 players** everyone rates at the same time in a panel of their own. It closes when all are done; player 1's
+  START once more saves without waiting.
+- After saving, the highlight goes to the song it started on, so START goes on playing. Nothing goes on by itself
+  while the card is open: the Nonstop countdown waits.
+- **The music's rating belongs to the song, the steps' to the exact level played** (by its `steps` hash, so edited steps
+  are unrated again), both per profile. The next time, the card starts with them. A Guest's always starts empty.
+- **A song can ask**: with `#STEPSTREAMASKRATING:YES` the card opens by itself after the song, while somebody playing hasn't
+  rated the steps of their level. Not in Nonstop, a kiosk or autoplay. It is for blind tests and for
+  step authors who want to hear what players think.
+- **Nothing on the card says who made the steps**: song, artist and the level's name only.
+- **The file** is `<config>/ratings.jsonl`, one JSON object per saved rating, only ever added to: the last line
+  for a profile, song and `steps_hash` counts. `v`, `time` (Unix seconds), `profile`, `song` (its folder,
+  `Pack/Song`), `title`, `artist`, `pack`, `style`, `difficulty` (the slot), `level` (its shown name), `meter`, `finished_on` (the
+  meter it ended on, if the level dropped or was changed), `steps_hash`, `music` and `steps` (1 to 10 or `null`),
+  `percent`, `failed`, `song_speed`, `autoplay`. It stays on this computer; nothing is sent anywhere.
+
 ### Online tag
 A connected profile's play shows its place on the leaderboard: with 1 player large beside the
 score ("ONLINE 9th of 41"), with 2 to 4 as a tag (`ONLINE 9TH OF 41`). A tag says how far it
@@ -1323,7 +1348,7 @@ known the tag says SENDING, SENT LATER (no connection) or NOT RANKED. The first 
 yellow. See docs/ONLINE.md.
 
 ### Up Next
-Tiles left to right: up to four songs (Comfy, Solid, Solid, Spicy), Browse (the song
+Tiles left to right: Rate (see "Rate a song"), up to four songs (Comfy, Solid, Solid, Spicy), Browse (the song
 wheel), Try again (the same song), Favorite (the song just played) and Switch
 profile(s) (the launcher; left out without one). The highlighted tile is wider and raised with a pulsing pink
 border, and UP NEXT sits beside it with an arrow pointing at it. Each song tile has a
@@ -1358,7 +1383,7 @@ the banner (the whole logo, never cut off, on black), and one level chip per pla
   again opens Modifiers for it with the levels chosen so far (Lee, Dec 24), in Nonstop
   too; Back there goes to the song wheel on that song. Back between the taps cancels.
 - The highlight starts on the profile's last choice (`profile.toml`
-  `[players.<name>] up_next`; Favorite isn't remembered), Solid at first. Results
+  `[players.<name>] up_next`; Rate and Favorite aren't remembered), Solid at first. Results
   waits as long as you like (Lee, Dec 24: "you can wait there forever"); only
   autoplay goes to the song wheel by itself, after 6 s. Back (Esc) goes to the song
   wheel, not the launcher (Lee, Dec 24); Switch profile goes there. Mouse: click a tile to highlight it,
@@ -1534,6 +1559,7 @@ Facts about a song that StepMania has no tag for go in the .ssc or .sm itself, s
 | Tag | Value | Meaning |
 |---|---|---|
 | `#STEPSTREAMLYRICS` | `YES` or `NO` | Whether the music has words in it, sung or spoken. Wordless voices don't count. Missing or anything else: unknown. |
+| `#STEPSTREAMASKRATING` | `YES` | Opens the rating card after the song. See "Rate a song". |
 | `#STEPSTREAMPRESETS` | `beat=preset` entries with commas between | Visualizer presets to show from those beats on. An empty name goes back to the usual rotation. See "Presets a song asks for". |
 
 ### Lyrics and menu music

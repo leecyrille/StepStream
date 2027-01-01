@@ -76,6 +76,9 @@ pub struct SongMeta {
     /// Whether the music has words in it (`Song::lyrics`); `None`: unknown.
     #[serde(default)]
     pub lyrics: Option<bool>,
+    /// The song asks for a rating after it is played (`Song::ask_rating`).
+    #[serde(default)]
+    pub ask_rating: bool,
     pub sample_start: f64,
     pub sample_length: f64,
     /// Display BPM range (min, max).
@@ -179,6 +182,7 @@ impl SongMeta {
             row_color: colors.map(|c| c.0),
             text_color: colors.map(|c| c.1),
             lyrics: song.lyrics,
+            ask_rating: song.ask_rating,
             sample_start: song.sample_start,
             sample_length: song.sample_length,
             bpm,

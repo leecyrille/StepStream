@@ -251,7 +251,7 @@ impl Screen {
         match self {
             Screen::Menu(_) | Screen::Style(_) | Screen::Wheel(_) => true,
             // Not over a question that is still open.
-            Screen::Results(r) => r.asking().is_none(),
+            Screen::Results(r) => !r.card_open(),
             _ => false,
         }
     }

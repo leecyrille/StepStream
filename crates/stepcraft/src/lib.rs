@@ -67,6 +67,7 @@ pub mod pads;
 pub mod playlog;
 pub mod pressed;
 pub mod preview;
+pub mod ratings;
 pub mod record;
 pub mod report;
 pub mod rescore;

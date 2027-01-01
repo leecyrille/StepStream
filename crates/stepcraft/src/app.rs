@@ -435,6 +435,8 @@ pub struct Ctx {
     pub wheel_memory: WheelMemory,
     /// Song ids played since the players were picked (Up Next skips them).
     pub played: Vec<String>,
+    /// What the players think of the songs and their steps.
+    pub ratings: crate::ratings::Ratings,
     /// The Nonstop run in progress, if any (ends when the wheel opens).
     pub nonstop: Option<crate::nonstop::Run>,
     /// Songs finished since the game started (the results screen's stage).
@@ -564,6 +566,7 @@ impl Ctx {
         let scanned_roots = song_roots(&store, &args.songs);
         let scanned_options = scan_options(&store);
         let timing = crate::timing::open(store.dir());
+        let ratings = crate::ratings::Ratings::open(store.dir());
         let song_speed = args.mods.as_ref().map_or(crate::speed::NORMAL, |m| {
             crate::speed::tidy(f64::from(m.music_rate))
         });
@@ -601,6 +604,7 @@ impl Ctx {
                 ..WheelMemory::default()
             },
             played: Vec::new(),
+            ratings,
             nonstop: None,
             footer: String::new(),
             now: 0.0,
