@@ -1,6 +1,6 @@
 # Make a song with Suno
 
-How to make a song that works in a dance game with [Suno](https://suno.com), an AI music generator. The eighteen songs that
+How to make a song that works in a dance game with [Suno](https://suno.com), an AI music generator. The nineteen songs that
 come with StepStream were made with it. The next guide is [Make steps with an AI agent](MAKE-STEPS.md).
 
 Suno's plans and terms below were checked on December 28, 2026. They change, so look them up before you publish.

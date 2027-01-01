@@ -4,7 +4,7 @@ Take none of a recent song's ideas for the next one.
 
 ## Songs
 
-- **The eighteen songs of the StepStream Song Pack** (January 2027: every level from Beginner to the first Expert+ written again by hand, rhythm first, because a player liked that method's level 10s
+- **The nineteen songs of the StepStream Song Pack** (January 2027: every level from Beginner to the first Expert+ written again by hand, rhythm first, because a player liked that method's level 10s
   better than our old ones). What each one owns:
   - **Sinister Steps**: creeping, the same arrow twice and then a step away; stomps on one pair of arrows, twice, then a run; one long hold at the start and the end.
   - **Trial by Arrow**: short volleys with a full stop after them, a held arrow while the other foot works, the gallop `x..x`.
@@ -27,6 +27,8 @@ Take none of a recent song's ideas for the next one.
   - **Just Behind You**: behind you is Down. Every step has a shadow that lands on Down right behind it, and the gap closes: a quarter in the intro, an 8th in the verses, a 16th in the drops, where the
     riff is pairs three 16ths apart (`x..x .xx. xx.x x.x.`). "Just be-hind you" is a jump on Left and Right and, two beats later, one on Up and Down; no Down at all while the voice says "Don't turn around";
     two calm bars in the middle are each other's mirror image.
+  - **Blackout in Cádiz**: the clave the whole band plays in the choruses, `x.x. x..x .xx. x.x.`: a late step, a gap and a quick pair. The gap fills up with more heels each time it comes back.
+    The sax solo wanders over all four arrows where the choruses rock on two; with the drum machine gone the steps are the heels, the longest 16th runs of the 10; three hits two bars apart have a quick pair, a late step and quiet.
 - **Expert+ 11 to 13** (December 2026, written with this skill; the numbers are the game's rating):
   - **Trial by Arrow 13** (12.7): one foot nails its arrow while the other walks round it (`LDLU LRLD`), the gallop `X.XX`, and volleys of jumps that walk round the pad with one arrow staying.
   - **Beowulf's Last Fight 12** (11.7): the break rhythm `XX.X X.X.`, sweeps across the pad (`LDUR UDLD`) for the sword and the dragon, shield stomps to one side and the other, jumps half a beat late in the beer hall. The parts without a beat are the ones of its Expert+ 10.
@@ -37,13 +39,14 @@ Take none of a recent song's ideas for the next one.
 - **Expert+ 11, 12 and 13 for the whole pack** (January 2027, 36 levels, written after the study in [hard.md](hard.md)). Every song has an 11 and a 12; Beowulf's Last Fight, Boots of the Damned,
   Fast Dark Socks, Just Behind You and Trial by Arrow have a 13. Each keeps its song's idea from above and adds quick figures (six steps a beat below about 150 BPM, threes and fives of 16ths above) that only this song has:
   stairs (`LDURUR`, `LUDRLR`) in A Slow Descent, creeping (`LRLUDR`) in Sinister Steps, an escalator (`LDURUR`, `LDUDUR`) in Sir, wheel rods (`LRLDLR`, `LDLRLR`) in Useful Engine, waves (`LULUDR`) in The Water's Fine,
-  the bow, half trills at 98 BPM and 32nds on the 12, in Erich Zann.
-- **StepStream Workout** (all eighteen songs, four levels each, since December 2026, written by hand with `cues.py`). One idea a song: Sinister Steps, one foot stays home and the other creeps;
+  the bow, half trills at 98 BPM and 32nds on the 12, in Erich Zann, heel rolls with a turn at the end (`LDLUDR`, `LULRDR`) in Blackout in Cádiz.
+  Blackout in Cádiz came later, with an 11 and a 12; its first 12 was rated 10.9 and became the 11.
+- **StepStream Workout** (all nineteen songs, four levels each, since December 2026, written by hand with `cues.py`). One idea a song: Sinister Steps, one foot stays home and the other creeps;
   Trial by Arrow, a nailed arrow and volleys of four; Fast Dark Socks, rolls of three; Boots of the Damned, a left-right march; A Slow Descent, running first and walking at the end;
   Soft Shoes, the dotted-8th stutter; Objects Underfoot, a square and its mirror, 3-3-2 in the "Threes"; Useful Engine, pistons, then wheels; Backyard Zoomies, sprints and trots; Sir, an escalator, one step up a phrase;
   Erich Zann, the bow going back and forth; The Last Watch, oars; Beowulf, sword sweeps, the harp parts to recover; Nothing Happened (its folder is The Man Who Didn't Press It), a clock;
   The Water's Fine, a kick in the deep and a wave that comes back; The Colour in the Well, a climb from Down to Up; Still Calling, a call low on the left and the answer from the other corner;
-  Just Behind You, one foot runs and the other always lands on Down right behind it.
+  Just Behind You, one foot runs and the other always lands on Down right behind it; Blackout in Cádiz, heel, toe, heel (`LDLR`), and a turn over all four arrows.
   They share 30 to 80% of their phrases with each other. That is expected here and only here.
 
 ## What players said
@@ -79,4 +82,6 @@ Take none of a recent song's ideas for the next one.
 - At 130 BPM, Hard needs bursts of three 16ths to reach 7: quarters and 8ths alone ended at 6.2. At 143 BPM it was the same: 6.1 without them, 7.4 with a pair or a group of three in every second bar.
 - **Look for the riff's own rhythm in `listen.py`'s digits before inventing one.** The drop of Just Behind You plays pairs three 16ths apart, and the song's whole idea (a step and its shadow) came out of that row of numbers.
 - **Check where a line is really sung.** The words as sent to Suno put "Don't turn around" at the very end; Suno's own word times put it in the middle of the last drop.
+- **Check where a break comes back in.** In Blackout in Cádiz the band holds its breath for three bars and comes back a 16th later than an even count, and the beat finder guessed a tempo dip instead. Comparing the
+  drum pattern after the break with an earlier chorus, shifted by 0 to 15 places, showed it at once. Pin the bars by hand there.
 - **A bar of riff with an odd number of steps turns the feet over.** Write it once from the left foot and once from the right and take turns, and hardly an arrow needs fixing.

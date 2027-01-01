@@ -30,9 +30,9 @@ This is what we have used ourselves:
 | Steps | Agent | Effort |
 |---|---|---|
 | Five levels rated 11 to 13 (December 2026) | Claude Code, Claude Opus 5.6 | Medium |
-| The other 36 levels rated 11 to 13 (January 2027) | Claude Code, Claude Opus 5.6 | Not noted |
+| The other 38 levels rated 11 to 13 (January 2027) | Claude Code, Claude Opus 5.6 | Not noted |
 | Workout versions of our songs | Claude Code, Claude Opus 5.6 | High |
-| The other levels of our eighteen songs, 108 levels | Claude Code, Claude Opus 5.6 | Not noted |
+| The other levels of our nineteen songs, 114 levels | Claude Code, Claude Opus 5.6 | Not noted |
 
 So the table above is our advice, not a test result: we can't say yet which effort gives better steps. We haven't tried Codex or any other
 agent. The skill is a text file and some Python programs, so others should be able to use it. If you try one, tell us how it went.
