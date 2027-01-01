@@ -1,6 +1,8 @@
-//! Song and chart models and the `.sm` / `.ssc` loaders.
+//! Song and chart models and the `.sm` / `.ssc` loaders, which the other
+//! formats ([`crate::dwi`], [`crate::sma`]) go through too.
 
 use std::fmt;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
@@ -16,16 +18,33 @@ use crate::ChartError;
 pub enum SimfileFormat {
     Sm,
     Ssc,
+    /// Dance With Intensity.
+    Dwi,
+    /// StepMania AMX.
+    Sma,
 }
 
 impl SimfileFormat {
+    /// Every format with its file extension, in the order a song folder that
+    /// has several is read.
+    pub const ALL: [(SimfileFormat, &'static str); 4] = [
+        (SimfileFormat::Ssc, "ssc"),
+        (SimfileFormat::Sm, "sm"),
+        (SimfileFormat::Sma, "sma"),
+        (SimfileFormat::Dwi, "dwi"),
+    ];
+
     /// From a file extension (case-insensitive, without the dot).
     pub fn from_extension(ext: &str) -> Option<Self> {
-        match ext.to_ascii_lowercase().as_str() {
-            "sm" => Some(SimfileFormat::Sm),
-            "ssc" => Some(SimfileFormat::Ssc),
-            _ => None,
-        }
+        Self::ALL
+            .into_iter()
+            .find(|(_, e)| e.eq_ignore_ascii_case(ext))
+            .map(|(f, _)| f)
+    }
+
+    /// Of a file, by its extension.
+    pub fn of(path: &Path) -> Option<Self> {
+        Self::from_extension(path.extension()?.to_str()?)
     }
 }
 
@@ -340,13 +359,19 @@ pub fn parse_simfile(text: &str, format: SimfileFormat) -> Result<Song, ChartErr
     Ok(load(&values, is_ssc))
 }
 
-/// The file's tags and whether they are read as `.ssc`.
+/// The file's tags and whether they are read as `.ssc`. Formats other than
+/// these two are turned into one of them here.
 fn read_values(text: &str, format: SimfileFormat) -> Result<(Vec<MsdValue>, bool), ChartError> {
-    let values = parse_msd(text);
+    let values = match format {
+        SimfileFormat::Sm | SimfileFormat::Ssc => parse_msd(text),
+        SimfileFormat::Dwi => crate::dwi::to_sm(text),
+        SimfileFormat::Sma => crate::sma::to_ssc(text),
+    };
     if values.is_empty() {
         return Err(ChartError::NotSimfile);
     }
-    let is_ssc = format == SimfileFormat::Ssc || values.iter().any(|v| v.tag() == "NOTEDATA");
+    let is_ssc = matches!(format, SimfileFormat::Ssc | SimfileFormat::Sma)
+        || values.iter().any(|v| v.tag() == "NOTEDATA");
     Ok((values, is_ssc))
 }
 
@@ -424,6 +449,9 @@ struct TimingTags {
     delays: Option<Vec<BeatValue>>,
     warps: Option<Vec<BeatValue>>,
     fakes: Option<Vec<BeatValue>>,
+    /// A `.ssc` from before version 0.7, whose warps give the beat they end
+    /// on, not their length.
+    warps_to_beat: bool,
 }
 
 impl TimingTags {
@@ -435,7 +463,17 @@ impl TimingTags {
             "BPMS" => self.bpms = list(),
             "STOPS" | "FREEZES" => self.stops = list(),
             "DELAYS" => self.delays = list(),
-            "WARPS" => self.warps = list(),
+            "WARPS" => {
+                self.warps = list();
+                if self.warps_to_beat {
+                    for w in self.warps.iter_mut().flatten() {
+                        // As StepMania does: a value too small is a length.
+                        if w.value > w.beat {
+                            w.value -= w.beat;
+                        }
+                    }
+                }
+            }
             "FAKES" => self.fakes = list(),
             _ => return false,
         }
@@ -601,7 +639,9 @@ fn read(values: &[MsdValue], ssc: bool) -> (Song, TimingSegments, Vec<(PendingCh
         let tag = v.tag();
         if ssc {
             if tag == "NOTEDATA" {
-                pending = Some(PendingChart::default());
+                let mut p = PendingChart::default();
+                p.timing.warps_to_beat = song_timing.warps_to_beat;
+                pending = Some(p);
                 continue;
             }
             if let Some(p) = pending.as_mut() {
@@ -628,6 +668,9 @@ fn read(values: &[MsdValue], ssc: bool) -> (Song, TimingSegments, Vec<(PendingCh
             continue;
         }
         match tag.as_str() {
+            "VERSION" if ssc => {
+                song_timing.warps_to_beat = parse_f64(v.param(1)).is_some_and(|v| v < 0.7);
+            }
             "TITLE" => song.title = trimmed(v),
             "SUBTITLE" => song.subtitle = trimmed(v),
             "ARTIST" => song.artist = trimmed(v),
@@ -888,6 +931,15 @@ mod tests {
             hashes(&format!("{head}{cues}{steps}")),
             hashes(&format!("{head}{steps}"))
         );
+    }
+
+    #[test]
+    fn warps_of_old_ssc_files_end_on_a_beat() {
+        let warp = |version: &str| {
+            let s = parse_ssc(&format!("#VERSION:{version};\n#BPMS:0=60;\n#WARPS:8=12;\n"));
+            s.unwrap().timing.segments().warps[0].value
+        };
+        assert_eq!((warp("0.69"), warp("0.7"), warp("0.83")), (4.0, 12.0, 12.0));
     }
 
     #[test]

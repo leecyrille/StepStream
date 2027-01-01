@@ -433,9 +433,7 @@ pub struct Pack {
 }
 
 fn is_simfile(p: &Path) -> bool {
-    p.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("sm") || e.eq_ignore_ascii_case("ssc"))
+    crate::classify(p) == Kind::Simfile
 }
 
 fn subdirs(dir: &Path) -> Vec<PathBuf> {

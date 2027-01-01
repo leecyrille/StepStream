@@ -19,7 +19,7 @@ pub struct Entry {
     pub song: String,
     /// Size of the audio file checked: another file needs another check.
     pub audio_bytes: u64,
-    /// [`ALGORITHM_VERSION`] it was checked with.
+    /// [`version`] it was checked with.
     pub version: u32,
     #[serde(flatten)]
     pub check: Check,
@@ -33,6 +33,24 @@ pub struct SongTiming {
     pub enabled: bool,
     #[serde(default)]
     pub songs: BTreeMap<String, Entry>,
+}
+
+/// MP3s start 25 to 50 ms later than they did in version 1 (StepMania's way).
+const MP3_VERSION: u32 = 2;
+
+fn is_mp3(music: &Path) -> bool {
+    music
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("mp3"))
+}
+
+/// The version of a check of this file made now.
+pub fn version(music: &Path) -> u32 {
+    if is_mp3(music) {
+        ALGORITHM_VERSION.max(MP3_VERSION)
+    } else {
+        ALGORITHM_VERSION
+    }
 }
 
 /// Songs per verdict.
@@ -97,22 +115,24 @@ impl SongTiming {
 
     /// The song's entry, if this very chart file and audio were checked by
     /// the current version of the check.
-    pub fn entry(&self, hash: &str, audio_bytes: u64) -> Option<&Entry> {
+    pub fn entry(&self, hash: &str, music: &Path, audio_bytes: u64) -> Option<&Entry> {
         self.songs
             .get(hash)
-            .filter(|e| e.audio_bytes == audio_bytes && e.version == ALGORITHM_VERSION)
+            .filter(|e| e.audio_bytes == audio_bytes && e.version == version(music))
     }
 
     /// The correction to play the song with, if any.
-    pub fn fix(&self, hash: &str, audio_bytes: u64) -> Option<(Fix, &Check)> {
+    pub fn fix(&self, hash: &str, music: &Path, audio_bytes: u64) -> Option<(Fix, &Check)> {
         if !self.enabled {
             return None;
         }
-        // An older version's correction still beats none.
+        // An older version's correction still beats none, unless the music
+        // plays at another time now.
         let e = self
             .songs
             .get(hash)
-            .filter(|e| e.audio_bytes == audio_bytes)?;
+            .filter(|e| e.audio_bytes == audio_bytes)
+            .filter(|e| !is_mp3(music) || e.version >= MP3_VERSION)?;
         Some((e.check.fix?, &e.check))
     }
 }
@@ -145,12 +165,16 @@ mod tests {
                 },
             },
         );
-        assert!(t.fix("h", 10).is_none(), "off until asked for");
+        let (opus, mp3) = (Path::new("a.opus"), Path::new("a.MP3"));
+        assert!(t.fix("h", opus, 10).is_none(), "off until asked for");
         t.enabled = true;
         t.save(&dir).unwrap();
         let t = SongTiming::load(&dir).unwrap();
-        assert_eq!(t.fix("h", 10).unwrap().0, fix);
-        assert!(t.fix("h", 11).is_none() && t.fix("x", 10).is_none());
+        assert_eq!(t.fix("h", opus, 10).unwrap().0, fix);
+        assert!(t.fix("h", opus, 11).is_none() && t.fix("x", opus, 10).is_none());
+        // Checked when MP3s still started too early.
+        assert!(t.fix("h", mp3, 10).is_none() && t.entry("h", mp3, 10).is_none());
+        assert!(t.entry("h", opus, 10).is_some());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
