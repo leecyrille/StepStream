@@ -4,7 +4,7 @@ Take none of a recent song's ideas for the next one.
 
 ## Songs
 
-- **The seventeen songs of the StepStream Song Pack** (January 2027: every level from Beginner to the first Expert+ written again by hand, rhythm first, because a player liked that method's level 10s
+- **The eighteen songs of the StepStream Song Pack** (January 2027: every level from Beginner to the first Expert+ written again by hand, rhythm first, because a player liked that method's level 10s
   better than our old ones). What each one owns:
   - **Sinister Steps**: creeping, the same arrow twice and then a step away; stomps on one pair of arrows, twice, then a run; one long hold at the start and the end.
   - **Trial by Arrow**: short volleys with a full stop after them, a held arrow while the other foot works, the gallop `x..x`.
@@ -24,6 +24,9 @@ Take none of a recent song's ideas for the next one.
   - **The Colour in the Well**: "it's not red, it's not green, it's not blue" is three jumps two beats apart on the same three pairs every time; the well is Down, held; what comes out of it climbs from the low arrows to the high ones.
   - **Still Calling**: the call is a held Left with two pings on Right, one step higher (held Up) where the last chorus is sung higher, no pings on "I won't answer", and Right is held only when Earth says hello;
     "three, two, one" is one arrow three times and a jump; where the power runs out, the two hardest levels lose Up, then Down, until it's fixed.
+  - **Just Behind You**: behind you is Down. Every step has a shadow that lands on Down right behind it, and the gap closes: a quarter in the intro, an 8th in the verses, a 16th in the drops, where the
+    riff is pairs three 16ths apart (`x..x .xx. xx.x x.x.`). "Just be-hind you" is a jump on Left and Right and, two beats later, one on Up and Down; no Down at all while the voice says "Don't turn around";
+    two calm bars in the middle are each other's mirror image.
 - **Expert+ 11 to 13** (December 2026, written with this skill; the numbers are the game's rating):
   - **Trial by Arrow 13** (12.7): one foot nails its arrow while the other walks round it (`LDLU LRLD`), the gallop `X.XX`, and volleys of jumps that walk round the pad with one arrow staying.
   - **Beowulf's Last Fight 12** (11.7): the break rhythm `XX.X X.X.`, sweeps across the pad (`LDUR UDLD`) for the sword and the dragon, shield stomps to one side and the other, jumps half a beat late in the beer hall. The parts without a beat are the ones of its Expert+ 10.
@@ -31,11 +34,12 @@ Take none of a recent song's ideas for the next one.
   - **Fast Dark Socks 11** (10.9): rolls of three arrows against the beat (`LDU RDU`), later with a jump on every third step.
   - **Useful Engine 11** (10.7): the only one that is mostly plain streams: two arrows go round like a wheel, then one foot shifts. Jump hits in 3-3-2.
 
-- **StepStream Workout** (all seventeen songs, four levels each, since December 2026, written by hand with `cues.py`). One idea a song: Sinister Steps, one foot stays home and the other creeps;
+- **StepStream Workout** (all eighteen songs, four levels each, since December 2026, written by hand with `cues.py`). One idea a song: Sinister Steps, one foot stays home and the other creeps;
   Trial by Arrow, a nailed arrow and volleys of four; Fast Dark Socks, rolls of three; Boots of the Damned, a left-right march; A Slow Descent, running first and walking at the end;
   Soft Shoes, the dotted-8th stutter; Objects Underfoot, a square and its mirror, 3-3-2 in the "Threes"; Useful Engine, pistons, then wheels; Backyard Zoomies, sprints and trots; Sir, an escalator, one step up a phrase;
   Erich Zann, the bow going back and forth; The Last Watch, oars; Beowulf, sword sweeps, the harp parts to recover; Nothing Happened (its folder is The Man Who Didn't Press It), a clock;
-  The Water's Fine, a kick in the deep and a wave that comes back; The Colour in the Well, a climb from Down to Up; Still Calling, a call low on the left and the answer from the other corner.
+  The Water's Fine, a kick in the deep and a wave that comes back; The Colour in the Well, a climb from Down to Up; Still Calling, a call low on the left and the answer from the other corner;
+  Just Behind You, one foot runs and the other always lands on Down right behind it.
   They share 30 to 80% of their phrases with each other. That is expected here and only here.
 
 ## What players said
@@ -67,4 +71,7 @@ Take none of a recent song's ideas for the next one.
 - **Free-time parts are the same on every level.** Where the beat stops, pin the few sure notes once and use them from Beginner to Expert+; only the number of steps between them changes.
 - **First drafts put nearly every jump on beat 1** (over half, twice in a row; official charts about a fifth). In band parts put jumps on the snare, beats 2 and 4, already while writing the rhythm.
 - **Count the feet while writing.** In a run the feet take turns, so a Right must come an odd number of steps after a Left. Checked bar by bar, six levels of Still Calling came out with a handful of arrows to fix.
-- At 130 BPM, Hard needs bursts of three 16ths to reach 7: quarters and 8ths alone ended at 6.2.
+- At 130 BPM, Hard needs bursts of three 16ths to reach 7: quarters and 8ths alone ended at 6.2. At 143 BPM it was the same: 6.1 without them, 7.4 with a pair or a group of three in every second bar.
+- **Look for the riff's own rhythm in `listen.py`'s digits before inventing one.** The drop of Just Behind You plays pairs three 16ths apart, and the song's whole idea (a step and its shadow) came out of that row of numbers.
+- **Check where a line is really sung.** The words as sent to Suno put "Don't turn around" at the very end; Suno's own word times put it in the middle of the last drop.
+- **A bar of riff with an odd number of steps turns the feet over.** Write it once from the left foot and once from the right and take turns, and hardly an arrow needs fixing.
