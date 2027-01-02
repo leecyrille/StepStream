@@ -74,5 +74,9 @@ windows-sys = { version = "0.61", features = [
 # allocator's settings (src/memory.rs) and variable refresh (src/vrr/linux.rs).
 libc = "0.2"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# How much memory there is (src/memory.rs).
+libc = "0.2"
+
 [dev-dependencies]
 tempfile.workspace = true

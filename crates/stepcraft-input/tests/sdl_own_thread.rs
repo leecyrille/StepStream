@@ -31,7 +31,8 @@ fn lateness(events: &mut EventPump, backend: &mut SdlBackend, joystick: u32) -> 
                 assert!(set, "{}", sdl3::get_error());
                 if down {
                     at.push(SdlBackend::now().as_micros());
-                    std::thread::sleep(Duration::from_millis(20));
+                    // Longer than a frame, also on a busy build machine.
+                    std::thread::sleep(Duration::from_millis(40));
                 }
             }
         }

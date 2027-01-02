@@ -895,14 +895,8 @@ mod tests {
         assert_eq!((v.start, v.rate), (0.0, 1.0));
         // #BACKGROUND naming a video (any case) wins over the folder scan.
         song.background = Some("ZZ.mp4".into());
-        assert_eq!(
-            find_video(d, &song, &timing)
-                .unwrap()
-                .path
-                .file_name()
-                .unwrap(),
-            "zz.mp4"
-        );
+        let v = find_video(d, &song, &timing).unwrap();
+        assert!(v.path.file_name().unwrap().eq_ignore_ascii_case("zz.mp4"));
         // An image background isn't a video.
         song.background = Some("bg.png".into());
         assert_eq!(

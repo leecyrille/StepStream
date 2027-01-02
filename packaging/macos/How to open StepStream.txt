@@ -1,0 +1,15 @@
+How to open StepStream on a Mac
+===============================
+
+1. Drag StepStream onto the Applications folder beside it.
+2. Open StepStream from Applications. macOS says that Apple couldn't check it. Choose Done,
+   not Move to Trash.
+3. Open System Settings > Privacy & Security and scroll down to Security. Beside "StepStream
+   was blocked", choose Open Anyway, and confirm with your password or Touch ID.
+
+You do this once. macOS asks because StepStream is free and isn't registered with Apple, which
+costs money every year. The source is at https://github.com/leecyrille/StepStream
+
+Keyboard: arrows or WASD to step, Return = Start, Esc = Back.
+Your own songs: ~/Library/Application Support/STEPcraft/Songs, or add a folder in
+Settings > Songs.

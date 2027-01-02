@@ -26,7 +26,7 @@ const MAX_DEPTH: usize = 6;
 /// `<exe dir>/Visualizer`.
 pub fn preset_dirs(config_dir: &Path) -> Vec<PathBuf> {
     let mut dirs = vec![config_dir.join(DIR_NAME)];
-    if let Some(exe_dir) = crate::visualizer::exe_dir() {
+    if let Some(exe_dir) = stepcraft_config::assets::program_dir() {
         let d = exe_dir.join(DIR_NAME);
         if !dirs.contains(&d) {
             dirs.push(d);

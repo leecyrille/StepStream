@@ -45,3 +45,7 @@ optional = true
 name = "stepcraft-input-probe"
 path = "src/bin/probe.rs"
 required-features = ["sdl"]
+
+[[example]]
+name = "press_times"
+required-features = ["sdl"]

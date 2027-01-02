@@ -2,10 +2,11 @@
 # Builds projectM (the optional visualizer library, LGPL-2.1, never linked
 # into StepStream) from a pinned commit, unmodified.
 #
-# Usage: packaging/projectm/build.sh linux|windows|source <out-dir>
+# Usage: packaging/projectm/build.sh linux|windows|macos|source <out-dir>
 #   linux    out-dir gets libprojectM-4.so (built for this machine)
 #   windows  out-dir gets projectM-4.dll (run it in Git Bash on Windows with
 #            Visual Studio 2022)
+#   macos    out-dir gets libprojectM-4.dylib, for Apple silicon and Intel
 #   source   out-dir gets projectm-<version>-src.tar.gz, the source we ship
 #            beside every release (the LGPL's source offer); needs only git
 # The builds also get the licence and README-projectM.txt, and need git and
@@ -23,7 +24,7 @@ set -euo pipefail
 COMMIT=666e06826a44817cf593e86b6a18e9b66394a566
 VERSION=4.2.0-dev-${COMMIT:0:8}
 
-platform=${1:?linux, windows or source}
+platform=${1:?linux, windows, macos or source}
 mkdir -p "${2:?output folder}"
 out=$(cd "$2" && pwd)
 work=${PM_WORK:-$(mktemp -d)}
@@ -73,6 +74,14 @@ case "$platform" in
       -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
     cmake --build pm-build --config Release --target install --parallel
     cp pm-install/bin/projectM-4.dll "$out/$file"
+    ;;
+  macos)
+    file=libprojectM-4.dylib
+    cmake "${args[@]}" "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" \
+      -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_INSTALL_NAME_DIR=@rpath
+    cmake --build pm-build --target install --parallel
+    cp -L pm-install/lib/libprojectM-4.dylib "$out/$file"
+    strip -x "$out/$file"
     ;;
   *)
     echo "unknown platform: $platform" >&2

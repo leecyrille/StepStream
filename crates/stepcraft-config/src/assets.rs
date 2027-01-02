@@ -56,15 +56,28 @@ pub struct SkinInfo {
     pub path: Option<PathBuf>,
 }
 
+/// The folder with the files that came with the game: the program's own, or
+/// `Contents/Resources` in a Mac app, which keeps only programs beside the
+/// program (docs/SPEC.md "macOS").
+pub fn program_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    Some(app_resources(dir).unwrap_or_else(|| dir.to_path_buf()))
+}
+
+fn app_resources(dir: &Path) -> Option<PathBuf> {
+    if !dir.ends_with("Contents/MacOS") {
+        return None;
+    }
+    Some(dir.with_file_name("Resources")).filter(|d| d.is_dir())
+}
+
 /// Candidate `assets` directories, most specific first: `<exe dir>/assets`,
 /// then `assets` walking up from the executable (so `target/release/x`
 /// finds the repo's), then the repo this was built from.
 pub fn asset_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
-    if let Some(exe_dir) = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(Path::to_path_buf))
-    {
+    if let Some(exe_dir) = program_dir() {
         dirs.push(exe_dir.join("assets"));
         let mut up = exe_dir.parent();
         for _ in 0..4 {
@@ -281,6 +294,19 @@ pub fn list_backgrounds(config_dir: &Path) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mac_app_keeps_its_files_in_resources() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = tmp.path().join("StepStream.app/Contents");
+        assert_eq!(app_resources(&app.join("MacOS")), None);
+        std::fs::create_dir_all(app.join("Resources")).unwrap();
+        assert_eq!(
+            app_resources(&app.join("MacOS")),
+            Some(app.join("Resources"))
+        );
+        assert_eq!(app_resources(tmp.path()), None);
+    }
 
     #[test]
     fn lists_bundled_user_and_folder_skins() {
