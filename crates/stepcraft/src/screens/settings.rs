@@ -3022,7 +3022,7 @@ impl SettingsScreen {
         if let Some(done) = self.mouse_ask.as_ref().and_then(|a| a.poll()) {
             self.mouse_ask = None;
             match done {
-                Ok(()) => self.say("Allowed. Mark your trackball or spinner above", false),
+                Ok(()) => self.say("Allowed. Now mark your trackball or spinner", false),
                 Err(e) => self.say(format!("The game can't read mice yet: {e}"), true),
             }
         }
@@ -4036,9 +4036,9 @@ impl SettingsScreen {
                 let cx = (l.x + l.w + rr.x) * 0.5;
                 let v = theme::fit_text(frame, f.bold, value, 22.0, rr.x - l.x - l.w - 30.0);
                 ui::label(frame, f.bold, &v, cx, cy, 22.0, pal().text, Align::Center);
-                // Live motion meter for mice.
+                // Live motion meter for mice, below the end of a long name.
                 if let RowId::Mouse(m) = row.id {
-                    if let Some(mouse) = ctx.mice.get(m) {
+                    if let Some(mouse) = ctx.mice.get(m).filter(|m| m.readable) {
                         let act = ctx
                             .mouse_activity
                             .iter()
@@ -4048,17 +4048,14 @@ impl SettingsScreen {
                                 (a.amount / 20.0).min(1.0) * fade
                             });
                         let mx = l.x - 90.0;
+                        let my = r.y + r.h - 14.0;
                         frame.round_rect(
-                            Rect::new(mx, cy - 5.0, 60.0, 10.0),
-                            5.0,
+                            Rect::new(mx, my, 60.0, 6.0),
+                            3.0,
                             pal().outline.with_alpha(0.3),
                         );
                         if act > 0.0 {
-                            frame.round_rect(
-                                Rect::new(mx, cy - 5.0, 60.0 * act, 10.0),
-                                5.0,
-                                pal().accent,
-                            );
+                            frame.round_rect(Rect::new(mx, my, 60.0 * act, 6.0), 3.0, pal().accent);
                         }
                     }
                 }

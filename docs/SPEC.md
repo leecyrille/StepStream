@@ -2568,7 +2568,8 @@ listed in Settings > Controllers & mice (until January 2027 it said "No mice fou
 programs, but no device that is also a keyboard. The .deb installs it. Where it is missing (a zip, or a .deb that updated
 itself), the tab has an **Allow** button, which puts it into `/etc/udev/rules.d` with `pkexec` after the system asked for
 the password (`mouse_access.rs`). A Flatpak can't do that, so the tab points to docs/LINUX.md. The `input` group is
-not the way: it opens the keyboard to every program.
+not the way: it opens the keyboard to every program. Both ways tried on Ubuntu 26.04 in a virtual machine (GNOME asks
+for the password over the game); not tried on Linux Mint, or in full screen on other desktops.
 Key hints (Lee, Dec 28: "make clicking the things like back on the bottom of the screen with a
 mouse work in all menus throughout the game"): every hint on screen, in a footer or on a card,
 is a button. A click does exactly what the key it shows does there, for the player the hint is
