@@ -398,13 +398,18 @@ pub fn open_store(dir: Option<&PathBuf>) -> Result<ConfigStore> {
 
 /// Entry point for the binary.
 pub fn run() -> Result<()> {
+    run_with(std::env::args_os().collect())
+}
+
+/// The same with the command line given (the program's name first): an Android
+/// app gets none from the system.
+pub fn run_with(args: Vec<std::ffi::OsString>) -> Result<()> {
     crate::memory::keep_little();
-    crate::console::attach(std::env::args_os().any(|a| a == "--console"));
-    let args: Vec<_> = std::env::args_os().collect();
+    crate::console::attach(args.iter().any(|a| a == "--console"));
     if let Err(e) = crate::song_link::check_args(&args) {
         bail!("{e}");
     }
-    let mut cli = Cli::parse();
+    let mut cli = Cli::parse_from(args);
     if cli.command.is_some() {
         crate::console::init_logging(None);
     }

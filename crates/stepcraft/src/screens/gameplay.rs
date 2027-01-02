@@ -2444,10 +2444,13 @@ impl GameplayScreen {
     fn step_body(&mut self, ctx: &mut Ctx, inputs: &[Input], r: &mut Renderer) -> Next {
         // Loading → play with lead-in.
         self.take_picture(r);
+        let skins_loading = matches!(self.state, State::Loading(_))
+            && (0..self.players.len()).any(|fi| ctx.skins.loading(&self.skin_name(ctx, fi)));
         if let State::Loading(h) = &mut self.state {
             // Not before the letters and pictures are ready, or they'd hold
-            // up its first frames.
-            let ready = !self.warming.get() && self.pictures.done();
+            // up its first frames, and not with other arrows than the
+            // player's.
+            let ready = !self.warming.get() && self.pictures.done() && !skins_loading;
             if let Some(res) = ready.then(|| h.try_take()).flatten() {
                 let start = self.start_time();
                 match res {
@@ -3116,18 +3119,22 @@ impl GameplayScreen {
                     }
                 }
             }
-            frame.notefield(&NotefieldView {
-                lanes: &lanes,
-                receptor_y: hud.receptor_y,
-                note_size: hud.lane,
-                notes: &views,
-                beat_pulse: pulse,
-                beat: beat as f32,
-                alpha: 1.0,
-                skin: ctx.skins.resolve(&self.skin_name(ctx, fi)),
-                accent: player_color(fi + 1),
-                hold_path: &paths,
-            });
+            // Other arrows never show while a song waits for its own.
+            let skin = self.skin_name(ctx, fi);
+            if !(matches!(self.state, State::Loading(_)) && ctx.skins.loading(&skin)) {
+                frame.notefield(&NotefieldView {
+                    lanes: &lanes,
+                    receptor_y: hud.receptor_y,
+                    note_size: hud.lane,
+                    notes: &views,
+                    beat_pulse: pulse,
+                    beat: beat as f32,
+                    alpha: 1.0,
+                    skin: ctx.skins.resolve(&skin),
+                    accent: player_color(fi + 1),
+                    hold_path: &paths,
+                });
+            }
             drop((paths, fx));
             self.draw_field_hud(ctx, frame, fi, pl, accuracy);
         }

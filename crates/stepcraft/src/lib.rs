@@ -97,4 +97,4 @@ pub mod video;
 pub mod visualizer;
 pub mod vrr;
 
-pub use cli::run;
+pub use cli::{run, run_with};

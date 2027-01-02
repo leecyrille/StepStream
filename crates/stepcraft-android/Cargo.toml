@@ -1,0 +1,23 @@
+[package]
+name = "stepcraft-android"
+description = "StepStream as an Android app (Fire TV): the library its activity starts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "main"
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+# Empty on every other system, so a build of the whole workspace passes it by.
+# Built by packaging/android/build.sh.
+[target.'cfg(target_os = "android")'.dependencies]
+# SDL as its own library: its activity loads it by name.
+stepcraft = { path = "../stepcraft", default-features = false, features = ["opus"] }
+sdl3 = { workspace = true, features = ["build-from-source"] }
+# What the sound library asks for the app.
+ndk-context = "0.1"
+libc = "0.2"

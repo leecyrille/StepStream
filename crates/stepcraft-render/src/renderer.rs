@@ -2054,6 +2054,11 @@ fn connect(
             Err(e) => log::debug!("Vulkan: {e}"),
         }
     }
+    // An Android window takes one of the two at a time, and being asked about
+    // Vulkan again would count.
+    if config.backend == BackendChoice::Auto && cfg!(target_os = "android") {
+        return connect(wgpu::Backends::GL);
+    }
     connect(config.backend.backends())
 }
 
