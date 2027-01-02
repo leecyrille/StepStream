@@ -7,7 +7,7 @@ With a folder after that, the package comes from there instead of the newest rel
 Downloads the system's official live image, starts it in QEMU, and then does what a person does there:
 opens the downloaded package, clicks Install, finds StepStream in the menu, plays a song, removes it again and
 installs it with the one command. Pictures, logs and report.txt land in out/. Needs Linux with KVM,
-qemu-system-x86, tesseract-ocr and imagemagick, 12 GB of memory and the image's size on the disk; root to
+qemu-system-x86, tesseract-ocr, imagemagick, numpy, scipy and Pillow, 12 GB of memory and the image's size on the disk; root to
 look into the image. Runs by .github/workflows/linux-vms.yml.
 
 Buttons are found by reading the screen (tesseract), so no part of the system is changed for the test.
@@ -25,6 +25,10 @@ import sys
 import threading
 import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+
+import numpy as np
+from PIL import Image, ImageOps
+from scipy import ndimage
 
 RELEASE = "https://github.com/leecyrille/StepStream/releases/latest/download/"
 APP = "com.stepstreamgame.StepStream"
@@ -305,9 +309,7 @@ chmod 666 {img}
         self.qmp("screendump", filename=ppm)
         time.sleep(0.3)
         images = []
-        # Red and blue alone: there the white on a blue or green button stands out.
-        for extra in (["-colorspace", "Gray"], ["-colorspace", "Gray", "-negate"],
-                      ["-channel", "R", "-separate", "-negate"], ["-channel", "B", "-separate", "-negate"]):
+        for extra in (["-colorspace", "Gray"], ["-colorspace", "Gray", "-negate"]):
             found = []
             sh("convert", ppm, *extra, "-resize", "250%", "-sharpen", "0x1", "/tmp/ocr.png")
             tsv = subprocess.run(["tesseract", "/tmp/ocr.png", "-", "--psm", "11", "tsv"], capture_output=True, text=True).stdout
@@ -320,6 +322,28 @@ chmod 666 {img}
         w, h = sh("identify", "-format", "%w %h", ppm).split()
         self.size = int(w), int(h)
         return images
+
+    def buttons(self):
+        """Coloured buttons, each read by itself: tesseract overlooks them in the whole picture."""
+        ppm = "/tmp/ocr.ppm"
+        a = np.asarray(Image.open(ppm).convert("RGB")).astype(int)
+        code = (a[..., 0] << 16) | (a[..., 1] << 8) | a[..., 2]
+        colours, n = np.unique(code[np.ptp(a, axis=2) > 50], return_counts=True)
+        out = []
+        for c in colours[n > 500][np.argsort(-n[n > 500])][:25]:
+            areas, _ = ndimage.label(code == c)
+            for box in ndimage.find_objects(areas):
+                h, w = (d.stop - d.start for d in box)
+                if not (20 <= h <= 50 and 40 <= w <= 260) or (code[box] == c).mean() < 0.4:
+                    continue
+                inside = a[box][4:-4, 6:-6]
+                far = np.abs(inside - [c >> 16, c >> 8 & 255, c & 255]).sum(axis=2)
+                text = Image.fromarray((255 - np.clip(far, 0, 255)).astype("uint8"))
+                text = ImageOps.expand(text.resize((text.width * 4, text.height * 4), Image.LANCZOS), 30, 255)
+                text.save("/tmp/button.png")
+                read = subprocess.run(["tesseract", "/tmp/button.png", "-", "--psm", "7"], capture_output=True, text=True).stdout
+                out.append((read.strip(), box[1].start + w / 2, box[0].start + h / 2))
+        return out
 
     def phrases(self):
         """words() joined to what stands together on a line, so that "Install" isn't found in "Install Linux Mint"."""
@@ -335,7 +359,7 @@ chmod 666 {img}
                 else:
                     lines.append([text, x - half, y, x + half])
             out += [(t, (a + b) / 2, y) for t, a, y, b in lines]
-        return out
+        return out + self.buttons()
 
     def see(self, pattern, seconds=30, last=True):
         end = time.time() + seconds * self.slow
@@ -417,7 +441,7 @@ sudo mount --bind /run/room/tmp /var/tmp; command -v restorecon && sudo restorec
         test = "dpkg -s stepstream | grep -q 'ok installed'" if self.s["kind"] == "deb" else f"flatpak info {APP} >/dev/null"
         ok = False
         # Ignore: Fedora asks whether to add other programs' sources. People may say no.
-        buttons = r"(Install|Install Package|Install Anyway|Continue|Authenticate|Ignore|OK|Yes)"
+        buttons = r"(.{0,3}Install from .+|Install|Install Package|Install Anyway|Continue|Authenticate|Ignore|OK|Yes)"
         for i in range(8):
             hit = self.see(buttons, 40, last=False)
             if not hit:

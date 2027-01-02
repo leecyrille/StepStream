@@ -33,10 +33,16 @@ $zip = "$dir\StepStream-windows-x64.zip"
 Invoke-WebRequest "https://github.com/leecyrille/StepStream/releases/latest/download/StepStream-windows-x64.zip" -OutFile $zip
 # As a browser marks a download.
 Set-Content -Path $zip -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
-# What the File Explorer's "Extract all" uses.
-$shell = New-Object -ComObject Shell.Application
 New-Item -ItemType Directory -Force "$dir\unpacked" | Out-Null
-$shell.NameSpace("$dir\unpacked").CopyHere($shell.NameSpace($zip).Items(), 0x614)
+if ($os.Caption -match "Server") {
+  # Its File Explorer stops at a download with a question that Windows at home doesn't ask.
+  Unblock-File $zip
+  Expand-Archive $zip "$dir\unpacked"
+} else {
+  # What the File Explorer's "Extract all" uses.
+  $shell = New-Object -ComObject Shell.Application
+  $shell.NameSpace("$dir\unpacked").CopyHere($shell.NameSpace($zip).Items(), 0x614)
+}
 $game = "$dir\unpacked\STEPcraft"
 Check "the zip unpacks" (Test-Path "$game\StepStream Unlocked.exe")
 $config = "$env:APPDATA\STEPcraft\config"
