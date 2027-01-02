@@ -29,6 +29,37 @@ pub fn windows(t: JudgeTiming) -> TimingWindows {
     }
 }
 
+/// The judgment of a row's steps under `windows`, or as they were judged, and
+/// whether it is within [`TimingWindows::inner`].
+pub fn judge_row(row: &[Judged], windows: Option<&TimingWindows>) -> (TapJudgment, bool) {
+    if row.iter().any(|s| s.judgment == TapJudgment::Miss) {
+        return (TapJudgment::Miss, false);
+    }
+    let offset = |s: &Judged| s.offset.unwrap_or(0.0);
+    // Judged by the last step.
+    let last = row.iter().max_by(|a, b| offset(a).total_cmp(&offset(b)));
+    let Some(s) = last else {
+        return (TapJudgment::Miss, false);
+    };
+    let judgment = match (windows, s.offset) {
+        (Some(w), Some(ms)) => w.judge(ms / 1000.0).unwrap_or(TapJudgment::Boo),
+        _ => s.judgment,
+    };
+    let near = |ms: f64| TimingWindows::ITG.is_inner(ms / 1000.0);
+    let inner = s.offset.is_some_and(near) && judgment == TapJudgment::Marvelous;
+    (judgment, inner)
+}
+
+/// A hold's or roll's result from its [`StepLog::k`].
+pub fn hold_result(k: &str) -> Option<HoldResult> {
+    Some(match k {
+        "OK" | "RollOK" => HoldResult::Held,
+        "NG" | "RollNG" => HoldResult::LetGo,
+        "HoldMiss" | "RollMiss" => HoldResult::Missed,
+        _ => return None,
+    })
+}
+
 /// A play's judged events, ready to be scored.
 #[derive(Debug, Clone, Default)]
 pub struct Played {
@@ -57,11 +88,8 @@ impl Played {
         };
         for k in others {
             match k {
-                "OK" | "RollOK" => p.holds.push(HoldResult::Held),
-                "NG" | "RollNG" => p.holds.push(HoldResult::LetGo),
-                "HoldMiss" | "RollMiss" => p.holds.push(HoldResult::Missed),
                 "Mine" => p.mines += 1,
-                _ => {}
+                k => p.holds.extend(hold_result(k)),
             }
         }
         p
@@ -76,16 +104,6 @@ impl Played {
 
     /// The score under `windows`, or as it was judged.
     fn keep(&self, windows: Option<&TimingWindows>) -> ScoreKeeper {
-        let judge = |s: &Judged| {
-            let judgment = match (windows, s.offset) {
-                (Some(w), Some(ms)) => w.judge(ms / 1000.0).unwrap_or(TapJudgment::Boo),
-                _ => s.judgment,
-            };
-            let near = s
-                .offset
-                .is_some_and(|ms| TimingWindows::ITG.is_inner(ms / 1000.0));
-            (judgment, near && judgment == TapJudgment::Marvelous)
-        };
         // Everything was judged, so what was judged is the whole chart.
         let totals = ChartTotals {
             step_rows: self.rows.len() as u32,
@@ -96,14 +114,7 @@ impl Played {
         };
         let mut k = ScoreKeeper::new(totals, ScoreWeights::default(), GradeConfig::default());
         for row in &self.rows {
-            // A miss, or judged by the last step.
-            let (judgment, inner) = if row.iter().any(|s| s.judgment == TapJudgment::Miss) {
-                (TapJudgment::Miss, false)
-            } else {
-                row.iter()
-                    .max_by(|a, b| a.offset.unwrap_or(0.0).total_cmp(&b.offset.unwrap_or(0.0)))
-                    .map_or((TapJudgment::Miss, false), judge)
-            };
+            let (judgment, inner) = judge_row(row, windows);
             k.apply(&JudgeEvent::Row {
                 time: 0.0,
                 row: 0,
