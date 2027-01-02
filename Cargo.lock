@@ -2580,7 +2580,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "stepcraft"
-version = "20270101.1830.0"
+version = "20270101.2109.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -2616,7 +2616,7 @@ dependencies = [
 
 [[package]]
 name = "stepcraft-audio"
-version = "20270101.1830.0"
+version = "20270101.2109.0"
 dependencies = [
  "cpal",
  "log",
@@ -2628,7 +2628,7 @@ dependencies = [
 
 [[package]]
 name = "stepcraft-chart"
-version = "20270101.1830.0"
+version = "20270101.2109.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2639,7 +2639,7 @@ dependencies = [
 
 [[package]]
 name = "stepcraft-config"
-version = "20270101.1830.0"
+version = "20270101.2109.0"
 dependencies = [
  "directories",
  "schemars",
@@ -2655,7 +2655,7 @@ dependencies = [
 
 [[package]]
 name = "stepcraft-gameplay"
-version = "20270101.1830.0"
+version = "20270101.2109.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2666,7 +2666,7 @@ dependencies = [
 
 [[package]]
 name = "stepcraft-input"
-version = "20270101.1830.0"
+version = "20270101.2109.0"
 dependencies = [
  "env_logger",
  "log",
@@ -2677,7 +2677,7 @@ dependencies = [
 
 [[package]]
 name = "stepcraft-lights"
-version = "20270101.1830.0"
+version = "20270101.2109.0"
 dependencies = [
  "libc",
  "log",
@@ -2690,7 +2690,7 @@ dependencies = [
 
 [[package]]
 name = "stepcraft-mcp"
-version = "20270101.1830.0"
+version = "20270101.2109.0"
 dependencies = [
  "anyhow",
  "serde",
@@ -2703,7 +2703,7 @@ dependencies = [
 
 [[package]]
 name = "stepcraft-music"
-version = "20270101.1830.0"
+version = "20270101.2109.0"
 dependencies = [
  "log",
  "stepcraft-audio",
@@ -2711,7 +2711,7 @@ dependencies = [
 
 [[package]]
 name = "stepcraft-online"
-version = "20270101.1830.0"
+version = "20270101.2109.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2733,7 +2733,7 @@ dependencies = [
 
 [[package]]
 name = "stepcraft-render"
-version = "20270101.1830.0"
+version = "20270101.2109.0"
 dependencies = [
  "bytemuck",
  "fontdue",
@@ -2751,7 +2751,7 @@ dependencies = [
 
 [[package]]
 name = "stepcraft-sync"
-version = "20270101.1830.0"
+version = "20270101.2109.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2760,7 +2760,7 @@ dependencies = [
 
 [[package]]
 name = "stepcraft-visualizer"
-version = "20270101.1830.0"
+version = "20270101.2109.0"
 
 [[package]]
 name = "strength_reduce"
