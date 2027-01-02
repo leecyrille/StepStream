@@ -5,6 +5,7 @@ Starts Batocera's own image from an empty disk, runs the one command over SSH as
 kiosk from Batocera's menu, tries the keys that quit the everyday launchers, makes one start with the machine as
 "Launch at start" does, and switches the machine off and on. Needs what vm.py needs, and sshpass.
 """
+import os
 import shlex
 import subprocess
 import sys
@@ -24,10 +25,10 @@ class Batocera(VM):
         # A PC's own way of starting: Batocera's boot menu, a SATA disk.
         self.power([
             "qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host", "-smp", "4", "-m", "8G", "-display", "none",
-            "-drive", f"file={self.disk},if=ide,format=raw,cache=unsafe", "-device", "virtio-vga,xres=1280,yres=720",
+            "-drive", f"file={self.disk},if=ide,format=raw,cache=unsafe", "-device", os.environ.get("GPU", "VGA"),
             "-device", "qemu-xhci", "-device", "usb-tablet", "-device", "usb-kbd",
             "-audiodev", "none,id=a", "-device", "intel-hda", "-device", "hda-duplex,audiodev=a",
-            "-netdev", "user,id=n,hostfwd=tcp:127.0.0.1:2232-:22", "-device", "virtio-net-pci,netdev=n",
+            "-netdev", "user,id=n,hostfwd=tcp:127.0.0.1:2232-:22", "-device", "e1000,netdev=n",
             "-qmp", "unix:/tmp/qmp,server,nowait", "-serial", "unix:/tmp/ser,server,nowait"])
 
     def run(self, cmd, seconds=60):
@@ -70,6 +71,9 @@ class Batocera(VM):
     def go(self):
         self.fetch()
         self.start()
+        for _ in range(4):
+            time.sleep(20)
+            self.shot("starting")
         up = self.menu()
         self.shot("menu")
         if not self.check("Batocera starts", up, self.run("batocera-version")[1]):

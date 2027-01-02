@@ -565,7 +565,7 @@ sudo mount --bind /run/room/tmp /var/tmp; command -v restorecon && sudo restorec
         if self.s["kind"] == "deb":
             rc, o = self.run("sudo apt-get remove -y stepstream && test ! -e /opt/stepstream", 120)
         else:
-            rc, o = self.run(f"flatpak uninstall -y --noninteractive {APP}", 120)
+            rc, o = self.run(f"flatpak uninstall -y --noninteractive {APP} || sudo flatpak uninstall -y --noninteractive {APP}", 120)
         self.check("removing it", rc == 0, "" if rc == 0 else o[-500:])
         self.one_command()
         self.from_menu("command")

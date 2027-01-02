@@ -18,8 +18,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {system: batocera, runner: ubuntu-24.04, script: batocera.py}
-    name: ${{ matrix.system }}
+          - {system: batocera, runner: ubuntu-24.04, script: batocera.py, gpu: VGA}
+          - {system: batocera, runner: ubuntu-24.04, script: batocera.py, gpu: vmware-svga}
+          - {system: fedora, runner: ubuntu-24.04, files: dist}
+          - {system: fedora-kde, runner: ubuntu-24.04, files: dist}
+    name: ${{ matrix.system }}${{ matrix.gpu }}
+    env:
+      GPU: ${{ matrix.gpu }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     steps:
@@ -58,6 +63,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: linux-vm-${{ matrix.system }}
+          name: linux-vm-${{ matrix.system }}${{ matrix.gpu }}
           path: out
           retention-days: 14
