@@ -70,11 +70,11 @@ if [ ! -e "$made" ]; then
 fi
 
 # A computer with a shared song folder, as in a house with a NAS: one part for everybody, one with a password.
-nas=/srv/nas 
+nas=/srv/nas # where a guest may read
 mkdir -p "$nas/open/From The NAS" "$nas/locked/Packs/Locked Up"
 cp -r "$song" "$nas/open/From The NAS/Over The Net"
 sed -i 's/Plugged In/Over The Net/' "$nas/open/From The NAS/Over The Net/plugged-in.sm"
-chmod -R a+rX "$t" "$nas"
+chmod -R a+rX "$nas"
 systemctl stop smbd nmbd 2>/dev/null || true
 id dancer >/dev/null 2>&1 || useradd -M dancer
 printf 'let me in\nlet me in\n' | smbpasswd -s -a dancer
@@ -100,7 +100,7 @@ boot() { # name seconds
   rm -f "$t/monitor"
   qemu-system-aarch64 -M virt -cpu cortex-a72 -accel tcg,thread=multi -smp 4 -m 1024 \
     -kernel "$t/vmlinuz" -initrd "$t/initrd" \
-    -append "console=ttyAMA0 $cmdline $console systemd.setenv=WLR_RENDERER=pixman systemd.setenv=STEPCRAFT_LOG_STDERR=1 systemd.setenv=STEPSTREAM_ARGS=--songs=smb://10.0.2.2/songs" \
+    -append "console=ttyAMA0 $cmdline $console systemd.setenv=WLR_RENDERER=pixman systemd.setenv=STEPCRAFT_LOG_STDERR=1 systemd.setenv=STEPSTREAM_ARGS=--songs=/run/stepstream/net/10.0.2.2/songs" \
     -drive "file=$disk,if=none,id=card,format=raw,cache=writethrough" -device virtio-blk-pci,drive=card \
     -device virtio-gpu-pci,xres=1280,yres=720 -device qemu-xhci -device usb-kbd \
     -drive "file=$stick,if=none,id=stick,format=raw" -device usb-storage,drive=stick,removable=on \
