@@ -26,7 +26,7 @@ commands. Lee, Jan 2, 2027: "a dedicated image you flash right onto the pi4... B
 - **Settings of the game in a kiosk:** Alt+F4 on a keyboard opens the game with its Settings. Quit that, and the kiosk is back.
 - **Songs:** plug in a USB stick with song packs; it may stay in or come and go. Or set `share_password` and copy them
   over the network. Or add a folder of another computer in Settings > Songs.
-- **Switching off:** just cut the power.
+- **Switching off:** just cut the power, ten seconds or more after the last score or copied song: new files reach the card within a few seconds.
 - **Updates:** the game keeps itself up to date when the Pi is online.
 - **MilkDrop animations** aren't on the card, because their licences are unclear. The game downloads them once, when it is online.
 

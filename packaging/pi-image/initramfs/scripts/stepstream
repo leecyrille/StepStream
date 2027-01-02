@@ -48,7 +48,7 @@ mount_data() { # partition
         [ "$?" -lt 4 ] || e2fsck -y "$1" >/dev/kmsg 2>&1
     fi
     say "the part for songs and scores is ready"
-    mount -t ext4 -o noatime,nodev "$1" "$rootmnt/data"
+    mount -t ext4 -o noatime,nodev,commit=2 "$1" "$rootmnt/data"
 }
 
 mountroot() {
