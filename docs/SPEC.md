@@ -2077,6 +2077,8 @@ Lee, Dec 28, 2026: "can we detect if a monitor supports variable refresh and aut
 
 ### Little memory
 Lee, Dec 28, 2026: "we can suggest setting it to visualizer only automatically if they have low RAM?"
+- Not on Linux any more (Jan 2027): a computer small enough to be asked can't run MilkDrop beside a song (below), and the
+  built-in lines are no good swap for a video.
 - On a computer with under 800 MB of memory (under 2.5 GB on Windows, which needs more for itself) the menus ask once:
   "Use the visualizer instead of videos?", **Use the visualizer** / **Keep videos**. Yes sets
   `video.song_background = visualizer_only`; Back means no. Nothing changes without an answer.
@@ -2113,6 +2115,12 @@ Lee, Dec 28, 2026: "we can suggest setting it to visualizer only automatically i
   by what Linux calls available (Dec 2026). In the game's way of counting, a song opened with 84 to 137 MB there, and
   its video took 31 of them at most, because FFmpeg's memory may come from the part for the display. So 65 MB are enough
   to start one: with the first limit of 130, only 4 of 13 songs in a row kept their video.
+- No projectM on Linux with under 1.5 GB (`memory::fits_milkdrop`, `Visualizer::no_room`): songs show their own picture or
+  video, menus the built-in lines, and presets aren't downloaded. Settings > Display "Visualizer" says so. Measured on a
+  Raspberry Pi 4 limited to 1 GB, from Batocera's menu (Jan 2027): at 1080p all three songs ran out of memory, Linux
+  ended Batocera's menu three times and one song went down to 82 fps with stops of 0.6 s. At 720p two songs averaged
+  156 and one ran short too. Starting it only for the menus wouldn't help, because its memory doesn't come back. The
+  standalone visualizer and the benchmark may still use it. `STEPCRAFT_MEMORY_MB=2048` in the game's environment lifts it.
 - On a computer with under 1.5 GB, parts of the program that are used after its start stay in memory
   (`memory::keep_program`, Linux only). Linux drops them when memory gets short, because it can read them again; from
   an SD card, with songs following each other, that stopped the picture for 150 to 215 ms as the results opened. Parts

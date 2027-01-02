@@ -211,6 +211,8 @@ pub struct Visualizer {
     /// Gets songs' presets ready.
     warm: warm::Warm,
     logged: Vec<&'static str>,
+    /// Too little memory for projectM beside a song.
+    no_room: bool,
 }
 
 impl Visualizer {
@@ -241,7 +243,22 @@ impl Visualizer {
             cued: false,
             warm: warm::Warm::default(),
             logged: Vec::new(),
+            no_room: false,
         }
+    }
+
+    /// Never starts projectM: there is too little memory for it beside a song
+    /// ([`crate::memory::fits_milkdrop`]). Songs show their picture.
+    pub fn no_room(&mut self) {
+        self.no_room = true;
+        self.log_once("no-room", || {
+            "too little memory for projectM, using the built-in one".into()
+        });
+    }
+
+    /// Whether [`Visualizer::no_room`] was called.
+    pub fn has_no_room(&self) -> bool {
+        self.no_room
     }
 
     fn log_once(&mut self, key: &'static str, msg: impl FnOnce() -> String) {
@@ -342,7 +359,7 @@ impl Visualizer {
         // Its shaders are compiled first.
         want.config.next = want.config.next.filter(|n| self.warm.is_ready(n));
         let want = &want;
-        if !want.projectm() {
+        if self.no_room || !want.projectm() {
             self.set_active(false);
             return;
         }
@@ -522,7 +539,8 @@ impl Visualizer {
     /// and the graphics driver has the OpenGL it needs. Opens a hidden window
     /// for a moment, so ask once.
     pub fn would_run(&self, renderer: &Renderer) -> bool {
-        if matches!(self.state, State::Off)
+        if self.no_room
+            || matches!(self.state, State::Off)
             || renderer.adapter_info().backend == stepcraft_render::wgpu::Backend::Gl
         {
             return false;
@@ -715,6 +733,7 @@ mod tests {
         let v = Visualizer::new(None);
         assert_eq!(v.texture(0.0), None);
         assert!(!v.able(), "songs show their picture");
+        assert!(!v.has_no_room());
         let theme = [Color::BLACK, Color::WHITE, Color::BLACK];
         assert_eq!(v.tinted(theme, None), theme);
     }
