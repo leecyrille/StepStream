@@ -320,16 +320,22 @@ Average fps with no frame limit, and the 1% low (the average over the slowest 1%
 |---|---|---|---|---|
 | 1920x1080, still picture | 160 / 62 | 50 / 28 | 64 / 40 | 61 / 38 |
 | 1920x1080, video | 124 / 44 | 39 / 20 | 29 / 21 | video didn't fit in memory |
+| 1920x1080, visualizer | 101 / 31 | | | |
 | 1280x720, still picture | 295 / 102 | 99 / 53 | 110 / 64 | 94 / 55 |
 | 1280x720, video | 222 / 60 | 75 / 33 | 49 / 27 | video didn't fit in memory |
+| 1280x720, visualizer | 149 / 44 | | | |
 | 4K, still picture | 43 / 19 | 13 / 10 | 19 / 17 | 21 / 18 |
 | 4K, video | 34 / 15 | 10 / 8 | 14 / 12 | video didn't fit in memory |
+| 4K, visualizer | 40 / 16 | | | |
 | RAM at 1920x1080, still picture | 192 MB | 1,212 MB | 180 MB | 217 MB |
 | RAM at 1920x1080, video | 327 MB | 1,235 MB | 277 MB | video didn't fit in memory |
+| RAM at 1920x1080, visualizer | 264 MB | | | |
 | RAM at 1280x720, still picture | 147 MB | 490 MB | 118 MB | 125 MB |
 | RAM at 1280x720, video | 275 MB | 517 MB | 231 MB | video didn't fit in memory |
+| RAM at 1280x720, visualizer | 230 MB | | | |
 | RAM at 4K, still picture | 450 MB | 1,511 MB | 358 MB | 372 MB |
 | RAM at 4K, video | 592 MB | 1,501 MB | 431 MB | video didn't fit in memory |
+| RAM at 4K, visualizer | 525 MB | | | |
 
 </details>
 
@@ -339,6 +345,9 @@ Average fps with no frame limit, and the 1% low (the average over the slowest 1%
 On December 29 and 30, 2026:
 
 - **Same song for all:** Useful Engine on autoplay for 30 seconds, three times, at the same arrow speed.
+- **Visualizer:** projectM (MilkDrop) with the Cream of the Crop presets, on January 2, 2027, with 4 GB: five runs, three at
+  4K. The game draws it at 640x360 on a Pi and stretches it, so that the arrows stay fast. We haven't tested it with 1 GB yet.
+  With the presets installed, StepStream also takes more RAM with a picture: 245 MB at 1920x1080.
 - **RAM:** how much less memory was free during the song than before the game started, with graphics and everything the game
   starts to play a video.
 - **StepMania with a video:** StepMania 5.1 loads the whole video into memory. Ours is 1280x720 and doesn't fit on a Pi with

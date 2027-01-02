@@ -5,8 +5,8 @@ Run from the repository root: python tools/readme-charts/pi_compare.py
 The same numbers and style as stepstreamgame.com/benchmarks (src/benchmarks.js of the website): change both.
 Each game has a row for every kind of background. The whole bar is the average and the strong part is the 1% low.
 At the right is the RAM: how much less memory was free in the song than before the game started.
-No visualizer on the Pi: projectM doesn't start there, and the few dark lines the game draws instead aren't worth a
-result (Lee, Jan 2027). Put the rows back only with numbers from projectM.
+The visualizer is projectM with presets installed (January 2, 2027), with 4 GB only so far. The few dark lines the game
+draws without it aren't worth a result (Lee, Jan 2027).
 """
 from pathlib import Path
 
@@ -14,6 +14,7 @@ NO_MEMORY = "N/A, ran out of memory"
 TOO_BIG = "N/A, test video didn't fit in memory"
 NO_SONG = "N/A, ran out of memory before a song"
 NOT_TRIED = "N/A, not tried, picture didn't run"
+NO_VISUALIZER = "N/A, has no visualizer"
 # game: [(what is behind the arrows, (average fps, 1% low, MB of RAM) or why there is no result), ...], no frame limit, each game at its best
 ONE_GB = {
     "1080p": {
@@ -31,22 +32,22 @@ ONE_GB = {
 }
 FOUR_GB = {
     "1080p": {
-        "StepStream": [("Picture", (160.1, 61.7, 192)), ("Video", (123.9, 43.5, 327))],
-        "OutFox": [("Picture", (50.3, 27.5, 1212)), ("Video", (39.4, 19.6, 1235))],
-        "ITGmania": [("Picture", (64.0, 40.0, 180)), ("Video", (29.1, 20.5, 277))],
-        "StepMania": [("Picture", (60.5, 37.6, 217)), ("Video", TOO_BIG)],
+        "StepStream": [("Picture", (160.1, 61.7, 192)), ("Video", (123.9, 43.5, 327)), ("Visualizer", (100.7, 30.9, 264))],
+        "OutFox": [("Picture", (50.3, 27.5, 1212)), ("Video", (39.4, 19.6, 1235)), ("Visualizer", "N/A, none during songs")],
+        "ITGmania": [("Picture", (64.0, 40.0, 180)), ("Video", (29.1, 20.5, 277)), ("Visualizer", NO_VISUALIZER)],
+        "StepMania": [("Picture", (60.5, 37.6, 217)), ("Video", TOO_BIG), ("Visualizer", NO_VISUALIZER)],
     },
     "720p": {
-        "StepStream": [("Picture", (295.1, 101.7, 147)), ("Video", (221.5, 60.3, 275))],
-        "OutFox": [("Picture", (99.4, 52.5, 490)), ("Video", (75.0, 32.7, 517))],
-        "ITGmania": [("Picture", (110.3, 63.9, 118)), ("Video", (49.4, 26.7, 231))],
-        "StepMania": [("Picture", (94.1, 54.5, 125)), ("Video", TOO_BIG)],
+        "StepStream": [("Picture", (295.1, 101.7, 147)), ("Video", (221.5, 60.3, 275)), ("Visualizer", (149.5, 44.1, 230))],
+        "OutFox": [("Picture", (99.4, 52.5, 490)), ("Video", (75.0, 32.7, 517)), ("Visualizer", "N/A, none during songs")],
+        "ITGmania": [("Picture", (110.3, 63.9, 118)), ("Video", (49.4, 26.7, 231)), ("Visualizer", NO_VISUALIZER)],
+        "StepMania": [("Picture", (94.1, 54.5, 125)), ("Video", TOO_BIG), ("Visualizer", NO_VISUALIZER)],
     },
     "4K": {
-        "StepStream": [("Picture", (43.3, 18.5, 450)), ("Video", (33.9, 15.4, 592))],
-        "OutFox": [("Picture", (12.5, 10.2, 1511)), ("Video", (10.2, 8.1, 1501))],
-        "ITGmania": [("Picture", (19.2, 17.4, 358)), ("Video", (14.1, 12.1, 431))],
-        "StepMania": [("Picture", (20.6, 18.3, 372)), ("Video", TOO_BIG)],
+        "StepStream": [("Picture", (43.3, 18.5, 450)), ("Video", (33.9, 15.4, 592)), ("Visualizer", (39.7, 15.5, 525))],
+        "OutFox": [("Picture", (12.5, 10.2, 1511)), ("Video", (10.2, 8.1, 1501)), ("Visualizer", "N/A, none during songs")],
+        "ITGmania": [("Picture", (19.2, 17.4, 358)), ("Video", (14.1, 12.1, 431)), ("Visualizer", NO_VISUALIZER)],
+        "StepMania": [("Picture", (20.6, 18.3, 372)), ("Video", TOO_BIG), ("Visualizer", NO_VISUALIZER)],
     },
 }
 # file name: (heading, the line under it, the results)
