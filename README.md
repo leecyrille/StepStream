@@ -72,7 +72,8 @@ runs MilkDrop presets, and StepStream uses it live behind the song wheel, the so
 the results. It reacts to the music in real time, is toned down automatically so the arrows always
 stay readable, and shuffles through the thousands of free MilkDrop presets the community has
 made. Songs with their own video or background art can show those instead (Settings > Display >
-Song background), and slower machines get a lighter built-in visualizer.
+Song background). Where projectM can't run, such as on a Raspberry Pi 4, songs show their own
+picture.
 
 It never costs you frames: the game measures how heavy each preset is on your graphics card
 (a 30-second test it offers on first run) and quietly lightens or skips the few heavy ones,
@@ -236,14 +237,14 @@ Batocera `/userdata/system/configs/stepcraft/logs/stepcraft.log`).
 ### Raspberry Pi 4: 60 and 120 fps
 
 A dance game needs a steady frame rate, so StepStream aims for your display's own refresh rate and sets itself up
-for it. On a Pi 4 there is nothing to change: it starts at **1280x720**, Quality **High**, with the
-built-in visualizer behind the songs.
+for it. On a Pi 4 it starts at **1280x720** and Quality **High**. The projectM (MilkDrop) visualizer doesn't start on a
+Pi 4, so songs show their own video or picture.
 
 Measured in December 2026 on a **Pi 4 with 4 GB, overclocked** (processor 2.1 GHz, graphics
 750 MHz) in a **passively cooled FLIRC case**, on Batocera 43.1. It stayed at or below 50 °C in these short
 tests and never slowed down from heat. Without the overclock, StepStream still averaged about 60 fps at 1920x1080.
 
-| Display | Songs, visualizer on | Song wheel and launcher |
+| Display | Songs, no picture or video | Song wheel and launcher |
 |---|---|---|
 | 1280x720, 60 Hz | 60 | 60 |
 | 1280x720, 75 Hz | 75 | not measured |
@@ -264,7 +265,7 @@ In a 50 second song at 120 Hz, at most 5 frames in 600 came late.
 **For 120 fps on a Pi 4:** use a display with a 1280x720 120 Hz mode, and choose that mode in Batocera, which
 usually picks 60 Hz by itself. The steps are in [docs/BATOCERA.md](docs/BATOCERA.md#75-90-or-120-hz). Songs with a video ran at
 about 105 to 113 there until the video was switched off, which happens by itself after a few seconds.
-At 1920x1080 and 60 Hz, songs with a picture or the visualizer dropped no frame in about a minute. With a video it
+At 1920x1080 and 60 Hz, songs with a picture dropped no frame in about a minute. With a video it
 dropped 0, 0 and 1 in three tries. For those we stopped the game from turning a slow video off.
 
 #### Next to OutFox, ITGmania and StepMania on the same Pi
@@ -277,7 +278,7 @@ limited to 1 GB, with Batocera's menu open and no swap.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts/pi4-compare-dark.svg">
-  <img src="docs/charts/pi4-compare-light.svg" alt="Bar chart of frame rates on a Raspberry Pi 4 limited to 1 GB at 1920x1080 with no frame limit: each game with a picture, a video and a visualizer. The same numbers are in the table below." width="100%">
+  <img src="docs/charts/pi4-compare-light.svg" alt="Bar chart of frame rates on a Raspberry Pi 4 limited to 1 GB at 1920x1080 with no frame limit: each game with a picture and a video. The same numbers are in the table below." width="100%">
 </picture>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts/pi4-compare-720p-dark.svg">
@@ -308,37 +309,27 @@ Average fps with no frame limit, and the 1% low (the average over the slowest 1%
 |---|---|---|---|---|
 | 1920x1080, still picture | 160 / 69 | out of memory | 64 / 43 | 60 / 41 |
 | 1920x1080, video | 122 / 43 | not tried | 28 / 21 | out of memory |
-| 1920x1080, visualizer | 149 / 56 | | | |
 | 1280x720, still picture | 296 / 128 | out of memory | 110 / 67 | 93 / 51 |
 | 1280x720, video | 215 / 56 | not tried | 47 / 27 | out of memory |
-| 1280x720, visualizer | 277 / 97 | | | |
 | RAM at 1920x1080, still picture | 190 MB | | 202 MB | 216 MB |
 | RAM at 1920x1080, video | 297 MB | | 266 MB | out of memory |
-| RAM at 1920x1080, visualizer | 184 MB | | | |
 | RAM at 1280x720, still picture | 153 MB | | 130 MB | 128 MB |
 | RAM at 1280x720, video | 253 MB | | 235 MB | out of memory |
-| RAM at 1280x720, visualizer | 137 MB | | | |
 
 | Pi 4 with 4 GB, each game at its best | StepStream | OutFox | ITGmania | StepMania |
 |---|---|---|---|---|
 | 1920x1080, still picture | 160 / 62 | 50 / 28 | 64 / 40 | 61 / 38 |
 | 1920x1080, video | 124 / 44 | 39 / 20 | 29 / 21 | video didn't fit in memory |
-| 1920x1080, visualizer | 149 / 55 | | | |
 | 1280x720, still picture | 295 / 102 | 99 / 53 | 110 / 64 | 94 / 55 |
 | 1280x720, video | 222 / 60 | 75 / 33 | 49 / 27 | video didn't fit in memory |
-| 1280x720, visualizer | 278 / 88 | | | |
 | 4K, still picture | 43 / 19 | 13 / 10 | 19 / 17 | 21 / 18 |
 | 4K, video | 34 / 15 | 10 / 8 | 14 / 12 | video didn't fit in memory |
-| 4K, visualizer | 41 / 15 | | | |
 | RAM at 1920x1080, still picture | 192 MB | 1,212 MB | 180 MB | 217 MB |
 | RAM at 1920x1080, video | 327 MB | 1,235 MB | 277 MB | video didn't fit in memory |
-| RAM at 1920x1080, visualizer | 185 MB | | | |
 | RAM at 1280x720, still picture | 147 MB | 490 MB | 118 MB | 125 MB |
 | RAM at 1280x720, video | 275 MB | 517 MB | 231 MB | video didn't fit in memory |
-| RAM at 1280x720, visualizer | 138 MB | | | |
 | RAM at 4K, still picture | 450 MB | 1,511 MB | 358 MB | 372 MB |
 | RAM at 4K, video | 592 MB | 1,501 MB | 431 MB | video didn't fit in memory |
-| RAM at 4K, visualizer | 451 MB | | | |
 
 </details>
 
@@ -505,7 +496,7 @@ How others do it:
 - **1 to 4 players**, singles and doubles, each with their own speed, difficulty and colour.
 - **Reads what you already have:** dance song packs for StepMania, ITGmania, OutFox and Dance With Intensity (`.ssc`, `.sm`, `.sma` and `.dwi`, with music in OGG, MP3, Opus, WAV, FLAC, M4A, AAC or AIFF), note skins, judgment graphics, fonts and backgrounds.
 - **Songs from anywhere:** pick folders with a pad, mouse or keyboard, on this computer, a USB stick or another computer on your network.
-- **Looks good:** a live projectM visualizer (MilkDrop, the classic from Winamp) behind everything, song videos, whole-song previews, an attract mode that plays your most played songs when nobody is there, and a clean neon theme where every colour can be changed.
+- **Looks good:** a live projectM visualizer (MilkDrop, the classic from Winamp) behind everything (not on a Raspberry Pi 4), song videos, whole-song previews, an attract mode that plays your most played songs when nobody is there, and a clean neon theme where every colour can be changed.
 - **Cabinet lights:** StepMania's SextetStream (file, pipe or serial), WLED and E1.31 / sACN.
 - **Scriptable:** a built-in MCP server lets a local AI agent change any setting, and `.stepcraft` files move all settings (and songs) between machines.
 - **Light on memory, and it stays that way.** About 215 MB of RAM on the song wheel and in a song, or about 290 MB with the visualizer on ([numbers](#memory-use)). It doesn't creep up while you play.
@@ -929,7 +920,7 @@ colours are the player colours (pads), the theme accent (marquee) and accent 2 (
 MCP: `lights_status`, `lights_test`.
 
 Song background: "Videos or visualizer" (default) plays the song's video, else the
-visualizer; "Videos or images" plays the video, else shows the background
+visualizer, or the song's picture where projectM can't run; "Videos or images" plays the video, else shows the background
 image (the visualizer when it has neither); "Visualizer only" never plays video. The
 video is the first `#BGCHANGES` entry naming a video file in the song folder (from its
 beat, at its rate), else a `#BACKGROUND` video, else the first video file in the
