@@ -94,9 +94,32 @@ pub fn open(package: Result<Package>) {
         Box::new(|cc| Ok(Box::new(Window::new(&cc.egui_ctx, package)))),
     );
     if let Err(e) = ran {
-        eprintln!("{e}");
+        sorry(&format!(
+            "The window could not be opened on this computer.\n\n{e}\n\nRaspberry Pi Imager and the card image file do the same job."
+        ));
         std::process::exit(1);
     }
+}
+
+/// Says it without our own window.
+#[cfg(windows)]
+fn sorry(text: &str) {
+    use windows_sys::Win32::UI::WindowsAndMessaging as w;
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (text, title) = (wide(text), wide("StepStream Card Maker"));
+    unsafe {
+        w::MessageBoxW(
+            std::ptr::null_mut(),
+            text.as_ptr(),
+            title.as_ptr(),
+            w::MB_ICONERROR,
+        )
+    };
+}
+
+#[cfg(not(windows))]
+fn sorry(text: &str) {
+    eprintln!("{text}");
 }
 
 /// Opens the licences of what is in this program in the text editor. Those of

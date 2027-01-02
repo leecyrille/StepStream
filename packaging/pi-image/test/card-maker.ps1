@@ -15,14 +15,18 @@ $disk = (Get-Partition -DriveLetter X).DiskNumber
 "disk $disk, $((Get-Disk $disk).Size) bytes"
 
 $log = "$env:RUNNER_TEMP\maker.txt"
-$args = @('--to-disk', $disk, '--set', 'pads=1', '--set', 'share_password=arrows', '--set', 'ssh_password=arrows',
+$options = @('--to-disk', $disk, '--set', 'pads=1', '--set', 'share_password=arrows', '--set', 'ssh_password=arrows',
   '--set', '"wifi_name=Test & net"', '--log', $log)
 # A file that another program has open must not stop it.
 $open = [IO.File]::Open('X:\photo.txt', 'Open', 'Read', 'ReadWrite')
-$time = Measure-Command { $p = Start-Process $maker $args -Wait -PassThru }
+$start = Get-Date
+$p = Start-Process $maker $options -PassThru
+$null = $p.Handle # or there is no exit code later
+$ended = $p.WaitForExit(600000)
 $open.Dispose()
-"the card maker says: $(Get-Content $log), after $([int]$time.TotalSeconds) s"
-if ($p.ExitCode -ne 0) { exit 1 }
+"after $([int]((Get-Date) - $start).TotalSeconds) s: ended $ended, exit code $($p.ExitCode)"
+if (Test-Path $log) { "the card maker says: $(Get-Content $log)" }
+if (-not $ended -or $p.ExitCode -ne 0) { exit 1 }
 
 # Windows' view of it.
 Start-Sleep 3
