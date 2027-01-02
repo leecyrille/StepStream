@@ -447,6 +447,7 @@ pub fn read_reference(path: &Path, machine: Machine) -> HashMap<String, f32> {
                 (n.to_string(), r)
             };
             let ms = match rest.split(',').nth(machine.column() - 1)?.trim() {
+                "" if machine == Machine::Pc => return None,
                 "" => DIDNT_RUN_MS,
                 ms => ms.parse().ok()?,
             };
@@ -592,7 +593,7 @@ mod tests {
         let path = dir.path().join("c.csv");
         std::fs::write(
             &path,
-            "preset,gpu,pi\na,0.1,6.0\nb,0.1,7.0\nc,0.1,7.5\nd,0.1,14.0\ne,0.1,40.0\nf,0.1,\n",
+            "preset,gpu,pi\na,0.1,6.0\nb,0.1,7.0\nc,0.1,7.5\nd,0.1,14.0\ne,0.1,40.0\nf,0.1,\ng,,5.0\n",
         )
         .unwrap();
         let board = Machine::SmallBoard;
@@ -628,6 +629,7 @@ mod tests {
         assert_eq!(auto(&m, &all).treatment[0], Treatment::Lite);
         // On a PC the same file says something else.
         let pc = read_reference(&path, Machine::Pc);
+        assert!(!pc.contains_key("g"), "only timed on the Pi");
         assert_eq!(pc.get("e"), Some(&0.1));
     }
 

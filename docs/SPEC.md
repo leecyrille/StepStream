@@ -2165,9 +2165,11 @@ game, "it would need to be 60 or better". Measured on the overclocked Pi 4 descr
 - What counts is how long one preset frame is, not how busy the chip is: it switches between the game and the preset only
   now and then. At 1080p songs stayed at 60 with every preset tried at 270p and 60 frames a second (chip 74% busy, no
   game frame over 25 ms in 90 s). At 540p and 30 frames a second 50 game frames in 45 s were late.
+- Left to itself the game picks 360p at 60 there, for the curated presets (11% too heavy) and songs average 60.0 at 720p
+  and at 1080p (longest frame 24 ms in 90 s). With all 9,795 presets allowed it is 27% to 29%, close to the 30% where it takes 270p.
 - The times come from a column of their own in the reference table, `pi4_ms_270p`, measured on that Pi: what is slow on a
   graphics card says little about a Pi. An empty one didn't run there. A preset takes 1.8 times as long at 360p and 4.8
-  times at 540p (medians of 349 presets). Without the overclock, or on a faster board, the game's own measurements scale
+  times at 540p (medians of 400 presets). Without the overclock, or on a faster board, the game's own measurements scale
   the table, so the benchmark isn't offered on a Pi 4.
 - While one preset turns into the next both are drawn, so a board draws that at every other frame.
 - A song's own preset is left out as well if it is too heavy (Black ship, 23 ms at 270p; Cthulhu and both trains take
