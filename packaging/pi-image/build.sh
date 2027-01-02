@@ -43,7 +43,7 @@ S
 packages=(
   # the system
   systemd systemd-sysv systemd-resolved systemd-timesyncd libpam-systemd udev dbus kmod
-  initramfs-tools zstd util-linux fdisk e2fsprogs dosfstools procps
+  initramfs-tools busybox zstd util-linux fdisk e2fsprogs dosfstools procps
   linux-image-rpi-v8 raspi-firmware
   # network
   iproute2 wpasupplicant iw rfkill wireless-regdb firmware-brcm80211 ca-certificates curl
@@ -106,7 +106,7 @@ kernel=$(basename "$(ls -d "$root"/lib/modules/*-v8)")
 echo "kernel $kernel"
 grep -E 'CONFIG_(SQUASHFS|SQUASHFS_ZSTD|OVERLAY_FS|BLK_DEV_LOOP|VFAT_FS|EXT4_FS|SMB_SERVER|ZRAM|EXFAT_FS|NTFS3_FS|CIFS|DRM_VKMS|VIRTIO_BLK|DRM_VIRTIO_GPU)=' \
   "$root/boot/config-$kernel" || true
-sed -i 's/^MODULES=.*/MODULES=list/; s/^COMPRESS=.*/COMPRESS=zstd/' "$root/etc/initramfs-tools/initramfs.conf"
+sed -i 's/^MODULES=.*/MODULES=list/; s/^COMPRESS=.*/COMPRESS=zstd/; s/^BUSYBOX=.*/BUSYBOX=y/' "$root/etc/initramfs-tools/initramfs.conf"
 run mkinitramfs -o /opt/initramfs "$kernel"
 card="$work/card"
 system="systems/$label"
@@ -135,7 +135,7 @@ if [ "${TEST_KERNEL:-1}" = 1 ]; then
   rm "$copy/etc/resolv.conf"
   cp /etc/resolv.conf "$copy/etc/"
   printf '%s\n' virtio_blk virtio_pci virtio_mmio virtio_net virtio_gpu virtio_input hid_generic usbhid \
-    xhci_pci usb_storage uas evdev snd_hda_intel snd_hda_codec_generic zram exfat ksmbd \
+    xhci_pci usb_storage uas sd_mod evdev snd_hda_intel snd_hda_codec_generic zram exfat ksmbd \
     >>"$copy/etc/initramfs-tools/modules"
   chroot "$copy" apt-get update -q
   chroot "$copy" apt-get install -qy --no-install-recommends linux-image-arm64

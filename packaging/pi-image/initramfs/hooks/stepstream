@@ -1,7 +1,8 @@
 #!/bin/sh
 [ "$1" = prereqs ] && exit 0
 . /usr/share/initramfs-tools/hook-functions
-for p in sfdisk mke2fs e2fsck losetup mount; do
+# The real ones: busybox has smaller versions of some, without what we need.
+for p in sfdisk mke2fs e2fsck losetup mount od; do
     rm -f "$DESTDIR/bin/$p" "$DESTDIR/sbin/$p" "$DESTDIR/usr/bin/$p" "$DESTDIR/usr/sbin/$p"
     copy_exec "$(command -v $p)"
 done

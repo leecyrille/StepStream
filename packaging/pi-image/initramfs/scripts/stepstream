@@ -18,30 +18,35 @@ wait_for() { # path, tenths of a second
     [ -e "$1" ]
 }
 
-# The start of partition 2 is zero until mkfs has finished (it writes this
-# part last), so a card that lost its power halfway gets made again, and a
-# damaged one with somebody's songs on it never does.
+# True only if this part of the partition was read and is nothing but zeros:
+# mkfs writes it last, so a card that lost its power halfway gets made again.
+# Anything else, also a tool that is missing here, means: somebody's songs and
+# scores may be on it, never format it.
 blank() {
-    [ -z "$(dd if="$1" bs=1024 skip=1 count=1 2>/dev/null | tr -d '\000' | head -c 1)" ]
+    zeros="$(od -An -v -tx1 -j1024 -N1024 "$1")" || return 1
+    [ "${#zeros}" -gt 2000 ] || return 1
+    case "$zeros" in *[!0[:space:]]*) return 1 ;; esac
 }
 
 make_data() { # disk, partition 1's name
     start=$(($(cat "/sys/class/block/$2/start") + $(cat "/sys/class/block/$2/size")))
     start=$(((start + 8191) / 8192 * 8192))
     say "first start: using the rest of the card for songs and scores"
-    dd if=/dev/zero of="$1" bs=512 seek="$start" count=8192 conv=notrunc 2>/dev/null
+    dd if=/dev/zero of="$1" bs=4M seek=$((start / 8192)) count=1 conv=notrunc 2>/dev/null
     echo "start=$start, type=83" | sfdisk --quiet --force --append --wipe never --wipe-partitions never "$1" >/dev/kmsg 2>&1
     sync
 }
 
 mount_data() { # partition
     if blank "$1"; then
+        say "making the part for songs and scores"
         mke2fs -q -F -t ext4 -L STEPDATA -m 1 -E lazy_itable_init=1,lazy_journal_init=1 "$1" >/dev/kmsg 2>&1
         sync
     else
         e2fsck -p "$1" >/dev/kmsg 2>&1
         [ "$?" -lt 4 ] || e2fsck -y "$1" >/dev/kmsg 2>&1
     fi
+    say "the part for songs and scores is ready"
     mount -t ext4 -o noatime,nodev "$1" "$rootmnt/data"
 }
 

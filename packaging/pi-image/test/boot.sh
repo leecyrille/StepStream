@@ -16,7 +16,7 @@ img="$out/StepStream-pi4.img"
 fat="$img@@4M"
 export MTOOLS_SKIP_CHECK=1
 apt-get install -qy --no-install-recommends qemu-system-arm qemu-efi-aarch64 mtools dosfstools fdisk imagemagick socat e2fsprogs \
-  device-tree-compiler xz-utils >/dev/null 2>&1
+  device-tree-compiler xz-utils smbclient >/dev/null 2>&1
 [ -e "$img" ] || xz -dk "$img.xz"
 mkdir -p "$t"
 
@@ -47,7 +47,14 @@ fi
 stick="$t/stick.img"
 truncate -s 64M "$stick"
 mkfs.vfat -F 32 -n MYSONGS "$stick" >/dev/null
-if [ -d "$t/stick" ]; then mcopy -s -i "$stick" "$t/stick"/* ::/; fi
+song="$t/stick/From The Stick/Plugged In"
+mkdir -p "$song"
+{
+  printf '#TITLE:Plugged In;\n#ARTIST:Nobody;\n#OFFSET:0;\n#BPMS:0=120;\n#NOTES:\n dance-single:\n :\n Easy:\n 3:\n 0:\n'
+  for _ in $(seq 16); do printf '1000\n0100\n0010\n0001\n,\n'; done
+  printf '1000\n0000\n0000\n0000\n;\n'
+} >"$song/plugged-in.sm"
+mcopy -s -i "$stick" "$t/stick"/* ::/
 # What its owner wrote into stepstream.txt.
 mcopy -n -i "$fat" ::/stepstream.txt "$t/stepstream.txt"
 sed -i 's/^pads=all/pads=1/; s/^share_password=/share_password=arrows/; s/^ssh_password=/ssh_password=arrows/' "$t/stepstream.txt"
@@ -77,18 +84,34 @@ boot() { # name seconds
   kill -0 "$pid" || { echo "QEMU stopped by itself"; exit 1; }
 }
 
-boot first "${SECONDS_GAME:-420}"
-if [ -n "${IN_FIRST:-}" ]; then bash -c "$IN_FIRST" || true; fi
+boot first "${SECONDS_GAME:-240}"
+echo "== the song folder over the network"
+echo "from the network" >"$t/hello.txt"
+smbclient //127.0.0.1/songs -p 4450 -U stepstream%arrows -c "put $t/hello.txt hello.txt; ls" || echo "no network share"
+sleep 10
 # The plug is pulled: no goodbye to the system.
 kill -9 "$pid"
 wait "$pid" 2>/dev/null || true
-boot second "${SECONDS_AGAIN:-300}"
+boot second "${SECONDS_AGAIN:-180}"
 kill -9 "$pid"
 wait "$pid" 2>/dev/null || true
 
 # What is on the card now.
 start=$(sfdisk -d "$disk" | sed -n 's/.*img2 : start= *\([0-9]*\).*/\1/p')
 dd if="$disk" of="$t/data.img" bs=512 skip="$start" conv=sparse status=none
-e2fsck -fp "$t/data.img" || echo "e2fsck: $?"
-debugfs -R "ls -p /stepstream" "$t/data.img" 2>/dev/null
-debugfs -R "cat /stepstream/logs/stepcraft.log" "$t/data.img" 2>/dev/null >"$t/game.log"
+e2fsck -fp "$t/data.img" || echo "e2fsck: $? (1: it put things right)"
+on_card() { debugfs -R "cat $1" "$t/data.img" 2>/dev/null; }
+on_card /stepstream/logs/stepcraft.log >"$t/game.log"
+
+echo "== what has to be true"
+bad=0
+check() { if eval "$2"; then echo "ok   $1"; else echo "BAD  $1"; bad=1; fi; }
+made() { grep -ac "making the part for songs" "$t/$1.log"; }
+check "the first start makes the part for songs and scores" '[ "$(made first)" -ge 1 ]'
+check "the second start leaves it alone" '[ "$(made second)" = 0 ]'
+check "what came over the network before the power cut is still there" '[ "$(on_card /stepstream/Songs/hello.txt)" = "from the network" ]'
+check "the card has a number of its own" '[ "$(on_card /system/machine-id | wc -c)" -ge 32 ]'
+check "the game draws" 'grep -q "first frame" "$t/game.log"'
+check "the game has sound" '! grep -q "no audio device" "$t/game.log"'
+check "the song on the USB stick is in the game" 'grep -q "song scan: 39 songs" "$t/game.log"'
+exit $bad

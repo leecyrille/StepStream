@@ -64,8 +64,11 @@ pick_sound() {
 }
 if [ -d /proc/asound ]; then
     card="$(pick_sound)"
-    printf 'defaults.pcm.card "%s"\ndefaults.ctl.card "%s"\n' "$card" "$card" >"$etc/asound.conf"
-    echo "sound goes to $card"
+    # Not there (another board, a USB sound card that was pulled out): the first one that is.
+    [ -e "/proc/asound/$card" ] || card="$(cat /proc/asound/card[0-9]*/id 2>/dev/null | head -n 1)"
+    # "!": ALSA's own setting is a number, and a name can't take its place without it.
+    [ -z "$card" ] || printf 'defaults.pcm.!card "%s"\ndefaults.ctl.!card "%s"\n' "$card" "$card" >"$etc/asound.conf"
+    echo "sound goes to ${card:-nothing, no sound card found}"
     # 0 dB: louder than that clips.
     amixer -q -c Headphones sset PCM 0dB unmute 2>/dev/null
 fi
