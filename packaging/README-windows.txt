@@ -37,8 +37,9 @@ Settings > Updates turns it into "Tell me only" or "Off" at any time.
 
 Optional extras
 ---------------
-- Visualizer: put MilkDrop presets (.milk) in %APPDATA%\STEPcraft\config\Visualizer,
-  e.g. https://github.com/projectM-visualizer/presets-cream-of-the-crop
+- Visualizer: the game offers to download its Milkdrop animations (32 MB) the
+  first time it starts; later it's in Settings > Display. Your own (.milk) go in
+  %APPDATA%\STEPcraft\config\Visualizer.
   projectM-4.dll in this folder runs them; delete it to use the built-in
   visualizer instead (updates won't bring it back).
 - Song videos and the pack optimizer (stepcraft-pack-optimizer.exe) need FFmpeg:
