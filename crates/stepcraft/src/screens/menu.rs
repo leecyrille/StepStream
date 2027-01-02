@@ -209,6 +209,9 @@ impl MenuScreen {
             now: ctx.now,
             music: music::Music::default(),
         };
+        if let Some(w) = ctx.online.welcome.take() {
+            s.toast(w);
+        }
         // Somebody else may be standing there now.
         ctx.hands = [None; 4];
         // Not in a kiosk: whoever stands there can't tell.

@@ -112,6 +112,156 @@ fn what_belongs_to_the_pc_stays() {
     }
 }
 
+/// Lee, Jan 2, 2027: "Make sure we are not synching settings which would not
+/// work between different computers like performance options". A new setting
+/// follows the player only once it is on this list.
+#[test]
+fn only_these_settings_follow() {
+    use stepcraft_config::ConfigFile::{self, Launchers, Settings};
+    let has = |file: ConfigFile, part: &str| -> Vec<String> {
+        let schema = ConfigStore::json_schema(file);
+        let defs = schema["definitions"].as_object().unwrap();
+        let of = defs
+            .get(part)
+            .unwrap_or_else(|| panic!("{part} of {:?}", defs.keys()));
+        let of = of["properties"].as_object().unwrap();
+        of.keys().cloned().collect()
+    };
+    let check = |file, part: &str, follow: &str, stay: &str| {
+        let mut want: Vec<&str> = follow.split_whitespace().collect();
+        want.extend(stay.split_whitespace());
+        want.sort_unstable();
+        let mut has = has(file, part);
+        has.sort_unstable();
+        assert_eq!(
+            has, want,
+            "{part}: does a new setting work the same on every PC? If not, it belongs in \
+             PRESET_STAYS or GAMEPLAY_STAYS (stepcraft-config/src/store.rs). Then put it here \
+             and in docs/ONLINE.md"
+        );
+        let pc = Pc::new(|_| Online::disabled());
+        let sent = pc.store.followed("1X").unwrap().to_string();
+        for s in stay.split_whitespace() {
+            assert!(!sent.contains(&format!("\"{s}\":")), "{s} is sent");
+        }
+    };
+    let side = "speed_mod min nominal max difficulty noteskin fast_slow mods";
+    check(Launchers, "SideSettings", side, "");
+    check(
+        Launchers,
+        "Launcher",
+        &format!("{side} fail background_brightness"),
+        "name session_only joined play_style other_side",
+    );
+    check(
+        Settings,
+        "GameplaySettings",
+        "timing scoring level_scale judge_windows most_played_n recent_n double_tap_ms \
+         hold_start_exit_ms hold_back_exit_ms noteskin noteskin_p2 noteskin_p3 noteskin_p4",
+        "debounce_release_ms",
+    );
+    check(
+        Settings,
+        "ThemeSettings",
+        "colors players judgment fonts",
+        "",
+    );
+    // Nothing else of the settings, and of the display's only where the pace
+    // is shown.
+    let pc = Pc::new(|_| Online::disabled());
+    let sent = pc.store.followed("1X").unwrap();
+    let mut parts: Vec<&String> = sent.as_object().unwrap().keys().collect();
+    parts.sort_unstable();
+    let mut want = vec!["preset"];
+    want.extend(SHARED);
+    want.sort_unstable();
+    assert_eq!(parts, want);
+}
+
+/// What PC `a` has on the server, as the answer to "any settings?".
+fn answer(a: &Pc, profile: &str) -> Value {
+    json!({ "version": 3, "at": 100, "label": "Den",
+        "data": local(&a.store, profile, true, &Value::Null).unwrap(),
+        "versions": [{ "version": 3, "at": 100, "label": "Den" }] })
+}
+
+fn sign_in_first(pc: &mut Pc, me: &Value) -> String {
+    let side = stepcraft_config::PlayStyle::Keyboard;
+    let name = pc.online.connect_any(&mut pc.store, side, "t", me).unwrap();
+    pc.online.watch.entry(name.clone()).or_default();
+    name
+}
+
+/// Lee, Jan 2, 2027: no settings to fill in before signing in.
+#[test]
+fn signing_in_first_brings_the_profile() {
+    let mut a = Pc::new(|_| Online::disabled());
+    a.speed("C550");
+    a.store
+        .set("settings.gameplay.timing", json!("ddr"))
+        .unwrap();
+    let me = json!({ "id": 7, "name": "Le.e", "ranked": true });
+    let mut b = Pc::new(|_| Online::disabled());
+    let name = sign_in_first(&mut b, &me);
+    assert_eq!(name, "Lee", "without what a profile's name can't have");
+    assert!(b.online.arriving("Lee"));
+    b.online
+        .take_settings(&mut b.store, "Lee", &answer(&a, "1X"));
+    let speed = |pc: &Pc, name: &str| pc.store.launchers().get(name).unwrap().speed_mod;
+    assert_eq!(speed(&b, "Lee").to_string(), "C550");
+    assert_eq!(b.store.settings().gameplay.timing.key(), "ddr");
+    assert!(b.online.question("Lee").is_none(), "nothing to lose here");
+    assert!(!b.online.arriving("Lee") && b.online.has_settings("Lee"));
+    b.online.follow_settings(&b.store, 10.0);
+    b.online.follow_settings(&b.store, 20.0);
+    assert!(!b.online.watch["Lee"].busy, "nothing to send back");
+
+    // Again: the same profile, not a second one.
+    assert_eq!(sign_in_first(&mut b, &me), "Lee");
+    b.online.sign_out("Lee");
+    assert_eq!(sign_in_first(&mut b, &me), "Lee");
+    assert!(b.online.has_settings("Lee") && !b.online.arriving("Lee"));
+    // Deleted here, and back: everything comes in again.
+    b.store.launcher_delete("Lee").unwrap();
+    b.online.follow_presets(&b.store);
+    b.online.accounts.before[0].read_to = 40;
+    let name = sign_in_first(&mut b, &me);
+    assert!(b.online.arriving(&name));
+    assert_eq!(b.online.account(&name).unwrap().read_to, 0);
+}
+
+#[test]
+fn signing_in_first_asks_before_it_changes_what_others_use() {
+    let a = Pc::new(|_| Online::disabled());
+    let mut b = Pc::new(|_| Online::disabled());
+    b.store.favorite_add("Pack/Song").unwrap();
+    b.store.launcher_duplicate("1X", "Lee").unwrap();
+    b.store
+        .record_player_play("Lee 2", "2026-12-26", 9)
+        .unwrap();
+    let me = json!({ "id": 7, "name": "Lee", "ranked": true });
+    let name = sign_in_first(&mut b, &me);
+    assert_eq!(name, "Lee 3", "not among somebody else's results");
+    b.online
+        .take_settings(&mut b.store, &name, &answer(&a, "1X"));
+    assert_eq!(
+        b.store.launchers().get(&name).unwrap().speed_mod,
+        b.preset().speed_mod,
+        "the profile's own are there"
+    );
+    assert!(b.online.question(&name).unwrap().shared_only);
+    assert!(b.store.profile().favorites.contains("Pack/Song"));
+    b.online.answer(&mut b.store, &name, false);
+    assert!(b.store.profile().favorites.contains("Pack/Song"));
+
+    // Somebody new has nothing saved: the profile's settings come next.
+    let mut c = Pc::new(|_| Online::disabled());
+    let name = sign_in_first(&mut c, &json!({ "id": 9, "name": "Zoe", "ranked": false }));
+    let none = json!({ "version": 0, "versions": [] });
+    c.online.take_settings(&mut c.store, &name, &none);
+    assert!(!c.online.arriving(&name) && !c.online.has_settings(&name));
+}
+
 #[test]
 fn a_second_player_doesnt_change_the_pcs_theme() {
     let mut a = Pc::new(|_| Online::disabled());

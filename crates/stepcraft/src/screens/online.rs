@@ -10,6 +10,7 @@
 //! child's scores off the rankings (Lee, Dec 26).
 
 use stepcraft_config::bindings::Action;
+use stepcraft_config::PlayStyle;
 use stepcraft_gameplay::flow::FlowConfig;
 use stepcraft_gameplay::{ChartStyle, FlowCommand, FlowController, Screen as FlowScreen};
 use stepcraft_render::{Align, Color, Frame, Rect, Renderer};
@@ -27,6 +28,9 @@ const GAP: f32 = 24.0;
 const LEFT_W: f32 = 660.0;
 const ROW_H: f32 = 74.0;
 const WHITE: Color = Color::WHITE;
+/// How long a new profile waits for its settings here (s). They still come in
+/// after that.
+const PATIENCE: f64 = 8.0;
 /// The song whose ranking is shown.
 #[derive(Debug, Clone)]
 pub struct Target {
@@ -74,6 +78,12 @@ pub struct OnlineScreen {
     version: usize,
     /// Opened from the launcher: Back goes there.
     launcher: bool,
+    /// Signing in to get a profile: none of those here is meant, until it is
+    /// there.
+    new: Option<PlayStyle>,
+    /// Since when that profile waits for its settings, and whether it was made
+    /// just now.
+    waits: Option<(f64, bool)>,
     /// Something was turned off while there is something online: the rankings,
     /// or everything (`true`).
     leaving: Option<bool>,
@@ -103,6 +113,8 @@ impl OnlineScreen {
             sure: false,
             version: 0,
             launcher: false,
+            new: None,
+            waits: None,
             leaving: None,
             sel: Row::Connect,
             qr: None,
@@ -125,13 +137,69 @@ impl OnlineScreen {
         s
     }
 
+    /// Signing in first: the account brings its profile along, or makes a new
+    /// one (Lee, Jan 2, 2027: "the way you need to create settings for profile
+    /// BEFORE offer to login to an account makes no sense").
+    pub fn sign_in(ctx: &mut Ctx, side: PlayStyle) -> Self {
+        let mut s = Self::new(ctx, None);
+        s.launcher = true;
+        s.new = Some(side);
+        s.sel = Row::Connect;
+        ctx.online.connect_new(side);
+        s
+    }
+
+    /// Goes on once the account is there, and its settings: to the launcher,
+    /// or for somebody new to the profile's settings.
+    fn follow_new(&mut self, ctx: &mut Ctx) -> Next {
+        if self.new.is_some() {
+            let Some(name) = ctx.online.came.take() else {
+                return Next::Stay;
+            };
+            self.new = None;
+            let known = self.profiles.iter().position(|p| *p == name);
+            self.who = known.unwrap_or(self.profiles.len());
+            if known.is_none() {
+                self.profiles.push(name.clone());
+            }
+            self.sel = self.first(ctx);
+            ctx.menu_focus = Some(name);
+            self.waits = Some((ctx.now, known.is_none()));
+        }
+        let Some((since, made)) = self.waits else {
+            return Next::Stay;
+        };
+        let me = self.profile().to_string();
+        let asked = ctx.online.account(&me).is_none_or(|a| a.ranked.is_none());
+        if asked || ctx.online.question(&me).is_some() {
+            self.waits = Some((ctx.now, made));
+            return Next::Stay;
+        }
+        let late = ctx.now - since > PATIENCE;
+        if ctx.online.arriving(&me) && !late {
+            return Next::Stay;
+        }
+        ctx.online.note = None;
+        if late || !made || ctx.online.has_settings(&me) {
+            ctx.online.welcome = Some(format!("Signed in as {me}"));
+            return Next::Menu;
+        }
+        Next::EditPreset(Some(me))
+    }
+
     fn profile(&self) -> &str {
+        if self.new.is_some() {
+            return "";
+        }
         self.profiles.get(self.who).map_or("", String::as_str)
     }
 
     fn rows(&self, ctx: &Ctx) -> Vec<Row> {
         let mut v = Vec::new();
-        if self.profiles.len() > 1 {
+        if self.new.is_some() {
+            return vec![Row::Connect];
+        }
+        if self.profiles.len() > 1 && self.waits.is_none() {
             v.push(Row::Player);
         }
         let me = self.profile();
@@ -212,7 +280,10 @@ impl OnlineScreen {
         let me = self.profile().to_string();
         let sure = std::mem::take(&mut self.sure);
         match row {
-            Row::Connect => ctx.online.connect(&me),
+            Row::Connect => match self.new {
+                Some(side) => ctx.online.connect_new(side),
+                None => ctx.online.connect(&me),
+            },
             Row::RankMe | Row::OnlySync => {
                 ctx.online.set_ranked(&ctx.store, &me, row == Row::RankMe);
                 self.sel = self.first(ctx);
@@ -348,6 +419,10 @@ impl OnlineScreen {
                 }
                 self.pick(ctx, row);
             }
+        }
+        let next = self.follow_new(ctx);
+        if !matches!(next, Next::Stay) {
+            return next;
         }
         // Rows come and go: connected, or a question from another PC.
         if self.leaving.is_some() && ctx.online.account(self.profile()).is_none() {
@@ -588,13 +663,13 @@ impl OnlineScreen {
 
     fn draw_account(&self, ctx: &Ctx, frame: &mut Frame<'_>, r: Rect) {
         let me = self.profile();
+        if let Some(l) = ctx.online.link.as_ref().filter(|l| l.profile == me) {
+            return self.draw_code(ctx, frame, r, l);
+        }
         if me.is_empty() {
             let y = panel(ctx, frame, r, "ACCOUNT", "");
             let why = "Guests can't go on the leaderboards. Choose your own profile to sign in.";
             return empty(ctx, frame, Rect::new(r.x, y, r.w, r.y + r.h - y), why);
-        }
-        if let Some(l) = ctx.online.link.as_ref().filter(|l| l.profile == me) {
-            return self.draw_code(ctx, frame, r, l);
         }
         let mut say: Vec<(&str, String)> = Vec::new();
         match ctx.online.account(me) {
@@ -679,7 +754,12 @@ impl OnlineScreen {
                     ));
                     say.push((
                         "What changes on this PC",
-                        "Arrow speed, levels, modifiers, noteskin, timing, theme and favorites. Graphics, sound and controls stay as they are.".into(),
+                        if s.shared_only {
+                            "Timing, scoring, noteskin, theme and favorites, for everybody who plays here. Your speed, levels and modifiers are here already. Graphics, sound and controls stay as they are."
+                        } else {
+                            "Arrow speed, levels, modifiers, noteskin, timing, theme and favorites. Graphics, sound and controls stay as they are."
+                        }
+                        .into(),
                     ));
                 } else {
                     if a.rename {

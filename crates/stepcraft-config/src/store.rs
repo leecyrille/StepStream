@@ -1390,6 +1390,19 @@ impl ConfigStore {
         }))
     }
 
+    /// Nobody changed any of what [`followed`](Self::followed) has of the PC
+    /// rather than of a profile.
+    pub fn shared_untouched(&self) -> bool {
+        let new = Settings::default();
+        let mut gameplay = self.settings.gameplay.clone();
+        gameplay.debounce_release_ms = new.gameplay.debounce_release_ms;
+        gameplay == new.gameplay
+            && self.settings.theme == new.theme
+            && self.settings.video.accuracy_position == new.video.accuracy_position
+            && self.profile.favorites.is_empty()
+            && self.profile.collections.is_empty()
+    }
+
     /// Takes over what [`followed`](Self::followed) gave on another PC.
     /// Anything this version doesn't know or that isn't valid is left as it
     /// is here.

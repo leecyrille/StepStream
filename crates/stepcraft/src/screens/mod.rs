@@ -46,6 +46,7 @@ pub mod upnext;
 pub mod wheel;
 
 use stepcraft_config::bindings::{BindingLayer, PlayMode};
+use stepcraft_config::PlayStyle;
 use stepcraft_render::{Frame, Renderer};
 
 use crate::app::{Ctx, Input};
@@ -92,6 +93,8 @@ pub enum Next {
     Online(Option<Box<online::Target>>),
     /// A profile's online account, from the launcher; `true` starts signing in.
     OnlineAccount(String, bool),
+    /// Signing in to get a profile, which plays with this at first.
+    SignIn(PlayStyle),
     /// Somebody woke attract mode.
     Wake,
     Quit,
@@ -175,6 +178,7 @@ impl Screen {
             Next::OnlineAccount(name, sign_in) => {
                 Screen::Online(Box::new(OnlineScreen::account_of(ctx, &name, sign_in)))
             }
+            Next::SignIn(side) => Screen::Online(Box::new(OnlineScreen::sign_in(ctx, side))),
             Next::Offset => Screen::Offset(Box::new(OffsetScreen::new(ctx))),
             Next::Wheel | Next::Stay | Next::Wake | Next::Quit => Self::wheel(ctx),
             Next::Play(req) => {
