@@ -7,6 +7,7 @@
 #                                                 1 GB: up to the game's picture, a USB stick with a song, then
 #                                                 the power goes out and it starts again.
 #
+# With out/made.img.gz, a card that the card maker wrote in Windows (card-maker.ps1), game starts that one.
 # Writes out/test/*.log and *.jpg. Slow: everything is emulated.
 set -euo pipefail
 out=$(realpath "${1:?the folder with the image}")
@@ -21,7 +22,9 @@ apt-get install -qy --no-install-recommends qemu-system-arm qemu-efi-aarch64 mto
 mkdir -p "$t"
 
 disk="$t/$what.img"
-cp --sparse=always "$img" "$disk"
+made="$out/made.img.gz"
+[ "$what" = game ] || made=
+if [ -e "$made" ]; then gzip -dc "$made" | cp --sparse=always /dev/stdin "$disk"; else cp --sparse=always "$img" "$disk"; fi
 truncate -s 4G "$disk" # a small card; QEMU wants a power of two
 system=$(mcopy -n -i "$fat" ::/config.txt - | sed -n 's/^os_prefix=//p')
 cmdline=$(mcopy -n -i "$fat" "::/${system}cmdline.txt" - | sed 's/ quiet loglevel=3//')
@@ -58,10 +61,12 @@ mkdir -p "$song"
 perl -e 'my $n = 44100 * 2 * 40; print "RIFF", pack("V", 36 + $n), "WAVEfmt ", pack("VvvVVvv", 16, 1, 1, 44100, 88200, 2, 16), "data", pack("V", $n), "\0" x $n' \
   >"$song/plugged-in.wav"
 mcopy -s -i "$stick" "$t/stick"/* ::/
-# What its owner wrote into stepstream.txt.
-mcopy -n -i "$fat" ::/stepstream.txt "$t/stepstream.txt"
-sed -i 's/^pads=all/pads=1/; s/^share_password=/share_password=arrows/; s/^ssh_password=/ssh_password=arrows/' "$t/stepstream.txt"
-mcopy -o -i "$disk@@4M" "$t/stepstream.txt" ::/stepstream.txt
+# What its owner wrote into stepstream.txt. The card maker has done that already.
+if [ ! -e "$made" ]; then
+  mcopy -n -i "$fat" ::/stepstream.txt "$t/stepstream.txt"
+  sed -i 's/^pads=all/pads=1/; s/^share_password=/share_password=arrows/; s/^ssh_password=/ssh_password=arrows/' "$t/stepstream.txt"
+  mcopy -o -i "$disk@@4M" "$t/stepstream.txt" ::/stepstream.txt
+fi
 
 boot() { # name seconds
   rm -f "$t/monitor"

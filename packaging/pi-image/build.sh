@@ -128,7 +128,11 @@ cp "$root/usr/share/doc/raspi-firmware/copyright" "$card/licences/raspberry-pi-f
 sed "s#@PREFIX@#$system/#" "$here/card/config.txt" >"$card/config.txt"
 echo "boot=stepstream root=PARTUUID=$disk_id-01 stepstream.system=$system quiet loglevel=3 logo.nologo vt.global_cursor_default=0 consoleblank=0 panic=10" \
   >"$card/$system/cmdline.txt"
+# Filled up to 4096 bytes with empty lines: the card maker writes a person's Wi-Fi into the finished image.
 sed 's/$/\r/' "$here/card/stepstream.txt" >"$card/stepstream.txt"
+room=$((4096 - $(stat -c %s "$card/stepstream.txt")))
+[ "$room" -gt 1500 ]
+printf '%*s' "$room" '' | tr ' ' '\n' >>"$card/stepstream.txt"
 
 # ---- a kernel for QEMU, whose screen and disks the Pi's kernel doesn't know -----------
 if [ "${TEST_KERNEL:-1}" = 1 ]; then

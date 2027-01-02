@@ -17,7 +17,7 @@ TARGETS = [
     "x86_64-unknown-linux-gnu",
     "aarch64-unknown-linux-gnu",
 ]
-SHIPPED = ["stepcraft", "stepcraft-visualizer", "stepcraft-pack-optimizer"]
+SHIPPED = ["stepcraft", "stepcraft-visualizer", "stepcraft-pack-optimizer", "stepcraft-card"]
 # The C libraries some crates build and link: name, licence, file in the crate.
 C_LIBRARIES = {
     "sdl3-src": ("SDL 3 (https://libsdl.org)", "Zlib", "SDL/LICENSE.txt"),

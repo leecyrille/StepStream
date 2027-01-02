@@ -5,7 +5,7 @@ name: Raspberry Pi image
 on:
   push:
     branches: ["claude/**"]
-    paths: ["packaging/pi-image/**", ".github/workflows/pi-image.yml"]
+    paths: ["packaging/pi-image/**", "crates/stepcraft-card/**", ".github/workflows/pi-image.yml"]
   workflow_dispatch:
 
 permissions:
@@ -47,8 +47,66 @@ jobs:
           path: out/test
           retention-days: 2
 
-  test:
+  # One Windows program with the image in it (crates/stepcraft-card).
+  card-maker:
     needs: image
+    name: Card maker for Windows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: mingw-w64
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends gcc-mingw-w64-x86-64
+      - uses: dtolnay/rust-toolchain@1.97.0
+        with:
+          components: clippy
+          targets: x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: card-maker
+      - run: cargo clippy -p stepcraft-card --target x86_64-pc-windows-gnu -- -D warnings
+      - run: cargo build --release -p stepcraft-card --target x86_64-pc-windows-gnu
+      - uses: actions/download-artifact@v4
+        with:
+          name: StepStream-pi4-image
+          path: out
+      - name: Pack the image into it
+        run: |
+          mkdir maker
+          python3 packaging/pi-image/pack-card-maker.py target/x86_64-pc-windows-gnu/release/stepcraft-card.exe \
+            out/StepStream-pi4.img.xz "$(date -u +%Y%m%d)" "maker/StepStream Card Maker.exe"
+          ls -l target/x86_64-pc-windows-gnu/release/stepcraft-card.exe maker
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StepStream-Card-Maker
+          path: maker
+          compression-level: 0
+          retention-days: 14
+
+  # Real writing to a whole disk, a virtual one with a drive and a file on it.
+  card-maker-test:
+    needs: card-maker
+    name: Write a card in Windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: StepStream-Card-Maker
+          path: maker
+      - name: Write it, look at it
+        shell: pwsh
+        run: packaging/pi-image/test/card-maker.ps1 "maker/StepStream Card Maker.exe" made.img.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pi-image-made
+          path: made.img.gz
+          compression-level: 0
+          retention-days: 2
+
+  test:
+    needs: [image, card-maker-test]
     strategy:
       fail-fast: false
       matrix:
@@ -66,6 +124,10 @@ jobs:
         with:
           name: pi-image-test-kernel
           path: out/test
+      - uses: actions/download-artifact@v4
+        with:
+          name: pi-image-made
+          path: out
       - name: Start it
         run: |
           docker run --rm --privileged -v "$PWD:/w" -w /w debian:trixie \
