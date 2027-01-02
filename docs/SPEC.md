@@ -1863,7 +1863,7 @@ How it works (`crates/stepcraft/src/visualizer/`):
   was done, `stepcraft-config/src/updates.rs`), so a 50% picked later stays.
 
 Presets: MilkDrop `.milk` files are user-installed (their licences are unclear,
-so none ship but our own, see "Presets a song asks for", and the game offers to download a pack, below): anywhere under `<config>/Visualizer/` or a `Visualizer` folder next
+so none ship but our own, see "Presets a song asks for", and the game downloads a pack, below): anywhere under `<config>/Visualizer/` or a `Visualizer` folder next
 to the executable. Images for presets are found in any folder below those; projectM only
 gets the folders that hold images, because it searches them again for every preset that
 uses one (0.6 s each with 9,795 presets in the way).
@@ -1874,18 +1874,20 @@ half (smallest files: fewer custom shapes, waves and shaders, so cheaper to
 render). The projectM "Cream of the Crop" pack drops straight in. Training runs have a list of
 their own ("Behind the lessons"). Settings (Settings
 > Display, and MCP via the config API):
-- Getting them (`visualizer/fetch.rs`, Jan 2027): only the Batocera installer fetches presets, so a new player on
-  Windows or with the .deb, the Flatpak or the Linux zip had projectM but never saw it. Where there isn't a single
-  preset and projectM would run (its library is there, a hidden OpenGL window opens), the menus ask once: "Get the
-  Milkdrop visualizer?", Download it / No thanks. It comes after the questions about updates and memory and before
-  the benchmark's; never in a kiosk, on the Low tier or with `built_in`. A no is kept in
-  `<config>/visualizer-presets.json`; Settings > Display "Milkdrop animations" downloads them at any time.
+- They come with the game, without a question (Lee, Jan 2027: "Obviously we need to have it install when it installs
+  the game"), but not in its downloads, because their licences are unclear. `visualizer/fetch.rs`: where there isn't a
+  single preset and projectM would run (its library is there, a hidden OpenGL window opens), the game gets them on the
+  first menu, in every kind of install and in copies installed before; not on the Low tier or with `built_in`.
+  `packaging/install.sh` already does it while it installs, with `stepcraft get-presets`. It happens once
+  (`<config>/visualizer-presets.json`, `by_itself`), so presets the player deletes stay away; the installers'
+  `--no-presets` writes the same file. Settings > Display "Milkdrop animations" downloads them at any time.
 - The download is Cream of the Crop at a fixed commit, the one its costs were measured with (32 MB, 9,795 presets,
-  132 MB on the disk), from GitHub, like updates with the system's `curl` or `wget`, in the background: the tag in the corner says how far it
-  is and playing goes on. Presets, pictures and texts are unpacked into `<config>/visualizer-download` and moved to
-  `<config>/Visualizer/cream-of-the-crop` in one step, on a menu and never during a song, since projectM then starts
-  again (no restart of the game). A download that fails says why, and is offered again at the next start.
-  `STEPCRAFT_OFFER_PRESETS=ask` (or `yes`, which also answers) shows it in runs that drive themselves.
+  132 MB on the disk), from GitHub, like updates with the system's `curl` or `wget`, in the background: a tag at
+  the top says how far it is (not in a kiosk) and playing goes on. Presets, pictures and texts are unpacked into
+  `<config>/visualizer-download` and moved to `<config>/Visualizer/cream-of-the-crop` in one step, on a menu and never
+  during a song, since projectM then starts again (no restart of the game). If it fails, without internet for
+  example, the next start tries again; the player hears of it only after asking for it in Settings.
+  `STEPCRAFT_GET_PRESETS=1` gets them in runs that drive themselves too.
 - `settings.video.visualizer`: `projectm` (default) or `built_in`.
 - `settings.video.visualizer_presets`: `curated` (default) or `all`.
 - `settings.video.visualizer_shuffle`: random order without repeats (default) or
@@ -2161,7 +2163,9 @@ Decided with Lee (Dec 2026); the reasons are kept in
   > Display "Benchmark visualizer" any time. It runs `stepcraft visualizer-bench
   --calibrate` as a child process (24 presets from cheap to heavy at every size from
   540p to the display's, and the time to copy a frame of each; under a minute) while
-  the game's visualizer pauses.
+  the game's visualizer pauses. Without presets it downloads them first ("Presets" above), then runs; if it
+  fails, the tag says why.
+- The tag for all of these sits at the top edge of the screen, above the menus' headings.
 - Measured on the RTX 2080 Ti: median preset 0.36 ms a frame at 540p, 2.2% over a
   60 fps budget, 0.3% over twice that; 540p to 1080p costs the median preset 1.6x
   (projectM 4.2; with 4.1.8 it was 0.49 ms, 9.7% and 1.1%).

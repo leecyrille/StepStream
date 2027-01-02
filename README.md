@@ -92,9 +92,9 @@ same projectM visualizer on its own, full screen, reacting to whatever your PC i
 4. Plug in a dance pad and play. Keyboard: arrows or WASD to step, Enter is Start, Esc is Back.
    Need a pad? Good dance pads are still being made. The one we play on is from [L-TEK](https://www.iamats.com/shop/). [StepManiaX](https://shop.steprevolution.com/) and [Cobalt Flux](https://cobaltflux.org/collections/cobalt-flux-pads) are well known too, but often sold out.
 
-The music visualizer is projectM, which plays MilkDrop presets. The game offers to download almost 10,000 of them
+The music visualizer is projectM, which plays MilkDrop presets. The game downloads almost 10,000 of them by itself
 (projectM's [Cream of the Crop](https://github.com/projectM-visualizer/presets-cream-of-the-crop) pack, 32 MB) the
-first time you start it, and later in Settings > Display. Your own `.milk` files go in `%APPDATA%\STEPcraft\config\Visualizer`.
+first time you start it. Your own `.milk` files go in `%APPDATA%\STEPcraft\config\Visualizer`.
 For the song pack optimizer, put FFmpeg (`ffmpeg.exe` and `ffprobe.exe`) next to the game or on `PATH`.
 
 StepStream updates itself: it checks the releases here when it starts and every 12 hours,
@@ -934,8 +934,8 @@ or for a video that won't decode, the fallback is shown (logged once).
 Visualizer: on the High tier StepStream uses projectM (MilkDrop presets) when it is
 installed, else its built-in lines. projectM is LGPL and stays a separate library:
 the downloads have it next to the game (`projectM-4.dll`, Linux `libprojectM-4.so`; a
-build of your own needs it there, or in `STEPCRAFT_PROJECTM`). The game offers to
-download presets; your own `.milk` files go in
+build of your own needs it there, or in `STEPCRAFT_PROJECTM`). The game downloads
+presets by itself; your own `.milk` files go in
 `<config>/Visualizer/`. A `curated.txt` there picks which presets play; without
 one the lighter half is used. Lessons have their own handpicked list; a `lessons.txt`
 there replaces it. Settings > Display: Visualizer, Visualizer presets

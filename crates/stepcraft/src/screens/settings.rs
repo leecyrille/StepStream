@@ -2738,8 +2738,7 @@ impl SettingsScreen {
             }
             (RowId::GetPresets, _) if ctx.vis_presets.job.is_some() => {}
             (RowId::GetPresets, _) => {
-                ctx.vis_presets.missing = crate::visualizer::fetch::missing(ctx.store.dir());
-                if ctx.vis_presets.missing {
+                if ctx.vis_presets.look_again(ctx.store.dir()) {
                     ctx.requests.push(Request::VisualizerPresets);
                     self.say("Downloading: you can go on playing", false);
                 } else {
@@ -2751,7 +2750,11 @@ impl SettingsScreen {
                 if ctx.vis_bench.is_none() {
                     ctx.requests.push(Request::VisualizerBench);
                     self.say(
-                        "Benchmarking the visualizer: under a minute, the background pauses",
+                        if ctx.vis_presets.look_again(ctx.store.dir()) {
+                            "Downloading the visualizer's animations first"
+                        } else {
+                            "Benchmarking the visualizer: under a minute, the background pauses"
+                        },
                         false,
                     );
                 }
