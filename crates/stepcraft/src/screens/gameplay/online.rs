@@ -195,7 +195,7 @@ impl GameplayScreen {
                 "{}: {:.2}% online, {:.2}% here",
                 p.preset.name,
                 f64::from(s.score) / 1e4,
-                p.session.score.percent() * 100.0
+                p.session.score.by(stepcraft_config::Scoring::Itg)
             ),
             Err(e) => {
                 log::warn!("online: can't be ranked: {e}");

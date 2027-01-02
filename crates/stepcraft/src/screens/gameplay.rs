@@ -10,7 +10,7 @@ use stepcraft_chart::{Chart, Song, TimingData};
 use stepcraft_config::bindings::{Action, PlayMode};
 use stepcraft_config::settings::GameplaySettings;
 use stepcraft_config::{AccuracyPosition, PlayStyle, Quality, SongBackground};
-use stepcraft_config::{FailSetting, Launcher, Score, ScoreKey};
+use stepcraft_config::{FailSetting, Launcher, Score, ScoreKey, Scoring};
 use stepcraft_gameplay::away::AwayWatch;
 use stepcraft_gameplay::mods::{self, ArrowEffects, Hide, Modifiers};
 use stepcraft_gameplay::{
@@ -330,8 +330,8 @@ pub(super) const LIFE_SAMPLE: f64 = 0.5;
 pub(super) const RECEPTOR_HELD_GLOW: f32 = 0.3;
 
 impl Player {
-    /// The result expected of the player's skill on the chart picked, percent
-    /// (0-100). `None` in traditional mode and for a chart too short to rate.
+    /// The result expected of the player's skill on the chart picked
+    /// ([`crate::scoring`]). `None` in traditional mode and for a chart too short to rate.
     fn expected(&self, music_rate: f64) -> Option<f64> {
         self.calculated?;
         let skill = self.skill_before.as_ref();
@@ -833,7 +833,7 @@ fn fail_mode(f: FailSetting) -> FailMode {
 }
 
 /// The game crate's speed mod type from the config's.
-/// The preset's saved best on a chart at this scroll speed, percent, with
+/// The preset's saved best on a chart at this scroll speed ([`crate::scoring`]), with
 /// the song as it is or at any other speed.
 fn saved_best(
     ctx: &Ctx,
@@ -856,7 +856,7 @@ fn saved_best(
     ctx.store
         .profile()
         .best_for(&preset.name, &key)
-        .map(|b| b.percent)
+        .map(|b| b.by(crate::scoring::in_use()))
 }
 
 /// As [`Player::pace_target`], for a chart rated `rating`.
@@ -869,7 +869,7 @@ fn pace_target(
 ) -> Option<f64> {
     best.or_else(|| {
         let (level, _, _) = crate::skill::at_rate(rating, music_rate);
-        skill.map(|k| crate::skill::under(k.expected(level), windows) * 100.0)
+        skill.map(|k| crate::skill::score(k.expected(level), windows, crate::scoring::in_use()))
     })
 }
 
@@ -1576,6 +1576,7 @@ impl GameplayScreen {
                     song,
                     grade: p.session.grade(),
                     percent: p.session.score.percent(),
+                    by: Scoring::ALL.map(|s| p.session.score.by(s)),
                     counts: *p.session.score.counts(),
                     max_combo: p.session.score.max_combo(),
                     failed: p.session.life.is_failed(),
@@ -1905,8 +1906,9 @@ impl GameplayScreen {
                 r.taught = true;
                 if let Some(what) = changed {
                     r.skill_note = Some(format!(
-                        "{what}, so there is no score to save. Your skill still learned from how you played: {:.1} before, {:.1} now.",
-                        before.overall, est.skill.overall
+                        "{what}, so there is no score to save. Your skill still learned from how you played: {} before, {} now.",
+                        crate::levels::text(before.overall),
+                        crate::levels::text(est.skill.overall)
                     ));
                     continue;
                 }
@@ -1962,6 +1964,8 @@ impl GameplayScreen {
                     miss: c.miss,
                     ok: c.held,
                     ng: c.let_go + c.missed_hold,
+                    mines: Some(c.mines_hit),
+                    inner: Some(c.inner),
                     max_combo: r.max_combo,
                     failed: r.failed,
                     grade: r.grade.label().to_string(),
@@ -3116,7 +3120,8 @@ impl GameplayScreen {
 
         match self.state {
             State::Loading(_) => {
-                warm_hud_text(frame, f.heavy, hud.big, &ctx.store.settings().video);
+                let many = (hud.big, self.players.len() > 1);
+                warm_hud_text(frame, f.heavy, many, &ctx.store.settings().video);
                 full_combo::warm(frame, f.heavy, hud.big);
                 if hud.solo_panel {
                     panel::warm(frame, f.heavy);
@@ -3586,7 +3591,7 @@ impl GameplayScreen {
 
         // Pace %: where this run is heading, not the points banked so far.
         if accuracy != AccuracyPosition::Hidden {
-            let px = accuracy_px(big);
+            let px = accuracy_px(big, multi);
             let top = match accuracy {
                 AccuracyPosition::Below => {
                     H - 24.0
@@ -3595,13 +3600,14 @@ impl GameplayScreen {
                 }
                 _ => 48.0 - 6.0,
             };
-            let text = super::wheel::pct(s.score.pace() * 100.0);
+            let pace = crate::scoring::pace(&s.score);
+            let text = crate::scoring::text(pace);
             ui::Neon::new(px, pal().text, pc).draw(frame, f.heavy, &text, [cx, top + px * 0.5]);
             // How far ahead of the best (or the expected result) that is. The
             // pace itself stays centred, so it doesn't jump when this appears.
             if let Some(target) = pl.pace_target.filter(|_| s.score.possible_so_far() > 0) {
-                let (delta, ahead) = pace_delta(s.score.pace() * 100.0, target);
-                let dpx = pace_delta_px(big);
+                let (delta, ahead) = crate::scoring::gain(pace, target);
+                let dpx = pace_delta_px(big, multi);
                 let x = cx
                     + frame.measure_text(f.heavy, &text, px)[0] * 0.5
                     + dpx * 0.4
@@ -3874,7 +3880,7 @@ impl GameplayScreen {
         ui::label(
             frame,
             f.xbold,
-            &money(pl.session.score.percent()),
+            &crate::scoring::counting(&pl.session.score),
             mid,
             top + spx * 0.5,
             spx,
@@ -4205,30 +4211,25 @@ fn word_sizes(big: bool) -> (f32, f32) {
 }
 
 /// The pace % size.
-fn accuracy_px(big: bool) -> f32 {
-    if big {
-        60.0
+fn accuracy_px(big: bool, multi: bool) -> f32 {
+    let px = if big { 60.0 } else { 44.0 };
+    px * pace_fits(multi, 0.85)
+}
+
+/// Points ("962,340 +37,990") are longer than the percent: beside another
+/// player they are drawn smaller, to stay on their own side.
+fn pace_fits(multi: bool, k: f32) -> f32 {
+    if multi && crate::scoring::in_points() {
+        k
     } else {
-        44.0
+        1.0
     }
 }
 
 /// The size of the + / − beside the pace %.
-fn pace_delta_px(big: bool) -> f32 {
-    if big {
-        32.0
-    } else {
-        24.0
-    }
-}
-
-/// The pace against `target` (both 0-100) as shown, and whether it is level
-/// or ahead.
-fn pace_delta(pace: f64, target: f64) -> (String, bool) {
-    // Rounded first, so a hair behind doesn't read as −0.00.
-    let d = ((pace - target) * 100.0).round() / 100.0;
-    let sign = if d < 0.0 { '\u{2212}' } else { '+' };
-    (format!("{sign}{:.2}", d.abs()), d >= 0.0)
+fn pace_delta_px(big: bool, multi: bool) -> f32 {
+    let px = if big { 32.0 } else { 24.0 };
+    px * pace_fits(multi, 0.7)
 }
 
 /// The letters of MARVELOUS PERFECT GREAT GOOD BOO MISS.
@@ -4239,13 +4240,17 @@ const JUDGMENT_LETTERS: &str = "MARVELOUSPFCTGDBI";
 fn warm_hud_text(
     frame: &mut Frame<'_>,
     font: stepcraft_render::FontId,
-    big: bool,
+    (big, multi): (bool, bool),
     video: &stepcraft_config::VideoSettings,
 ) {
     let white = Color::WHITE;
     let (jpx, cpx) = word_sizes(big);
-    ui::Neon::new(accuracy_px(big), white, white).warm(frame, font, "0123456789.%");
-    ui::Neon::new(pace_delta_px(big), white, white).warm(frame, font, "0123456789.+\u{2212}");
+    ui::Neon::new(accuracy_px(big, multi), white, white).warm(frame, font, "0123456789.,%");
+    ui::Neon::new(pace_delta_px(big, multi), white, white).warm(
+        frame,
+        font,
+        "0123456789.,+\u{2212}",
+    );
     word_neon(jpx, 0.0, white, 1.0).warm(frame, font, JUDGMENT_LETTERS);
     word_neon(cpx, 0.0, white, 1.0).warm(frame, font, "0123456789");
     word_neon(18.0, 0.0, white, 1.0).warm(frame, font, "COMB");
@@ -4286,21 +4291,6 @@ pub(super) fn judgment_tier(j: TapJudgment) -> u8 {
         TapJudgment::Good => 3,
         _ => 4,
     }
-}
-
-/// The in-game score: the percent score out of 1,000,000, in steps of 10,
-/// with thousands separators ("612,340").
-pub(crate) fn money(percent: f64) -> String {
-    let v = ((percent.clamp(0.0, 1.0) * 100_000.0).round() as u64) * 10;
-    let digits = v.to_string();
-    let mut out = String::new();
-    for (i, ch) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(ch);
-    }
-    out
 }
 
 /// A block at one end of a rounded bar: rounded on the outer side only.
@@ -4576,20 +4566,6 @@ mod tests {
             w.miss(f64::from(i) * 0.5, 1.0);
         }
         assert!(!w.is_idle());
-    }
-
-    #[test]
-    fn money_score_formats() {
-        assert_eq!(money(0.0), "0");
-        assert_eq!(money(0.61234), "612,340");
-        assert_eq!(money(1.0), "1,000,000");
-    }
-
-    #[test]
-    fn pace_delta_shows_its_sign() {
-        assert_eq!(pace_delta(95.5, 94.25), ("+1.25".into(), true));
-        assert_eq!(pace_delta(90.0, 94.25), ("\u{2212}4.25".into(), false));
-        assert_eq!(pace_delta(94.249, 94.25), ("+0.00".into(), true));
     }
 
     #[test]

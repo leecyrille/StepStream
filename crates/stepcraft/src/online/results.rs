@@ -6,8 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 use stepcraft_config::{
-    sides::trim_skill_plays, JudgeTiming, Moments, Profile, ScoreEntry, ScoreKey, SkillPlay,
-    Trained,
+    sides::trim_skill_plays, JudgeTiming, Moments, Profile, ScoreEntry, ScoreKey, Scoring,
+    SkillPlay, Trained,
 };
 
 use super::account::Sent;
@@ -58,6 +58,34 @@ pub struct Best {
     /// older version of the game takes nothing it doesn't know in there.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub paused: bool,
+    /// [`stepcraft_config::Score::mines`] and
+    /// [`inner`](stepcraft_config::Score::inner), out here likewise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mines: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inner: Option<u32>,
+}
+
+impl Best {
+    fn new(timing: JudgeTiming, e: &ScoreEntry) -> Best {
+        Best {
+            timing: timing.key().into(),
+            key: e.key.clone(),
+            paused: e.score.paused,
+            mines: e.score.mines,
+            inner: e.score.inner,
+            score: stepcraft_config::Score {
+                paused: false,
+                mines: None,
+                inner: None,
+                ..e.score.clone()
+            },
+        }
+    }
+
+    fn same_play(&self, b: &Best) -> bool {
+        (&self.timing, &self.key, self.score.achieved) == (&b.timing, &b.key, b.score.achieved)
+    }
 }
 
 /// An item as it is sent. Not `json!(item)`: that turns every short number (an
@@ -108,23 +136,24 @@ pub fn news(p: &Profile, name: &str, sent: &mut Sent) -> Vec<Item> {
                 }),
         );
     }
-    let of = |timing: JudgeTiming, list: &[ScoreEntry]| -> Vec<Best> {
-        list.iter()
-            .filter(|e| e.profile == name && e.score.achieved > sent.scores_to)
-            .map(|e| Best {
-                timing: timing.key().into(),
-                key: e.key.clone(),
-                paused: e.score.paused,
-                score: stepcraft_config::Score {
-                    paused: false,
-                    ..e.score.clone()
-                },
-            })
-            .collect()
-    };
-    let mut scores = of(JudgeTiming::Stepmania, &p.scores);
-    scores.extend(of(JudgeTiming::Itg, &p.timed.itg));
-    scores.extend(of(JudgeTiming::Ddr, &p.timed.ddr));
+    let mut scores: Vec<Best> = Vec::new();
+    for t in JudgeTiming::ALL {
+        for by in Scoring::ALL {
+            let new = |e: &&ScoreEntry| e.profile == name && e.score.achieved > sent.scores_to;
+            for b in p.list(t, by).iter().filter(new).map(|e| Best::new(t, e)) {
+                let s = &b.score;
+                if let Some(have) = scores.iter_mut().find(|h| h.same_play(&b)) {
+                    // The same play is best by several: with all that is known.
+                    have.mines = have.mines.or(b.mines);
+                    have.inner = have.inner.or(b.inner);
+                } else if by == Scoring::Percent || s.marvelous + s.perfect + s.great + s.good > 0 {
+                    // An estimated one (no judgments) says nothing of its
+                    // percent, which the other PC needs.
+                    scores.push(b);
+                }
+            }
+        }
+    }
     let trained = [false, true].map(|keys| p.training.of(name, keys).cloned());
     let done = trained
         .iter()
@@ -190,6 +219,8 @@ pub fn take_in(p: &mut Profile, name: &str, item: Item, sent: &mut Sent) {
     trim_skill_plays(&mut d.skill);
     for mut b in item.scores {
         b.score.paused |= b.paused;
+        b.score.mines = b.score.mines.or(b.mines);
+        b.score.inner = b.score.inner.or(b.inner);
         let Some(timing) = JudgeTiming::from_key(&b.timing) else {
             continue;
         };

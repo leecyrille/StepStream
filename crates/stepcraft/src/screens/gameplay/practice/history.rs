@@ -48,8 +48,8 @@ pub(super) enum Kind {
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Line {
     pub kind: Kind,
-    /// The play's score, percent.
-    pub percent: Option<f64>,
+    /// The play's score ([`crate::scoring`]).
+    pub score: Option<f64>,
     rows: Rows,
     /// Accuracy (0-1) at each of [`POINTS`] moments of the song; `None` where
     /// there are no steps.
@@ -57,11 +57,11 @@ pub(super) struct Line {
 }
 
 impl Line {
-    fn new(kind: Kind, percent: Option<f64>, rows: Rows, whole: (f64, f64)) -> Line {
+    fn new(kind: Kind, score: Option<f64>, rows: Rows, whole: (f64, f64)) -> Line {
         let points = smooth(&rows, whole);
         Line {
             kind,
-            percent,
+            score,
             rows,
             points,
         }
@@ -106,7 +106,7 @@ struct Past {
     at: u64,
     /// Its score under today's timing, if the song was played to the end as it
     /// was picked and not failed.
-    percent: Option<f64>,
+    score: Option<f64>,
     /// At normal song speed.
     normal: bool,
     rows: Rows,
@@ -346,7 +346,7 @@ fn play(v: &serde_json::Value, names: &Launchers, w: &Wanted, rules: &Rules) -> 
     let whole = !dropped && !result["failed"].as_bool().unwrap_or(false);
     Some(Past {
         at: v["time"].as_u64()?,
-        percent: rescore::percent_of(v, rules.timing).filter(|_| whole),
+        score: rescore::score_of(v, rules.timing).filter(|_| whole),
         normal,
         rows,
     })
@@ -360,9 +360,9 @@ fn lines(mut past: Vec<Past>, whole: (f64, f64)) -> Vec<Line> {
         past.retain(|p| p.normal);
     }
     past.sort_by_key(|p| p.at);
-    let score = |k: &usize| past[*k].percent.unwrap_or(-1.0);
+    let score = |k: &usize| past[*k].score.unwrap_or(-1.0);
     let best = (0..past.len())
-        .filter(|k| past[*k].percent.is_some())
+        .filter(|k| past[*k].score.is_some())
         .max_by(|a, b| score(a).total_cmp(&score(b)));
     let last = (0..past.len())
         .rev()
@@ -377,7 +377,7 @@ fn lines(mut past: Vec<Past>, whole: (f64, f64)) -> Vec<Line> {
     }
     for (kind, k) in [(Kind::Last, last), (Kind::Best, best)] {
         if let Some(p) = k.map(|k| &past[k]) {
-            lines.push(Line::new(kind, p.percent, p.rows.clone(), whole));
+            lines.push(Line::new(kind, p.score, p.rows.clone(), whole));
         }
     }
     lines
@@ -389,10 +389,10 @@ mod tests {
 
     const WHOLE: (f64, f64) = (0.0, 112.0);
 
-    fn past(at: u64, percent: Option<f64>, points: f32, n: usize) -> Past {
+    fn past(at: u64, score: Option<f64>, points: f32, n: usize) -> Past {
         Past {
             at,
-            percent,
+            score,
             normal: true,
             rows: (0..n).map(|i| (i as f64 * 0.5, points)).collect(),
         }
@@ -411,8 +411,8 @@ mod tests {
         ];
         let l = lines(plays, WHOLE);
         assert_eq!(l.len(), 3);
-        assert_eq!((l[2].kind, l[2].percent), (Kind::Best, Some(90.0)));
-        assert_eq!((l[1].kind, l[1].percent), (Kind::Last, Some(80.0)));
+        assert_eq!((l[2].kind, l[2].score), (Kind::Best, Some(90.0)));
+        assert_eq!((l[1].kind, l[1].score), (Kind::Last, Some(80.0)));
         assert_eq!(l[0].kind, Kind::Average(3));
         assert!((l[0].within(10.0, 20.0).unwrap() - 0.8).abs() < 1e-6);
         assert_eq!(l[0].within(105.0, 110.0), None);
@@ -436,9 +436,9 @@ mod tests {
     fn slower_plays_count_only_without_others() {
         let mut slow = past(1, Some(99.0), 1.0, 200);
         slow.normal = false;
-        assert_eq!(lines(vec![slow.clone()], WHOLE)[0].percent, Some(99.0));
+        assert_eq!(lines(vec![slow.clone()], WHOLE)[0].score, Some(99.0));
         let l = lines(vec![slow, past(2, Some(70.0), 0.7, 200)], WHOLE);
-        assert_eq!((l.len(), l[0].percent), (1, Some(70.0)));
+        assert_eq!((l.len(), l[0].score), (1, Some(70.0)));
     }
 
     #[test]

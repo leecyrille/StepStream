@@ -4,6 +4,7 @@
 
 use serde_json::{json, Value};
 use stepcraft_chart::Difficulty;
+use stepcraft_config::Scoring;
 
 use super::{number, Key, Online, BOARD_KEEPS};
 
@@ -70,6 +71,7 @@ pub struct ListQuery {
     pub sort: Sort,
     pub only: Only,
     pub keyboard: bool,
+    pub scoring: Scoring,
     pub search: String,
     /// From 1.
     pub page: u32,
@@ -160,6 +162,7 @@ impl Online {
         self.lists.insert(q.clone(), (now, shown));
         let body = json!({
             "input": if q.keyboard { "keyboard" } else { "pad" },
+            "scoring": q.scoring.key(),
             "sort": q.sort.name(),
             "show": if q.only == Only::Mine { "have" } else { "all" },
             "fit": if q.only == Only::Reach { "reach" } else { "" },

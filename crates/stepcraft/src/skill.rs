@@ -7,7 +7,7 @@
 
 use stepcraft_chart::{Chart, Song};
 use stepcraft_config::profile::SESSION_GAP_SECS;
-use stepcraft_config::{Launcher, Moments, PlayStyle, Profile, SkillPlay};
+use stepcraft_config::{Launcher, Moments, PlayStyle, Profile, Scoring, SkillPlay};
 use stepcraft_gameplay::skill::{self, Estimate, Options, Skill};
 use stepcraft_gameplay::{ChartSummary, TimingWindows};
 
@@ -319,27 +319,91 @@ pub fn by_ruler(accuracy: f64, windows: &TimingWindows) -> f64 {
     convert(accuracy, windows, &moments::RULER)
 }
 
-fn convert(accuracy: f64, from: &TimingWindows, to: &TimingWindows) -> f64 {
-    let edges = |w: &TimingWindows| [w.marvelous, w.perfect, w.great].map(|e| e + w.add);
-    let (from, to) = (edges(from), edges(to));
-    if from == to || accuracy <= 0.0 || accuracy >= 1.0 {
-        return accuracy;
+/// What a score of `accuracy` (0-1) by the ruler would be under `windows`, as
+/// [`crate::scoring`] counts it, out of 100: the steps spread around the beat
+/// on a bell curve, as for [`under`].
+///
+/// By Claude Opus 5.6, January 1, 2027. On 123 of one player's keyboard plays,
+/// worked out from their percent alone, DDR's points were off by 9,600 of
+/// 1,000,000 on average. ITG's percent and the EX score were within 1 point
+/// from 75% on and within 2 to 3 under that. A bell curve has no misses, which
+/// cost a lot by ITG's scoring: what they took on those plays is a fit
+/// ([`MISSED`]). Look at it again with more players' plays.
+pub fn score(accuracy: f64, windows: &TimingWindows, scoring: Scoring) -> f64 {
+    if accuracy <= 0.0 || accuracy >= 1.0 {
+        return accuracy.clamp(0.0, 1.0) * 100.0;
     }
-    // Points (0-1) of steps spread with a standard deviation of `sd` seconds.
-    let points =
-        |w: &[f64; 3], sd: f64| w.iter().map(|e| erf(e / sd * 0.5f64.sqrt())).sum::<f64>() / 3.0;
+    let w = windows;
+    // The share of the steps within each window, and of the points each
+    // judgment gives.
+    let points = |edges: &[f64], worth: &[f64]| {
+        let sd = spread(accuracy, &edges_of_ruler());
+        let after = worth.iter().skip(1).chain([&0.0]);
+        let steps = edges.iter().zip(worth.iter().zip(after));
+        let points: f64 = steps
+            .map(|(e, (this, next))| erf(e / sd * 0.5f64.sqrt()) * (this - next))
+            .sum();
+        let fixed = TIMELESS * accuracy;
+        fixed + (1.0 - fixed) * points
+    };
+    let [m, p, g, o] = [w.marvelous, w.perfect, w.great, w.good].map(|e| e + w.add);
+    let of = match scoring {
+        Scoring::Percent => under(accuracy, windows),
+        Scoring::Itg => {
+            let (factor, power) = MISSED;
+            points(&[m, p, g], &[1.0, 0.8, 0.4]) - factor * (1.0 - accuracy).powf(power)
+        }
+        // A Perfect is 10 points short of a Marvelous, about 0.5% of a step's
+        // share on a song of 500 steps, and so are Great and Good.
+        Scoring::Ddr => points(&[m, p, g, o], &[1.0, 0.995, 0.595, 0.195]),
+        Scoring::Ex => {
+            let worth = [3.5, 3.0, 2.0, 1.0].map(|n| n / 3.5);
+            points(&[w.inner, m, p, g], &worth) - 0.015
+        }
+    };
+    of.clamp(0.0, 1.0) * 100.0
+}
+
+/// What misses and steps far off take from ITG's percent: this much times a
+/// power of what the score by the ruler is short of 100%.
+const MISSED: (f64, f64) = (0.49, 2.2);
+
+fn edges_of_ruler() -> [f64; 3] {
+    edges(&moments::RULER)
+}
+
+fn edges(w: &TimingWindows) -> [f64; 3] {
+    [w.marvelous, w.perfect, w.great].map(|e| e + w.add)
+}
+
+/// The score (0-1) of steps spread with a standard deviation of `sd` seconds,
+/// part of a song that scored about `accuracy`.
+fn spread_score(accuracy: f64, w: &[f64; 3], sd: f64) -> f64 {
+    let points = w.iter().map(|e| erf(e / sd * 0.5f64.sqrt())).sum::<f64>() / 3.0;
     let fixed = TIMELESS * accuracy;
-    let score = |w: &[f64; 3], sd: f64| fixed + (1.0 - fixed) * points(w, sd);
+    fixed + (1.0 - fixed) * points
+}
+
+/// The standard deviation, in seconds, that scores `accuracy` under `from`.
+fn spread(accuracy: f64, from: &[f64; 3]) -> f64 {
     let (mut lo, mut hi) = (0.001, 100.0);
     for _ in 0..40 {
         let mid = f64::sqrt(lo * hi);
-        if score(&from, mid) > accuracy {
+        if spread_score(accuracy, from, mid) > accuracy {
             lo = mid;
         } else {
             hi = mid;
         }
     }
-    score(&to, lo).clamp(0.0, 1.0)
+    lo
+}
+
+fn convert(accuracy: f64, from: &TimingWindows, to: &TimingWindows) -> f64 {
+    let (from, to) = (edges(from), edges(to));
+    if from == to || accuracy <= 0.0 || accuracy >= 1.0 {
+        return accuracy;
+    }
+    spread_score(accuracy, &to, spread(accuracy, &from)).clamp(0.0, 1.0)
 }
 
 /// The error function for `x` >= 0 (Abramowitz and Stegun 7.1.26, good to
@@ -455,6 +519,30 @@ mod tests {
         assert!((under(0.8, &itg) - 0.792).abs() < 0.004);
         assert!((under(0.8, &ddr) - 0.711).abs() < 0.012);
         assert!((by_ruler(under(0.6, &ddr), &ddr) - 0.6).abs() < 0.005);
+    }
+
+    #[test]
+    fn expected_scores_by_each_scoring() {
+        let itg = TimingWindows::ITG;
+        assert_eq!(score(0.8, &itg, Scoring::Percent), under(0.8, &itg) * 100.0);
+        for by in Scoring::OFFERED {
+            assert_eq!((score(0.0, &itg, by), score(1.0, &itg, by)), (0.0, 100.0));
+            let mut last = 0.0;
+            for k in 8..20 {
+                let now = score(f64::from(k) / 20.0, &itg, by);
+                assert!(now > last && now < 100.0, "{by:?} {k}: {now}");
+                last = now;
+            }
+        }
+        // As on the plays it was checked with, 77.6% and 80% on ITG timing.
+        for (a, by, was) in [
+            (0.784, Scoring::Itg, 80.4),
+            (0.784, Scoring::Ex, 70.8),
+            (0.8, Scoring::Ddr, 92.4),
+        ] {
+            let now = score(a, &itg, by);
+            assert!((now - was).abs() < 1.5, "{by:?}: {now}");
+        }
     }
 
     #[test]

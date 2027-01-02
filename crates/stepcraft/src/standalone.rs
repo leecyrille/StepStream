@@ -829,6 +829,8 @@ pub fn run(opts: Options) -> Result<()> {
         unsafe { Renderer::new_from_raw(&window, [pw, ph], rcfg) }.context("creating renderer")?;
     let fonts = load_fonts(&mut renderer, store.dir(), &store.settings().theme.fonts)?;
     crate::theme::apply(&store.settings().theme);
+    crate::levels::show_on(store.settings().gameplay.level_scale);
+    crate::scoring::go_by(store.settings().gameplay.scoring);
 
     let saved = store.machine().visualizer_app;
     let sources = list_sources();

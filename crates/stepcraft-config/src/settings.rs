@@ -313,6 +313,12 @@ pub struct GameplaySettings {
     /// How exact a step must be for each judgment: ITG's, DDR's or
     /// StepMania's timing.
     pub timing: JudgeTiming,
+    /// How a play is turned into a score: StepStream's percent or DDR's
+    /// points out of 1,000,000. Every play is saved under both.
+    pub scoring: Scoring,
+    /// Which scale StepStream's own ratings, skills and level ranges are
+    /// shown on. Only what is shown: nothing saved changes.
+    pub level_scale: LevelScale,
     /// Judge window overrides in ms; unset values are the timing's.
     pub judge_windows: JudgeWindows,
     /// Size of the MOST PLAYED wheel group.
@@ -374,6 +380,8 @@ impl Default for GameplaySettings {
     fn default() -> Self {
         GameplaySettings {
             timing: JudgeTiming::default(),
+            scoring: Scoring::default(),
+            level_scale: LevelScale::default(),
             judge_windows: JudgeWindows::default(),
             most_played_n: 30,
             recent_n: 30,
@@ -387,6 +395,72 @@ impl Default for GameplaySettings {
             noteskin_p4: None,
         }
     }
+}
+
+/// How a play's judgments become its score (Settings > Game & menus "Scoring";
+/// Lee, Jan 1, 2027: "Let's offer ITG, DDR, and EX"). Which judgment a step
+/// gets is [`JudgeTiming`]'s and doesn't depend on this. The formulas are in
+/// [`crate::scorings`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Scoring {
+    /// StepMania's percent, the only one until Jan 2027. Nobody sees it any
+    /// more; the skill rating and the play log go by it.
+    #[serde(skip)]
+    Percent,
+    /// In The Groove's percent (default).
+    #[default]
+    Itg,
+    /// Dance Dance Revolution's points since DDR A.
+    Ddr,
+    /// The EX score of ITG tournaments.
+    Ex,
+}
+
+impl Scoring {
+    /// Every one there is, and the ones to choose from.
+    pub const ALL: [Scoring; 4] = [Scoring::Percent, Scoring::Itg, Scoring::Ddr, Scoring::Ex];
+    pub const OFFERED: [Scoring; 3] = [Scoring::Itg, Scoring::Ddr, Scoring::Ex];
+
+    /// The settings value, which is also the leaderboards': "itg", "ddr" or
+    /// "ex".
+    pub fn key(self) -> &'static str {
+        match self {
+            Scoring::Percent => "percent",
+            Scoring::Itg => "itg",
+            Scoring::Ddr => "ddr",
+            Scoring::Ex => "ex",
+        }
+    }
+
+    /// What it is called on screen.
+    pub fn label(self) -> &'static str {
+        match self {
+            Scoring::Percent => "%",
+            Scoring::Itg => "ITG",
+            Scoring::Ddr => "DDR",
+            Scoring::Ex => "EX",
+        }
+    }
+
+    /// The next of the ones to choose from.
+    pub fn next(self) -> Scoring {
+        let at = Self::OFFERED.iter().position(|s| *s == self);
+        Self::OFFERED[at.map_or(0, |i| (i + 1) % Self::OFFERED.len())]
+    }
+}
+
+/// The scale levels are shown on (Settings > Game & menus "Level numbers";
+/// Lee, Jan 1, 2027: "Make it an option"). Everything is worked out and saved
+/// on In The Groove's; the game's `levels` module turns it into DDR's.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LevelScale {
+    /// In The Groove's, which most StepMania packs are near (default).
+    #[default]
+    Itg,
+    /// Dance Dance Revolution's since DDR X, 1 to 20.
+    Ddr,
 }
 
 /// Whose timing windows steps are judged by (Settings > Game & menus "Timing";

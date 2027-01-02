@@ -864,16 +864,6 @@ impl OnlineScreen {
     }
 }
 
-/// A score as sent online (percent times 10,000), rounded like the game's own;
-/// only a perfect one says 100.
-pub fn percent(score: u32) -> String {
-    let c = match (score + 50) / 100 {
-        10_000 if score < 1_000_000 => 9_999,
-        c => c,
-    };
-    format!("{}.{:02}%", c / 100, c % 100)
-}
-
 /// "3 hours ago".
 fn ago(at: u64) -> String {
     let s = stepcraft_config::now_unix().saturating_sub(at);
@@ -891,11 +881,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn scores_and_times_read_well() {
-        assert_eq!(percent(1_000_000), "100.00%");
-        assert_eq!(percent(999_990), "99.99%");
-        assert_eq!(percent(796_296), "79.63%");
-        assert_eq!(percent(9_020), "0.90%");
+    fn times_read_well() {
         let now = stepcraft_config::now_unix();
         assert_eq!(ago(now), "just now");
         assert_eq!(ago(now - 100), "2 minutes ago");

@@ -343,6 +343,39 @@ three. Training always uses ITG's, which its lessons' pass marks go by.
 - On those 39 plays ITG scores are 0.5 points lower on average (from +0.9 to -1.4: the wider
   Great gives less than the slightly tighter Marvelous and Perfect take), DDR ones 8 lower.
 
+Two more options (Lee, Jan 1 2027: "Make it an option. Maybe option for the scoring too?"), right under
+Step timing. Each works without the others; all three on DDR is the nearest to today's DDR.
+- **Scoring** (Lee, Jan 1 2027: "Let's offer ITG, DDR, and EX", "make ITG scoring default throughout"):
+  `settings.gameplay.scoring`, `itg` (default, also for everyone who played before), `ddr` or `ex`. Sums in
+  `stepcraft_config::scorings`; a jump is one step.
+  - **ITG**, In The Groove 2's percent: Marvelous and a held hold 5 points, Perfect 4, Great 2, Good 0, Boo and a hit mine
+    -6, Miss -12, out of 5 for every step and hold; cut to two decimals, never below 0. Grades: ★★★★ at 100%, ★★★
+    from 99, ★★ 98, ★ 96, S+ 94, S 92, S- 89, A+ 86, A 83, A- 80, B+ 76, B 72, B- 68, C+ 64, C 60, C- 55, then D. F is a fail.
+  - **DDR**, its points since DDR A (2016): 1,000,000 shared equally between the steps and the holds. Marvelous and a
+    held hold give a whole share, Perfect 10 points less, Great 60% less 10, Good 20% less 10, the rest nothing; shown in tens, rounded
+    down. Hit mines cost nothing: DDR has no single ones. Grades: AAA from 990,000, AA+ 950,000, AA 900,000, AA- 890,000,
+    A+ 850,000, A 800,000, A- 790,000, B+ 750,000, B 700,000, B- 690,000, C+ 650,000, C 600,000, C- 590,000, D+
+    550,000, then D; E is a fail. The formula is the players' (RemyWiki): Konami publishes none. Score sites
+    list DDR WORLD with the same million and grades; no source spells its formula out.
+  - **EX**, the score of ITG tournaments (ITL Online): 3.5 points within 15 ms, 3 for another Marvelous, Perfect 2,
+    Great 1, a held hold 1, a hit mine -1, out of 3.5 for a step and 1 for a hold. It has no grades of its own, so ITG's stay beside it.
+  - The game's percent until then was StepMania's (3, 2, 1, hold 3, mine -2, out of 3). Nobody sees it any more, but the
+    skill, VS YOUR EXPECTED's verdict with PEAK, a profile's graph and the play log's `percent` still go by it
+    (`Scoring::Percent`), so none of them moved. On 123 of Lee's plays 60% by it is 52% by ITG, 72% is 72%, 78% is 80% and
+    83% is 86.5%: a Miss costs more, a Great less. EX gives 53, 65, 71 and 77%.
+  - It is the same play counted another way, so nothing is lost by switching. The best by one isn't always the best by
+    another, so each has its own bests and records under each timing, in `scoring-scores.json`, made at the
+    first start from the play log and the bests, as `timing-scores.json` is; it can be deleted. Bests the log lacks are estimated.
+  - The one in use is on the song menu, in a song (also the pace and how far it is ahead), on Results, in
+    practice and under "How songs fit". An expected score is worked out from the skill's percent (`skill::score`; off by 9,600
+    points by DDR's on those plays, by 1 point for ITG and EX from 75% on, by 2 to 3 below).
+  - The online leaderboards show ITG first whatever is set here, and can be switched (docs/ONLINE.md "Plays").
+  - Code: `scoring.rs` for what is shown.
+- **Level numbers**: `settings.gameplay.level_scale`, `itg` (default) or `ddr` (1 to 20, as since DDR X). Changes only how
+  StepStream's own ratings, skills and level ranges are shown (`levels.rs`, the table in docs/RATING.md "Scales"): 7.4
+  reads 11.1. They are saved and compared as before, and a preset's levels still step by one ITG level, so some
+  DDR numbers are skipped. A pack's own number stays as the pack wrote it.
+
 Life bar StepMania-style. "When you fail" (`fail` on each preset, also on the Modifiers
 screen; Lee, Dec 20):
 - **Drop level** (default): the first time life empties, a big FAILED band ("LEVEL 9 → 3 ·
@@ -593,9 +626,8 @@ accident; on the launcher a tap shows "Hold BACK to quit".
     Overall rating, one decimal, at the music rate being played (`skill::at_rate`; — for
     a chart too short to rate). After a "Drop level" both are the easier chart's.
   - YOUR BEST: the saved best % for this preset and chart (— when none).
-  - EX: ITG-style EX score: Marvelous 3.5, Perfect 2, Great 1, OK hold 1, hit mine
-    -1 (stored doubled as 7 / 4 / 2 / 2 / -2), over the whole chart's possible.
-  - Score: percent × 1,000,000 in steps of 10.
+  - EX: the EX score ("Scoring"), over the whole chart's possible. With EX in use, ITG's percent is here.
+  - Score: percent × 1,000,000 in steps of 10; by DDR's scoring its points.
 - `video.song_background`: `videos_or_visualizer` (default), `videos_or_images`
   (the visualizer only when the song has neither), `visualizer_only`. Videos play
   as described in "Backgrounds and visualizer"; "visualizer" is projectM where
@@ -1291,7 +1323,7 @@ RECORD (the machine record's percent and score, and the preset that set it, "(yo
 is yours). The score is the in-game one, percent × 1,000,000 in steps of 10 ("835,200"),
 worked out from the saved percent, so older bests have it too. In 1P it sits under the
 percent; with more players it ends the BEST line, and RECORD shows it only where the name
-still fits. With 3-4 players the banner and a full chart list are lower so both rows of
+still fits. By DDR's scoring there are only the points and DDR's grade. With 3-4 players the banner and a full chart list are lower so both rows of
 boxes stay above the footer (see "Long chart lists" for one that is too long). A BEST too long for its space is drawn smaller, never cut.
 
 **Paused songs** (Lee, Dec 28: "show a pause in the result", "show your best valid result locally too, unless you only
@@ -1332,7 +1364,7 @@ Built from the final Results board (Lee approved it Dec 20). Code: `screens/resu
   outside each board): VS YOUR EXPECTED (the five verdicts WEAK / SUBPAR / TYPICAL /
   STRONG / PEAK, the reached one lit, and a vertical line
   marks the exact result, stopping at the ends, Lee, Dec 25). Over the expected score
-  the percent points decide. PEAK starts where the player's own best 1 in 20 results are:
+  the points of StepMania's percent decide ("Scoring"). PEAK starts where the player's own best 1 in 20 results are:
   of their last 40 finished songs on that side, each against what was expected of them then.
   That is never under 3 points nor over 10, and never more than half of what was left to
   100% (expected 96%: from 98%). A new player starts at 10 points (Lee, Dec 26) and moves

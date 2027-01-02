@@ -216,6 +216,7 @@ mod tests {
             row: 0,
             judgment: j,
             notes: 1,
+            inner: false,
         }
     }
 

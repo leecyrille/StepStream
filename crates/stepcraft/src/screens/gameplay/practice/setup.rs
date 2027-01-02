@@ -401,9 +401,7 @@ impl GameplayScreen {
         );
         let mut rx = right;
         for (p, passes) in practice.passes.iter().enumerate().rev() {
-            let best = passes
-                .best
-                .map_or("\u{2013}".into(), |b| format!("{b:.2}%"));
+            let best = passes.best.map_or("\u{2013}".into(), crate::scoring::text);
             let color = if self.players.len() == 1 {
                 white
             } else {
@@ -631,7 +629,7 @@ impl GameplayScreen {
                 Kind::Average(n) => format!("AVERAGE OF {n}"),
                 Kind::Practice => "THIS PRACTICE".to_string(),
             };
-            let score = line.percent.map(|p| format!(" {p:.2}%"));
+            let score = line.score.map(|s| format!(" {}", crate::scoring::text(s)));
             let name = what + &score.unwrap_or_default();
             frame.round_rect(Rect::new(x, cy - 3.0, 30.0, 6.0), 3.0, *color);
             x += 40.0;

@@ -21,7 +21,7 @@ use crate::mods::Modifiers;
 use crate::profile::{Profile, Score, ScoreEntry, ScoreKey, ScoreOutcome, SkillPlay, SpeedTier};
 use crate::speed::SpeedMod;
 use crate::store::ConfigFile;
-use crate::{ConfigError, ConfigStore, JudgeTiming, Result, SKILL_PLAYS};
+use crate::{ConfigError, ConfigStore, JudgeTiming, Result, Scoring, SKILL_PLAYS};
 
 /// Where [`ConfigStore::backup`] keeps its copies, in the config directory.
 pub const BACKUPS: &str = "backups";
@@ -231,24 +231,30 @@ pub struct Filed {
     /// The time of its [`SkillPlay`], if it has one.
     pub skill_at: Option<u64>,
     /// The player's bests on the chart before it ([`Profile::chart_bests`]).
-    pub before: Vec<(JudgeTiming, ScoreEntry)>,
+    pub before: Vec<(JudgeTiming, Scoring, ScoreEntry)>,
 }
 
 impl Profile {
-    /// Runs `f` on the bests under every timing.
-    fn every_timing(&mut self, mut f: impl FnMut(JudgeTiming, &mut Vec<ScoreEntry>)) {
-        for t in JudgeTiming::ALL {
-            f(t, self.under_mut(t));
+    /// Runs `f` on the bests under every timing and scoring.
+    fn every_list(&mut self, mut f: impl FnMut(JudgeTiming, Scoring, &mut Vec<ScoreEntry>)) {
+        for (t, s) in crate::profile::every_list() {
+            f(t, s, self.list_mut(t, s));
         }
     }
 
-    /// `player`'s bests on a chart under every timing, in every speed tier.
-    pub fn chart_bests(&self, player: &str, key: &ScoreKey) -> Vec<(JudgeTiming, ScoreEntry)> {
+    /// `player`'s bests on a chart under every timing and scoring, in every
+    /// speed tier.
+    pub fn chart_bests(
+        &self,
+        player: &str,
+        key: &ScoreKey,
+    ) -> Vec<(JudgeTiming, Scoring, ScoreEntry)> {
         let mut out = Vec::new();
         for t in JudgeTiming::ALL {
-            let of = self.timed.of(t).unwrap_or(&self.scores);
-            let on = of.iter().filter(|e| on_chart(e, player, key));
-            out.extend(on.map(|e| (t, e.clone())));
+            for s in Scoring::ALL {
+                let on = self.list(t, s).iter().filter(|e| on_chart(e, player, key));
+                out.extend(on.map(|e| (t, s, e.clone())));
+            }
         }
         out
     }
@@ -271,10 +277,10 @@ impl Profile {
             return Vec::new();
         }
         let (player, key) = (&play.player, &play.key);
-        self.every_timing(|t, bests| {
+        self.every_list(|t, s, bests| {
             bests.retain(|e| !on_chart(e, player, key));
-            let old = play.before.iter().filter(|b| b.0 == t);
-            bests.extend(old.map(|b| b.1.clone()));
+            let old = play.before.iter().filter(|b| (b.0, b.1) == (t, s));
+            bests.extend(old.map(|b| b.2.clone()));
         });
         play.key.side = Some(side);
         play.before = self.chart_bests(&play.player, &play.key);
@@ -286,19 +292,19 @@ impl Profile {
     /// time (within a day), else the side the profile was set to. Returns
     /// whether there were any.
     pub fn sort_sides(&mut self, launchers: &Launchers) -> bool {
-        let mut old: Vec<(JudgeTiming, ScoreEntry)> = Vec::new();
-        self.every_timing(|t, bests| {
+        let mut old: Vec<(JudgeTiming, Scoring, ScoreEntry)> = Vec::new();
+        self.every_list(|t, s, bests| {
             let (sideless, sided) = std::mem::take(bests)
                 .into_iter()
                 .partition(|e| e.key.side.is_none());
             *bests = sided;
             let sideless: Vec<ScoreEntry> = sideless;
-            old.extend(sideless.into_iter().map(|e| (t, e)));
+            old.extend(sideless.into_iter().map(|e| (t, s, e)));
         });
         let found = !old.is_empty();
-        for (t, mut e) in old {
+        for (t, s, mut e) in old {
             e.key.side = Some(self.side_of(&e, launchers));
-            self.under(t, |p| p.record_score(&e.profile, e.key, e.score));
+            self.record_in(t, s, &e.profile, e.key, e.score);
         }
         found
     }
@@ -346,15 +352,15 @@ impl Profile {
             trim_skill_plays(&mut into.skill);
         }
         let mut moved = Vec::new();
-        self.every_timing(|t, bests| {
+        self.every_list(|t, s, bests| {
             let (theirs, rest): (Vec<_>, Vec<_>) = std::mem::take(bests)
                 .into_iter()
                 .partition(|e| e.profile == from);
             *bests = rest;
-            moved.extend(theirs.into_iter().map(|e| (t, e)));
+            moved.extend(theirs.into_iter().map(|e| (t, s, e)));
         });
-        for (t, e) in moved {
-            self.under(t, |p| p.record_score(to, e.key, e.score));
+        for (t, s, e) in moved {
+            self.record_in(t, s, to, e.key, e.score);
         }
         for (kind, t) in self.training.profiles.remove(from).unwrap_or_default() {
             let into = self.training.profiles.entry(to.to_string()).or_default();
@@ -382,7 +388,7 @@ impl Profile {
             };
             self.players.insert(to.to_string(), new);
         }
-        self.every_timing(|_, bests| {
+        self.every_list(|_, _, bests| {
             for e in bests
                 .iter_mut()
                 .filter(|e| e.profile == from && e.key.side == Some(side))
@@ -701,6 +707,7 @@ fn person_files() -> impl Iterator<Item = &'static str> {
     let files = ConfigFile::ALL.into_iter().map(ConfigFile::file_name);
     files.chain([
         crate::timed_scores::FILE,
+        crate::scorings::FILE,
         crate::moments::FILE,
         crate::training::FILE,
     ])
