@@ -176,6 +176,8 @@ enum RowId {
     AutoDetail,
     /// Run the visualizer benchmark.
     VisBench,
+    /// Download presets for the visualizer.
+    GetPresets,
     AccuracyPosition,
     /// `video.fast_slow`.
     FastSlow,
@@ -636,6 +638,17 @@ impl SettingsScreen {
                         }
                         VisualizerKind::BuiltIn => "Built-in lines".into(),
                     }),
+                ),
+                row(
+                    RowId::GetPresets,
+                    "Milkdrop animations",
+                    Kind::Button {
+                        label: match &ctx.vis_presets.job {
+                            Some(job) => job.short_status(),
+                            None if ctx.vis_presets.missing => "Download (32 MB)".into(),
+                            None => "Installed".into(),
+                        },
+                    },
                 ),
                 row(
                     RowId::VisualizerPresets,
@@ -2721,6 +2734,17 @@ impl SettingsScreen {
                         ctx.updater.check_now();
                         self.say("Checking for updates", false);
                     }
+                }
+            }
+            (RowId::GetPresets, _) if ctx.vis_presets.job.is_some() => {}
+            (RowId::GetPresets, _) => {
+                ctx.vis_presets.missing = crate::visualizer::fetch::missing(ctx.store.dir());
+                if ctx.vis_presets.missing {
+                    ctx.requests.push(Request::VisualizerPresets);
+                    self.say("Downloading: you can go on playing", false);
+                } else {
+                    let dir = ctx.store.dir().join("Visualizer");
+                    self.say(format!("Your own go in {}", dir.display()), false);
                 }
             }
             (RowId::VisBench, _) => {

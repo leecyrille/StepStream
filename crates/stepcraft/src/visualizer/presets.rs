@@ -44,6 +44,37 @@ pub struct Preset {
     pub size: u64,
 }
 
+/// Whether a file is a preset, by its name.
+pub fn is_preset(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|x| x.eq_ignore_ascii_case("milk"))
+}
+
+/// Whether a file of a preset pack is any use here: a preset, a picture, or a
+/// text (who made it, its licence).
+pub fn belongs_to_a_pack(path: &Path) -> bool {
+    let has = |ext: &str| {
+        path.extension()
+            .is_some_and(|x| x.eq_ignore_ascii_case(ext))
+    };
+    is_preset(path) || has("md") || has("txt") || IMAGE_EXTENSIONS.iter().any(|e| has(e))
+}
+
+/// Whether there is a preset in these folders; stops at the first.
+pub fn any(dirs: &[PathBuf]) -> bool {
+    fn below(dir: &Path, depth: usize) -> bool {
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return false;
+        };
+        rd.flatten().any(|e| match e.file_type() {
+            Ok(t) if t.is_dir() => depth < MAX_DEPTH && below(&e.path(), depth + 1),
+            Ok(_) => is_preset(&e.path()),
+            Err(_) => false,
+        })
+    }
+    dirs.iter().any(|d| below(d, 0))
+}
+
 fn walk(root: &Path, dir: &Path, depth: usize, out: &mut Vec<Preset>) {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return;
@@ -55,10 +86,7 @@ fn walk(root: &Path, dir: &Path, depth: usize, out: &mut Vec<Preset>) {
             if depth < MAX_DEPTH {
                 walk(root, &path, depth + 1, out);
             }
-        } else if path
-            .extension()
-            .is_some_and(|x| x.eq_ignore_ascii_case("milk"))
-        {
+        } else if is_preset(&path) {
             let rel = path
                 .strip_prefix(root)
                 .unwrap_or(&path)

@@ -879,7 +879,8 @@ fn fetch_text(url: &str) -> Result<String> {
     Ok(String::from_utf8_lossy(&fetch(url, None)?).into_owned())
 }
 
-fn fetch_file(url: &str, path: &Path) -> Result<()> {
+/// Downloads a file, over https only.
+pub fn fetch_file(url: &str, path: &Path) -> Result<()> {
     fetch(url, Some(path)).map(|_| ())
 }
 

@@ -331,6 +331,8 @@ pub enum Request {
     Bindings,
     /// Run the visualizer benchmark (Settings > Display).
     VisualizerBench,
+    /// Download the visualizer's presets (Settings > Display).
+    VisualizerPresets,
     /// Start / stop SDL text input (keyboard goes to [`Ctx::text`] only).
     TextInput(bool),
     /// Put a text on the clipboard.
@@ -413,6 +415,8 @@ pub struct Ctx {
     pub vis_bench: Option<crate::visualizer::offer::Job>,
     /// The benchmark offer on screen (first run on a GPU / new size).
     pub vis_offer: Option<VisOffer>,
+    /// Downloading the visualizer's presets, and the card that offers it.
+    pub vis_presets: crate::visualizer::fetch::Presets,
     /// The suggestion on screen for a computer with little memory.
     pub memory_offer: Option<MemoryOffer>,
     /// "New controller: press LEFT" ([`crate::newpad`]).
@@ -572,6 +576,7 @@ impl Ctx {
             crate::speed::tidy(f64::from(m.music_rate))
         });
         let kiosk = args.kiosk;
+        let vis_presets = crate::visualizer::fetch::Presets::new(store.dir());
         Ctx {
             kiosk,
             store,
@@ -585,6 +590,7 @@ impl Ctx {
             vrr: Default::default(),
             vis_bench: None,
             vis_offer: None,
+            vis_presets,
             memory_offer: None,
             new_pad: crate::newpad::NewPad::default(),
             seats: crate::seats::Seats::default(),
@@ -760,6 +766,74 @@ impl Ctx {
         true
     }
 
+    /// Follows the download of the visualizer's presets and decides when to
+    /// offer it (call once a frame; `menu` is true on screens that can show
+    /// the card, `idle` on every menu).
+    fn update_vis_presets(
+        &mut self,
+        menu: bool,
+        idle: bool,
+        scripted: bool,
+        renderer: &mut Renderer,
+    ) {
+        if let Some(done) = self.vis_presets.follow(idle) {
+            let (text, err) = match done {
+                Ok(_) => {
+                    self.visualizer.suspend(renderer);
+                    self.visualizer.resume();
+                    ("The visualizer is ready".to_string(), false)
+                }
+                Err(e) => (format!("The visualizer's download failed: {e}"), true),
+            };
+            self.vis_tag = Some((text, err, self.now + 8.0));
+        }
+        let try_it = std::env::var_os(crate::visualizer::fetch::TRY_ENV);
+        if !menu
+            || self.kiosk
+            || scripted && try_it.is_none()
+            || self.memory_offer.is_some()
+            || self.update_question.is_some()
+            || !crate::visualizer::Want::from_store(&self.store).projectm()
+            || !self.vis_presets.first_look()
+        {
+            return;
+        }
+        if crate::visualizer::fetch::due(self.store.dir()) && self.visualizer.would_run(renderer) {
+            self.vis_presets.offer = Some(0);
+            if try_it.is_some_and(|v| v == "yes") {
+                self.answer_vis_presets(true);
+            }
+        }
+    }
+
+    fn answer_vis_presets(&mut self, yes: bool) {
+        self.vis_presets.offer = None;
+        if yes {
+            self.download_vis_presets();
+        } else {
+            crate::visualizer::fetch::decline(self.store.dir());
+        }
+    }
+
+    /// Starts the download of the visualizer's presets.
+    pub fn download_vis_presets(&mut self) {
+        match self.vis_presets.download(self.store.dir()) {
+            Ok(()) => self.vis_tag = None,
+            Err(e) => self.vis_tag = Some((e, true, self.now + 8.0)),
+        }
+    }
+
+    /// Handles input for that card; true when it took the input.
+    fn vis_presets_input(&mut self, inputs: &[Input]) -> bool {
+        let Some(focus) = self.vis_presets.offer.as_mut() else {
+            return false;
+        };
+        if let Some(yes) = crate::offer::input(focus, inputs, &mut self.pointer) {
+            self.answer_vis_presets(yes);
+        }
+        true
+    }
+
     /// Follows the benchmark and decides when to offer it (call once a
     /// frame; `menu` is true on screens that can show the offer).
     fn update_vis_bench(&mut self, menu: bool, scripted: bool) {
@@ -790,6 +864,7 @@ impl Ctx {
         if !menu
             || scripted
             || self.vis_offer.is_some()
+            || self.vis_presets.offer.is_some()
             || self.memory_offer.is_some()
             || self.update_question.is_some()
         {
@@ -2529,6 +2604,12 @@ pub fn run(args: PlayArgs) -> Result<()> {
         // (never mid-song), and an offer takes the input while it's up.
         let offer_screen = screen.takes_offers();
         ctx.check_memory(offer_screen && !ctx.text_active, no_offer);
+        ctx.update_vis_presets(
+            offer_screen && !ctx.text_active,
+            screen.takes_library(),
+            no_offer,
+            &mut renderer,
+        );
         ctx.update_vis_bench(offer_screen && !ctx.text_active, no_offer || ctx.kiosk);
         ctx.follow_updates();
         ctx.seat_input(&mut inputs);
@@ -2544,6 +2625,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
             || offer_screen
                 && (ctx.update_question_input(&inputs)
                     || ctx.memory_offer_input(&inputs)
+                    || ctx.vis_presets_input(&inputs)
                     || ctx.vis_offer_input(&inputs, &mut renderer))
         {
             &none
@@ -2626,6 +2708,7 @@ pub fn run(args: PlayArgs) -> Result<()> {
                 Request::ApplyAudio => apply_audio_settings(&ctx.store, &ctx.audio),
                 Request::Rescan => rescan(&mut ctx),
                 Request::VisualizerBench => ctx.start_vis_bench(&mut renderer),
+                Request::VisualizerPresets => ctx.download_vis_presets(),
                 Request::Bindings => {
                     pipeline.resolver.set_table(ctx.store.bindings().clone());
                     ctx.footer = footer_hint(
@@ -2725,9 +2808,11 @@ pub fn run(args: PlayArgs) -> Result<()> {
                 crate::scan::draw_indicator(scan, &ctx.fonts, ctx.now, &mut frame);
             }
             let in_song = screen.song_shown().is_some();
-            if let Some(job) = ctx.vis_bench.as_ref().filter(|_| !in_song) {
+            let bench = ctx.vis_bench.as_ref().map(|job| job.status());
+            let job = bench.or_else(|| ctx.vis_presets.job.as_ref().map(|job| job.status()));
+            if let Some(status) = job.filter(|_| !in_song) {
                 crate::visualizer::offer::draw_tag(
-                    &job.status(),
+                    &status,
                     crate::theme::pal().accent,
                     &ctx.fonts,
                     &mut frame,
@@ -2749,6 +2834,10 @@ pub fn run(args: PlayArgs) -> Result<()> {
                 .update_question
                 .map(|focus| (crate::update::question(), focus))
                 .or_else(|| memory.map(|o| (crate::memory::words(o.gb), o.focus)))
+                .or_else(|| {
+                    let focus = ctx.vis_presets.offer?;
+                    Some((crate::visualizer::fetch::words(), focus))
+                })
                 .or_else(|| {
                     let o = ctx.vis_offer.as_ref()?;
                     Some((crate::visualizer::offer::words(), o.focus))

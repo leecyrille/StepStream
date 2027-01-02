@@ -44,9 +44,9 @@ starts, and Settings > Updates turns it into "Tell me only" or "Off" at any time
 
 Optional extras
 ---------------
-- Visualizer: install projectM 4 (libprojectM-4.so) and put MilkDrop presets
-  (.milk) in ~/.config/stepcraft/Visualizer; without it the built-in
-  visualizer runs.
+- Visualizer: the game offers to download its Milkdrop animations (32 MB) the
+  first time it starts; later it's in Settings > Display. Your own (.milk) go in
+  ~/.config/stepcraft/Visualizer.
 - Song videos and the pack optimizer (stepcraft-pack-optimizer) need FFmpeg
   (e.g. "sudo apt install ffmpeg").
 

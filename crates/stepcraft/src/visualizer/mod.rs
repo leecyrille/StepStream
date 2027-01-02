@@ -15,6 +15,7 @@
 
 pub mod bench;
 mod drm_clock;
+pub mod fetch;
 pub mod offer;
 mod pace;
 pub mod presets;
@@ -515,6 +516,32 @@ impl Visualizer {
     pub fn able(&self) -> bool {
         matches!(&self.state, State::Live(l)
             if matches!(l.shared.status(), Status::Starting | Status::Running))
+    }
+
+    /// Whether projectM would run here if it had presets: its library is there
+    /// and the graphics driver has the OpenGL it needs. Opens a hidden window
+    /// for a moment, so ask once.
+    pub fn would_run(&self, renderer: &Renderer) -> bool {
+        if matches!(self.state, State::Off)
+            || renderer.adapter_info().backend == stepcraft_render::wgpu::Backend::Gl
+        {
+            return false;
+        }
+        let (Some(lib), Some(video)) = (projectm::find_library(), &self.video) else {
+            return false;
+        };
+        let kind = projectm::GlKind::of(&lib);
+        match hidden_window(video, "StepStream visualizer", [64, 64], kind) {
+            Ok((_window, context)) => {
+                // SAFETY: made just now, current on no thread; its window goes after it.
+                unsafe { sv::SDL_GL_DestroyContext(context) };
+                true
+            }
+            Err(why) => {
+                log::info!("visualizer: projectM wouldn't run here: {why}");
+                false
+            }
+        }
     }
 
     /// Opens the hidden OpenGL window and starts the projectM thread.
