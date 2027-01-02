@@ -1,0 +1,14 @@
+[Unit]
+Description=The song folder on the network
+After=stepstream-setup.service
+ConditionPathExists=/run/stepstream/share
+
+[Service]
+Type=forking
+ExecStartPre=-/usr/sbin/modprobe ksmbd
+ExecStart=/usr/sbin/ksmbd.mountd
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

@@ -38,6 +38,7 @@ pub mod assets;
 pub mod autoplay;
 pub mod background;
 pub mod beat;
+pub mod bluetooth;
 pub mod busiest;
 pub mod cli;
 pub mod coinops;

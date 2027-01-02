@@ -1,0 +1,110 @@
+# Starts the system from one file on the card (boot=stepstream). Sourced by
+# the initramfs's init. See docs/PI-IMAGE.md.
+#
+#   partition 1, FAT    the start files, stepstream.txt, systems/<version>/system.img
+#   partition 2, ext4   /data: scores, settings, songs. Made on the first start.
+#
+# system.img is never written to. What the system changes while it runs goes
+# into memory and is gone when it is switched off.
+
+say() { echo "stepstream: $*" >/dev/kmsg; }
+
+wait_for() { # path, tenths of a second
+    n=0
+    while [ ! -e "$1" ] && [ "$n" -lt "$2" ]; do
+        sleep 0.1
+        n=$((n + 1))
+    done
+    [ -e "$1" ]
+}
+
+# True only if this part of the partition was read and is nothing but zeros:
+# mkfs writes it last, so a card that lost its power halfway gets made again.
+# Anything else, also a tool that is missing here, means: somebody's songs and
+# scores may be on it, never format it.
+blank() {
+    zeros="$(od -An -v -tx1 -j1024 -N1024 "$1")" || return 1
+    [ "${#zeros}" -gt 2000 ] || return 1
+    case "$zeros" in *[!0[:space:]]*) return 1 ;; esac
+}
+
+make_data() { # disk, partition 1's name
+    start=$(($(cat "/sys/class/block/$2/start") + $(cat "/sys/class/block/$2/size")))
+    start=$(((start + 8191) / 8192 * 8192))
+    say "first start: using the rest of the card for songs and scores"
+    dd if=/dev/zero of="$1" bs=4M seek=$((start / 8192)) count=1 conv=notrunc 2>/dev/null
+    echo "start=$start, type=83" | sfdisk --quiet --force --append --wipe never --wipe-partitions never "$1" >/dev/kmsg 2>&1
+    sync
+}
+
+mount_data() { # partition
+    if blank "$1"; then
+        say "making the part for songs and scores"
+        # Without nodiscard it first asks the card to erase everything, which took minutes in the test.
+        mke2fs -q -F -t ext4 -L STEPDATA -m 1 -E nodiscard,lazy_itable_init=1,lazy_journal_init=1 "$1" >/dev/kmsg 2>&1
+        sync
+    else
+        e2fsck -p "$1" >/dev/kmsg 2>&1
+        [ "$?" -lt 4 ] || e2fsck -y "$1" >/dev/kmsg 2>&1
+    fi
+    say "the part for songs and scores is ready"
+    mount -t ext4 -o noatime,nodev,commit=2 "$1" "$rootmnt/data"
+}
+
+mountroot() {
+    system=
+    for word in $(cat /proc/cmdline); do
+        case "$word" in stepstream.system=*) system="${word#*=}" ;; esac
+    done
+    run=/run/stepstream
+    mkdir -p "$run/card" "$run/system" "$run/rw"
+    udevadm settle --timeout=10 || true
+    id="${ROOT#PARTUUID=}"
+    card="/dev/disk/by-partuuid/$id"
+    say "starting $system from $card"
+    wait_for "$card" 300 || {
+        say "found only: $(ls /dev/disk/by-partuuid /sys/class/block 2>&1 | tr '\n' ' ')"
+        panic "StepStream: the card's first partition didn't show up."
+    }
+    card="$(readlink -f "$card")"
+    name="${card##*/}"
+    parent="$(readlink -f "/sys/class/block/$name/..")"
+    disk="/dev/${parent##*/}"
+    data="/dev/disk/by-partuuid/${id%-01}-02"
+
+    for m in loop squashfs overlay vfat nls_cp437 nls_ascii ext4; do modprobe -q "$m"; done
+    if [ ! -e "$data" ]; then
+        make_data "$disk" "$name"
+        udevadm settle --timeout=10 || true
+        wait_for "$data" 100 || say "the second partition didn't show up"
+    fi
+
+    mount -t vfat -o ro,nodev,nosuid,umask=022 "$card" "$run/card" || panic "StepStream: can't read the card."
+    loop="$(losetup --find --show --read-only "$run/card/$system/system.img")" || panic "StepStream: $system/system.img is missing."
+    mount -t squashfs -o ro "$loop" "$run/system" || panic "StepStream: the system file is damaged."
+    mount -t tmpfs -o size=25%,mode=0755 tmpfs "$run/rw"
+    mkdir "$run/rw/upper" "$run/rw/work"
+    mount -t overlay -o "lowerdir=$run/system,upperdir=$run/rw/upper,workdir=$run/rw/work" overlay "$rootmnt" ||
+        panic "StepStream: can't put the system together."
+
+    if [ ! -e "$data" ] || ! mount_data "$data"; then
+        say "no room for scores and songs: this time they are only kept until it's switched off"
+        mount -t tmpfs -o size=50% tmpfs "$rootmnt/data"
+        : >"$run/data-failed"
+    fi
+
+    # What a system has to keep between starts.
+    keep="$rootmnt/data/system"
+    mkdir -p "$keep/timesync"
+    [ -s "$keep/machine-id" ] || tr -d - </proc/sys/kernel/random/uuid >"$keep/machine-id"
+    cp "$keep/machine-id" "$rootmnt/etc/machine-id"
+    mkdir -p "$rootmnt/var/lib/systemd/timesync"
+    mount -o bind "$keep/timesync" "$rootmnt/var/lib/systemd/timesync"
+    mkdir -p "$rootmnt/var/lib/bluetooth"
+    [ -d "$keep/bluetooth" ] || mkdir -m 700 "$keep/bluetooth"
+    mount -o bind "$keep/bluetooth" "$rootmnt/var/lib/bluetooth"
+}
+
+mount_top() { :; }
+mount_premount() { :; }
+mount_bottom() { :; }

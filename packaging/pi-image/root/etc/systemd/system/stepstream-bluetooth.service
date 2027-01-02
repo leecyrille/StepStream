@@ -1,0 +1,13 @@
+[Unit]
+Description=Pairing Bluetooth controllers, for three minutes after the start
+After=stepstream-setup.service bluetooth.service
+Wants=bluetooth.service
+ConditionPathExists=!/run/stepstream/no-bluetooth
+
+[Service]
+Environment=AT_START=1
+ExecStart=/usr/lib/stepstream/bluetooth pair 180
+SuccessExitStatus=1
+
+[Install]
+WantedBy=multi-user.target

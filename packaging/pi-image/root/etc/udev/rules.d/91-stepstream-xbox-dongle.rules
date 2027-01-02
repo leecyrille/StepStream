@@ -1,0 +1,3 @@
+# Microsoft's wireless adapters for Xbox One and Series controllers need a file from Microsoft the first time.
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="045e", ATTR{idProduct}=="02e6|02fe|02f9|091e", \
+  TAG+="systemd", ENV{SYSTEMD_WANTS}+="stepstream-xbox-dongle@$attr{idProduct}.service"

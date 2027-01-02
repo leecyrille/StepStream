@@ -1,0 +1,18 @@
+What is on this card, and its licences
+
+StepStream           MIT. https://github.com/leecyrille/StepStream
+                     Its songs have a licence of their own, and projectM is LGPL 2.1: see
+                     /opt/stepstream in the system file.
+Linux and the rest   Packages of Debian 13 and Raspberry Pi OS, with unchanged programs (graphics drivers for
+                     other computers are left out). packages.txt lists each one with its version and its source. Their licences are in /usr/share/doc/<package>/copyright
+                     in the system file. Many are under the GNU GPL or LGPL.
+Source code          Debian's: https://snapshot.debian.org
+                     Raspberry Pi's: https://archive.raspberrypi.com/debian/pool and
+                     https://github.com/raspberrypi/linux
+Two drivers          xone (the wireless adapter for Xbox One and Series) and xpadneo (Xbox controllers over
+                     Bluetooth), built for this system from Debian's packages xone-dkms and xpadneo-dkms, both
+                     GNU GPL: see xone.txt and xpadneo.txt.
+Start files          start4*.elf and fixup4*.dat are Broadcom's, for use on a Raspberry Pi only:
+                     see the licence beside this file.
+
+Not made or endorsed by Raspberry Pi Ltd. Raspberry Pi is a trademark of Raspberry Pi Ltd.

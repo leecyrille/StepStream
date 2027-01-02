@@ -1,0 +1,11 @@
+[Unit]
+Description=SSH
+After=stepstream-setup.service
+ConditionPathExists=/run/stepstream/ssh
+
+[Service]
+ExecStart=/usr/sbin/dropbear -F -R
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

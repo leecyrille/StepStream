@@ -106,6 +106,9 @@ work"). Every pad, controller and the keyboard play as P1, whatever player they 
 - Doubles: the same in the menus. In a song the mapping slot says left or right pad, so the arrows
   of P3 and P4 do nothing, but every device's Start and Back work.
 - Results still go to the side of the device with most of the presses ("Two sides").
+**Bluetooth** (`crates/stepcraft/src/bluetooth.rs`): only on our own card for the Raspberry Pi, which has no desktop to pair a controller
+with. Settings > Controllers & mice then has "Bluetooth controller: Add", which looks for 60 seconds, and a row for each paired one with
+Remove. The card's own program does the work (docs/PI-IMAGE.md); where it isn't there, nothing is shown.
 **New controller** (`crates/stepcraft/src/newpad.rs`): a pad or joystick with no bindings, and that
 SDL doesn't know as a gamepad, only has numbered buttons. The first press on it in a menu (not in
 Settings or a kiosk) opens a card that asks for Left, Down, Up, Right, Start and Back. A button is
@@ -2430,6 +2433,13 @@ cabinets, so installing should be "whatever is easiest for each". User steps: do
   Flatpak starts with songs and sound. Not tried: Linux Mint, Debian, Raspberry Pi OS, Steam Deck, Bazzite, Fedora.
 - Sound in the Flatpak goes through PulseAudio's ALSA plugin. It reports a gap as `snd_pcm_avail_delay` "I/O error",
   many times over, and then plays on; the log takes the same sound error once in ten seconds (`cpal_backend.rs`).
+
+### A card image for the Raspberry Pi 4
+Lee, Jan 2, 2027: "a dedicated image you flash right onto the pi4... like you download the iso from us, run it. Boom, full ready to
+go cab?" Raspberry Pi OS stripped down to the game, in `packaging/pi-image`: one read-only system file, scores and songs on a
+partition of their own, settings in a text file that any PC can edit. `stepcraft-card` is the Windows program that puts it on a
+card in one step, with the Wi-Fi filled in. A test image so far, not released and not yet
+tried on a real Pi. Everything about it: [PI-IMAGE.md](PI-IMAGE.md).
 
 **Tested on a Raspberry Pi 4** (4 GB, Batocera 43.1, Dec 2026; CPU overclocked to 2.1 GHz and
 GPU to 750 MHz, so a stock Pi is slower; passively cooled in a FLIRC case). Vulkan (V3DV) through sway.

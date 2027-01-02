@@ -36,6 +36,7 @@ use stepcraft_render::{
 use super::folders::{FolderPicker, Outcome};
 use super::Next;
 use crate::app::{Ctx, Input, Request, TextKey};
+use crate::bluetooth::{Bluetooth, News};
 use crate::mouse_access::{self, Offer};
 use crate::net::Fail;
 use crate::pace::Detail;
@@ -277,6 +278,9 @@ enum RowId {
     MoreSongs,
     /// Ask the system for the permission to read mice (Linux).
     MouseAccess,
+    /// Bluetooth controllers, on our card for the Raspberry Pi: look for new ones, forget one.
+    BluetoothAdd,
+    BluetoothForget(usize),
     Info,
 }
 
@@ -421,6 +425,8 @@ pub struct SettingsScreen {
     coinops: Option<crate::coinops::Background>,
     /// The system is asking for the password, for the permission to read mice.
     mouse_ask: Option<mouse_access::Ask>,
+    /// Where the system has no Bluetooth settings of its own.
+    bluetooth: Option<Bluetooth>,
 }
 
 impl SettingsScreen {
@@ -466,6 +472,7 @@ impl SettingsScreen {
             now: ctx.now,
             coinops: None,
             mouse_ask: None,
+            bluetooth: Bluetooth::new(),
         }
     }
 
@@ -1026,6 +1033,41 @@ impl SettingsScreen {
                             inc: true,
                         },
                     ));
+                }
+                if let Some(b) = &self.bluetooth {
+                    let searching = b.left(self.now);
+                    players.push(row(
+                        RowId::BluetoothAdd,
+                        "Bluetooth controller",
+                        Kind::Button {
+                            label: match searching {
+                                Some(s) => format!("Looking, {s} s left. Stop"),
+                                None => "Add".into(),
+                            },
+                        },
+                    ));
+                    if searching.is_some() {
+                        players.push(row(
+                            RowId::Info,
+                            "",
+                            Kind::Info {
+                                value: "Now put the controller into pairing mode. Xbox: hold the small button beside the cable socket until the logo blinks fast. PlayStation: hold Share (or Create) and the PS button. Switch: hold the small button on top.".into(),
+                            },
+                        ));
+                    }
+                    for (i, p) in b.paired.iter().enumerate() {
+                        players.push(row(
+                            RowId::BluetoothForget(i),
+                            if p.connected {
+                                "    Connected"
+                            } else {
+                                "    Away"
+                            },
+                            Kind::Item {
+                                value: p.name.clone(),
+                            },
+                        ));
+                    }
                 }
                 let mut rows = vec![row(
                     RowId::Info,
@@ -2832,6 +2874,28 @@ impl SettingsScreen {
                     self.mouse_ask = Some(mouse_access::Ask::start());
                 }
             }
+            (RowId::BluetoothAdd, _) => {
+                let now = self.now;
+                let started = self.bluetooth.as_mut().map_or(Ok(()), |b| {
+                    if b.left(now).is_some() {
+                        b.stop();
+                        Ok(())
+                    } else {
+                        b.search(now)
+                    }
+                });
+                if let Err(e) = started {
+                    self.say(format!("Bluetooth doesn't work: {e}"), true);
+                }
+            }
+            (RowId::BluetoothForget(i), _) => {
+                if let Some(b) = &mut self.bluetooth {
+                    if let Some(p) = b.paired.get(i).cloned() {
+                        b.forget(&p.address);
+                        self.say(format!("Forgotten: {}", p.name), false);
+                    }
+                }
+            }
             (RowId::Stale(i), _) => {
                 let mut list = ctx.store.settings().input.spin_devices.clone();
                 if i < list.len() {
@@ -3028,6 +3092,20 @@ impl SettingsScreen {
                 Ok(()) => self.say("Allowed. Now mark your trackball or spinner", false),
                 Err(e) => self.say(format!("The game can't read mice yet: {e}"), true),
             }
+        }
+        if self.tab() == Tab::Mice {
+            match self.bluetooth.as_mut().and_then(|b| b.poll(ctx.now)) {
+                Some(News::Found(n)) => self.say(format!("Found {n}, pairing..."), false),
+                Some(News::Paired(n)) => self.say(format!("{n} is ready to play"), false),
+                Some(News::Failed(n)) => self.say(
+                    format!("{n} didn't pair. Put it into pairing mode again"),
+                    true,
+                ),
+                Some(News::None) => self.say("No Bluetooth on this computer", true),
+                Some(News::Looking | News::End) | None => {}
+            }
+        } else if let Some(b) = &mut self.bluetooth {
+            b.stop();
         }
         if let Some(done) = self.coinops.as_mut().and_then(|b| b.poll()) {
             let out = self.coinops.take().map(|b| b.out).unwrap_or_default();

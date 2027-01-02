@@ -1,0 +1,12 @@
+[Unit]
+Description=Firmware for the Xbox wireless adapter (%i)
+After=stepstream-setup.service
+ConditionPathExists=/run/stepstream/xbox-dongle
+ConditionPathExists=!/data/system/firmware/xone_dongle_%i.bin
+# Without the internet it waits for it, however long that takes.
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/lib/stepstream/xbox-dongle %i
+Restart=on-failure
+RestartSec=30

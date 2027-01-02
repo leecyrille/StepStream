@@ -1,0 +1,48 @@
+# StepStream settings for this card. Edit this file on any computer, save it,
+# put the card back and switch on. Lines that start with # are only notes.
+
+# ---- Wi-Fi ----  (not needed with a network cable)
+# Name and password of your Wi-Fi, and your country's two letters (US, CA, GB, DE ...).
+wifi_name=
+wifi_password=
+wifi_country=US
+
+# ---- What starts ----
+# kiosk = for an arcade cabinet: everyone plays as Guest, no button quits it.
+#         Alt+F4 on a keyboard opens the game with its Settings; quit that to go back.
+# home  = the usual game, with profiles and Settings.
+start=kiosk
+# How many dance pads: 1, 2 or all.
+pads=all
+
+# ---- Sound ----
+# auto, hdmi, headphones (the round socket) or usb (a USB sound card).
+sound=auto
+
+# ---- Picture ----
+# auto picks the size that is set in the game (1280x720 at first) at 60 Hz.
+# Or a size your screen can do, such as 1920x1080 or 1280x720@120.
+display=auto
+
+# ---- Bluetooth controllers ----
+# Put the controller into pairing mode in the first three minutes after the Pi is
+# switched on: it pairs by itself, and the Pi remembers it. off = no Bluetooth.
+bluetooth=on
+
+# ---- Microsoft's wireless adapter for Xbox One and Series controllers ----
+# yes = you have one, and the Pi may download its firmware from Microsoft the first
+# time it is plugged in. That file is under Microsoft's terms of use:
+# https://www.microsoft.com/legal/terms-of-use
+xbox_dongle=no
+
+# ---- Songs over the network ----
+# A password here shares the song folder on your network, as \\stepstream\songs
+# (or \\stepstream.local\songs) with the user name "stepstream". Empty = not shared.
+share_password=
+
+# ---- Power button ----
+# Nothing to set. A push button between pins 5 and 6 of the Pi switches it off and on.
+
+# ---- For testing ----
+# A password here lets you log in over SSH as root. Empty = no SSH.
+ssh_password=

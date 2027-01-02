@@ -1,0 +1,156 @@
+# The card image for a Raspberry Pi 4 (docs/PI-IMAGE.md): builds it from the newest
+# release's .deb, tries it in QEMU and keeps it as an artifact for two weeks. Nothing is published.
+name: Raspberry Pi image
+
+on:
+  push:
+    branches: ["claude/**"]
+    paths: ["packaging/pi-image/**", "crates/stepcraft-card/**", ".github/workflows/pi-image.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pi-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: The newest release's .deb
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --pattern StepStream-linux-arm64.deb --pattern SHA256SUMS.txt
+          sha256sum --check --ignore-missing SHA256SUMS.txt
+          ls -l ./*.deb
+      - name: Build
+        run: |
+          docker run --rm --privileged -v "$PWD:/w" -w /w debian:trixie \
+            packaging/pi-image/build.sh StepStream-linux-arm64.deb out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StepStream-pi4-image
+          path: |
+            out/StepStream-pi4.img.xz
+            out/StepStream-pi4.img.xz.sha256
+            out/packages.txt
+          compression-level: 0
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pi-image-test-kernel
+          path: out/test
+          retention-days: 2
+
+  # One Windows program with the image in it (crates/stepcraft-card).
+  card-maker:
+    needs: image
+    name: Card maker for Windows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: mingw-w64
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends gcc-mingw-w64-x86-64
+      - uses: dtolnay/rust-toolchain@1.97.0
+        with:
+          components: clippy
+          targets: x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: card-maker
+      - run: cargo clippy -p stepcraft-card --target x86_64-pc-windows-gnu -- -D warnings
+      - run: cargo build --release -p stepcraft-card --target x86_64-pc-windows-gnu
+      - uses: actions/download-artifact@v4
+        with:
+          name: StepStream-pi4-image
+          path: out
+      - name: Pack the image into it
+        run: |
+          mkdir maker
+          python3 packaging/pi-image/pack-card-maker.py target/x86_64-pc-windows-gnu/release/stepcraft-card.exe \
+            out/StepStream-pi4.img.xz "$(date -u +%Y%m%d)" "maker/StepStream Card Maker.exe"
+          ls -l target/x86_64-pc-windows-gnu/release/stepcraft-card.exe maker
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StepStream-Card-Maker
+          path: maker
+          compression-level: 0
+          retention-days: 14
+
+  # Real writing to a whole disk, a virtual one with a drive and a file on it.
+  card-maker-test:
+    needs: card-maker
+    name: Write a card in Windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: StepStream-Card-Maker
+          path: maker
+      - name: Write it, look at it
+        shell: pwsh
+        run: packaging/pi-image/test/card-maker.ps1 "maker/StepStream Card Maker.exe" made.img.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pi-image-made
+          path: made.img.gz
+          compression-level: 0
+          retention-days: 2
+
+  test:
+    needs: [image, card-maker-test]
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [pi, game]
+    name: Start it in QEMU (${{ matrix.what }})
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: StepStream-pi4-image
+          path: out
+      - uses: actions/download-artifact@v4
+        with:
+          name: pi-image-test-kernel
+          path: out/test
+      - uses: actions/download-artifact@v4
+        with:
+          name: pi-image-made
+          path: out
+      - name: Start it
+        run: |
+          docker run --rm --privileged -v "$PWD:/w" -w /w debian:trixie \
+            sh -c 'apt-get update -q >/dev/null && packaging/pi-image/test/boot.sh out ${{ matrix.what }}'
+      - name: What happened
+        if: always()
+        run: |
+          cd out/test || exit 0
+          sudo chown -R "$USER" .
+          for f in *.log; do
+            echo "::group::$f"; tail -c 90000 "$f" | tr -d '\r' || true; echo "::endgroup::"
+          done
+          # Small pictures, for reading this log without the artifact.
+          sudo apt-get install -qy imagemagick >/dev/null 2>&1
+          for f in $(ls first-*.jpg | tail -n 1) $(ls second-*.jpg | tail -n 1); do
+            convert "$f" -resize 800x -quality 60 small.jpg
+            echo "::group::picture $f"; base64 -w 200 small.jpg; echo "::endgroup::"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pi-image-test-${{ matrix.what }}
+          path: |
+            out/test/*.log
+            out/test/*.jpg
+          retention-days: 14

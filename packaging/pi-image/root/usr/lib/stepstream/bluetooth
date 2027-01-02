@@ -1,0 +1,71 @@
+#!/bin/bash
+# Bluetooth controllers. For the system (stepstream-bluetooth.service, the first minutes after every start) and
+# for the game's Settings, which read what it prints, one thing per line:
+#   bluetooth pair SECONDS   looks for controllers in pairing mode and pairs them: "looking", "found NAME",
+#                            "paired NAME", "failed NAME", or "none" when this computer has no Bluetooth
+#   bluetooth list           the paired ones: "ADDRESS connected|away NAME"
+#   bluetooth forget ADDRESS
+# Only things that say they are game controllers: never a keyboard, which could type.
+set -u
+
+ask() { # seconds, then what bluetoothctl should do
+    timeout "$1" bluetoothctl "${@:2}" </dev/null 2>/dev/null | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g; s/\r//g'
+    return "${PIPESTATUS[0]}"
+}
+info() { ask 3 info "$1"; }
+name_of() { sed -n 's/^[[:space:]]*Alias: //p' <<<"$1" | head -n 1; }
+
+list() {
+    ask 3 devices Paired | sed -n 's/^Device \([0-9A-F:]\{17\}\).*/\1/p' | while read -r at; do
+        what="$(info "$at")"
+        state=away
+        grep -q '^[[:space:]]*Connected: yes' <<<"$what" && state=connected
+        echo "$at $state $(name_of "$what")"
+    done
+}
+
+pair() {
+    local end=$((SECONDS + $1)) at what name
+    local -A tried=()
+    # One search at a time: the one somebody asked for goes before the one after the start.
+    [ -n "${INVOCATION_ID:-}" ] && [ -n "${AT_START:-}" ] || systemctl -q stop stepstream-bluetooth 2>/dev/null
+    rfkill unblock bluetooth 2>/dev/null
+    until ask 3 show | grep -q '^Controller'; do
+        [ "$SECONDS" -lt "$end" ] || { echo none; return 1; }
+        [ -n "${AT_START:-}" ] || [ -e /sys/class/bluetooth ] || { echo none; return 1; }
+        sleep 1
+    done
+    # This one stays open: it does the searching, and it says yes to a controller, which has no screen to ask on.
+    exec 3> >(exec bluetoothctl --agent NoInputNoOutput >/dev/null 2>&1)
+    trap 'echo "scan off" >&3; echo quit >&3' EXIT
+    printf '%s\n' 'power on' default-agent 'pairable on' 'scan on' >&3
+    echo looking
+    while [ "$SECONDS" -lt "$end" ]; do
+        sleep 1
+        while read -r at; do
+            [ "${tried[$at]:-0}" -lt 3 ] || continue
+            what="$(info "$at")"
+            grep -q '^[[:space:]]*Icon: input-gaming' <<<"$what" || continue
+            grep -q '^[[:space:]]*Paired: yes' <<<"$what" && continue
+            name="$(name_of "$what")"
+            [ -n "${tried[$at]:-}" ] || echo "found $name"
+            tried[$at]=$((${tried[$at]:-0} + 1))
+            ask 20 pair "$at" >/dev/null
+            # Trusted: from now on it may come back by itself when somebody switches it on.
+            if info "$at" | grep -q '^[[:space:]]*Paired: yes'; then
+                ask 5 trust "$at" >/dev/null
+                ask 15 connect "$at" >/dev/null
+                echo "paired $name"
+            elif [ "${tried[$at]}" = 3 ]; then
+                echo "failed $name"
+            fi
+        done < <(ask 3 devices | sed -n 's/^Device \([0-9A-F:]\{17\}\).*/\1/p')
+    done
+}
+
+case "${1:-}" in
+    pair) pair "${2:-60}" ;;
+    list) list ;;
+    forget) ask 5 remove "${2:?address}" >/dev/null ;;
+    *) sed -n '2,8s/^# \{0,1\}//p' "$0"; exit 2 ;;
+esac

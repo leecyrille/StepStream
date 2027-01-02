@@ -1,0 +1,14 @@
+[Unit]
+Description=Wi-Fi
+After=stepstream-setup.service
+ConditionPathExists=/run/stepstream/wifi
+
+[Service]
+ExecStartPre=-/usr/sbin/rfkill unblock wifi
+ExecStartPre=/bin/sh -c 'for i in $(seq 60); do [ -e /sys/class/net/wlan0 ] && exit 0; sleep 0.5; done; echo "no Wi-Fi on this computer"; exit 1'
+ExecStart=/usr/sbin/wpa_supplicant -i wlan0 -c /etc/wpa_supplicant/wpa_supplicant-wlan0.conf
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

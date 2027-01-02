@@ -1,0 +1,24 @@
+# How the Raspberry Pi starts. Your own settings belong in stepstream.txt.
+# The system is in the folder below; an update puts a new one beside it.
+os_prefix=@PREFIX@
+
+arm_64bit=1
+auto_initramfs=1
+arm_boost=1
+disable_splash=1
+disable_overscan=1
+
+# Graphics by Linux. 128 MB set aside for pictures on their way to the screen is
+# enough, and the firmware needs only its smallest part: that leaves the game about
+# 250 MB more on a Pi with 1 GB than the usual settings.
+dtoverlay=vc4-kms-v3d,cma-128
+disable_fw_kms_setup=1
+max_framebuffers=2
+gpu_mem=16
+
+dtparam=audio=on
+
+# A power button between pins 5 (GPIO 3) and 6 (ground): a press switches the Pi off
+# properly, the next one switches it on again. Put a # before the line if something
+# else is connected to pin 5, such as a board for joysticks.
+dtoverlay=gpio-shutdown,gpio_pin=3

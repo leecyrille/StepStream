@@ -1,0 +1,28 @@
+[Unit]
+Description=StepStream
+After=stepstream-setup.service dbus.socket
+Conflicts=getty@tty1.service
+StartLimitIntervalSec=0
+
+[Service]
+# As root, as on Batocera: the computer does nothing else, and the game mounts
+# network folders and reads every pad itself.
+Environment=HOME=/data/home XDG_RUNTIME_DIR=/run/stepstream/session STEPCRAFT_HOME=/data/stepstream
+Environment=LIBSEAT_BACKEND=builtin WLR_LIBINPUT_NO_DEVICES=1 SDL_VIDEO_DRIVER=wayland
+ExecStartPre=/usr/bin/mkdir -p -m 0700 /data/home /run/stepstream/session
+ExecStart=/usr/bin/cage -d -- /usr/lib/stepstream/play
+StandardInput=tty-force
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+StandardOutput=journal
+StandardError=journal
+LimitMEMLOCK=infinity
+LimitRTPRIO=95
+Restart=always
+# The power button shouldn't have to wait for it.
+TimeoutStopSec=5
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

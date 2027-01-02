@@ -1,0 +1,117 @@
+#!/bin/bash
+# Turns stepstream.txt from the card into the system's own settings, on every
+# start (stepstream-setup.service, before the network and the game).
+set -u
+run=/run/stepstream
+file="${STEPSTREAM_TXT:-$run/card/stepstream.txt}"
+etc="${STEPSTREAM_ETC:-/etc}"
+
+# The value behind "name=", without the line end and spaces a PC's editor leaves.
+value() { # name default
+    v="$(sed -e '1s/^\xef\xbb\xbf//' -e 's/\r$//' "$file" 2>/dev/null |
+        sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" | tail -n 1 | sed 's/[[:space:]]*$//')"
+    printf '%s' "${v:-$2}"
+}
+
+one_of() { # value default choices...
+    local v="${1,,}" d="$2" c
+    shift 2
+    for c; do [ "$v" = "$c" ] && { echo "$c"; return; }; done
+    echo "$d"
+}
+
+start="$(one_of "$(value start kiosk)" kiosk kiosk home)"
+pads="$(one_of "$(value pads all)" all 1 2 all)"
+display="$(value display auto)"
+[[ "$display" =~ ^[0-9]{3,4}x[0-9]{3,4}(@[0-9]{2,3})?$ ]] || display=auto
+cat >"$run/settings" <<S
+start=$start
+pads=$pads
+display=$display
+S
+
+# ---- sound: the "default" device that the game opens -------------------------
+pick_sound() {
+    local hdmi=vc4hdmi0 card eld usb=""
+    # The socket that has a screen with speakers on it; both look the same to ALSA.
+    for card in vc4hdmi0 vc4hdmi1; do
+        for eld in /proc/asound/"$card"/eld*; do
+            grep -qs '^sad_count[[:space:]]*[1-9]' "$eld" && { hdmi=$card; break 2; }
+        done
+    done
+    for card in /proc/asound/card[0-9]*; do
+        [ -e "$card/usbid" ] && usb="$(cat "$card/id")"
+    done
+    case "$(one_of "$(value sound auto)" auto hdmi headphones usb)" in
+        hdmi) echo "$hdmi" ;;
+        headphones) echo Headphones ;;
+        usb) echo "${usb:-Headphones}" ;;
+        *)
+            # A USB sound card is only there because somebody wants it. A screen
+            # that says it has no speakers leaves the headphone socket.
+            if [ -n "$usb" ]; then
+                echo "$usb"
+            elif grep -qs '^monitor_present[[:space:]]*1' /proc/asound/vc4hdmi*/eld* &&
+                ! grep -qs '^sad_count[[:space:]]*[1-9]' /proc/asound/vc4hdmi*/eld*; then
+                echo Headphones
+            else
+                echo "$hdmi"
+            fi
+            ;;
+    esac
+}
+if [ -d /proc/asound ]; then
+    card="$(pick_sound)"
+    # Not there (another board, a USB sound card that was pulled out): the first one that is.
+    [ -e "/proc/asound/$card" ] || card="$(cat /proc/asound/card[0-9]*/id 2>/dev/null | head -n 1)"
+    # "!": ALSA's own setting is a number, and a name can't take its place without it.
+    [ -z "$card" ] || printf 'defaults.pcm.!card "%s"\ndefaults.ctl.!card "%s"\n' "$card" "$card" >"$etc/asound.conf"
+    echo "sound goes to ${card:-nothing, no sound card found}"
+    # 0 dB: louder than that clips.
+    amixer -q -c Headphones sset PCM 0dB unmute 2>/dev/null
+fi
+
+# ---- Wi-Fi -------------------------------------------------------------------
+ssid="$(value wifi_name "")"
+if [ -n "$ssid" ]; then
+    country="$(value wifi_country US)"
+    country="${country^^}"
+    [[ "$country" =~ ^[A-Z]{2}$ ]] || country=US
+    pass="$(value wifi_password "")"
+    mkdir -p "$etc/wpa_supplicant"
+    (
+        umask 077
+        {
+            printf 'ctrl_interface=DIR=/run/wpa_supplicant\ncountry=%s\nnetwork={\n' "$country"
+            # As hex, so a name may have quotes, emoji and anything else.
+            printf '  ssid=%s\n  scan_ssid=1\n' "$(printf '%s' "$ssid" | od -An -tx1 | tr -d ' \n')"
+            if [ -z "$pass" ]; then
+                printf '  key_mgmt=NONE\n'
+            elif [[ "$pass" =~ ^[0-9a-fA-F]{64}$ ]]; then
+                printf '  key_mgmt=WPA-PSK WPA-PSK-SHA256\n  psk=%s\n' "$pass"
+            else
+                printf '  key_mgmt=WPA-PSK WPA-PSK-SHA256\n  psk="%s"\n' "$pass"
+            fi
+            printf '}\n'
+        } >"$etc/wpa_supplicant/wpa_supplicant-wlan0.conf"
+    )
+    : >"$run/wifi"
+fi
+
+[ "$(one_of "$(value bluetooth on)" on on off)" = on ] || : >"$run/no-bluetooth"
+# Its firmware comes from Microsoft, under Microsoft's terms: only when the owner says so.
+[ "$(one_of "$(value xbox_dongle no)" no yes no)" = no ] || : >"$run/xbox-dongle"
+
+# ---- the song folder on the network, and SSH ------------------------------------
+mkdir -p /data/stepstream/Songs 2>/dev/null
+share="$(value share_password "")"
+if [ -n "$share" ]; then
+    rm -f "$etc/ksmbd/ksmbdpwd.db"
+    ksmbd.adduser --add --password="$share" stepstream >/dev/null 2>&1 && : >"$run/share"
+fi
+ssh="$(value ssh_password "")"
+if [ -n "$ssh" ]; then
+    printf 'root:%s\n' "$ssh" | chpasswd && : >"$run/ssh"
+    mkdir -p /data/system/dropbear
+fi
+exit 0
