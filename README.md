@@ -92,9 +92,9 @@ same projectM visualizer on its own, full screen, reacting to whatever your PC i
 4. Plug in a dance pad and play. Keyboard: arrows or WASD to step, Enter is Start, Esc is Back.
    Need a pad? Good dance pads are still being made. The one we play on is from [L-TEK](https://www.iamats.com/shop/). [StepManiaX](https://shop.steprevolution.com/) and [Cobalt Flux](https://cobaltflux.org/collections/cobalt-flux-pads) are well known too, but often sold out.
 
-The music visualizer is projectM, which plays MilkDrop presets. The game offers to download almost 10,000 of them
+The music visualizer is projectM, which plays MilkDrop presets. The game downloads almost 10,000 of them by itself
 (projectM's [Cream of the Crop](https://github.com/projectM-visualizer/presets-cream-of-the-crop) pack, 32 MB) the
-first time you start it, and later in Settings > Display. Your own `.milk` files go in `%APPDATA%\STEPcraft\config\Visualizer`.
+first time you start it. Your own `.milk` files go in `%APPDATA%\STEPcraft\config\Visualizer`.
 For the song pack optimizer, put FFmpeg (`ffmpeg.exe` and `ffprobe.exe`) next to the game or on `PATH`.
 
 StepStream updates itself: it checks the releases here when it starts and every 12 hours,
@@ -320,16 +320,22 @@ Average fps with no frame limit, and the 1% low (the average over the slowest 1%
 |---|---|---|---|---|
 | 1920x1080, still picture | 160 / 62 | 50 / 28 | 64 / 40 | 61 / 38 |
 | 1920x1080, video | 124 / 44 | 39 / 20 | 29 / 21 | video didn't fit in memory |
+| 1920x1080, visualizer | 101 / 31 | | | |
 | 1280x720, still picture | 295 / 102 | 99 / 53 | 110 / 64 | 94 / 55 |
 | 1280x720, video | 222 / 60 | 75 / 33 | 49 / 27 | video didn't fit in memory |
+| 1280x720, visualizer | 149 / 44 | | | |
 | 4K, still picture | 43 / 19 | 13 / 10 | 19 / 17 | 21 / 18 |
 | 4K, video | 34 / 15 | 10 / 8 | 14 / 12 | video didn't fit in memory |
+| 4K, visualizer | 40 / 16 | | | |
 | RAM at 1920x1080, still picture | 192 MB | 1,212 MB | 180 MB | 217 MB |
 | RAM at 1920x1080, video | 327 MB | 1,235 MB | 277 MB | video didn't fit in memory |
+| RAM at 1920x1080, visualizer | 264 MB | | | |
 | RAM at 1280x720, still picture | 147 MB | 490 MB | 118 MB | 125 MB |
 | RAM at 1280x720, video | 275 MB | 517 MB | 231 MB | video didn't fit in memory |
+| RAM at 1280x720, visualizer | 230 MB | | | |
 | RAM at 4K, still picture | 450 MB | 1,511 MB | 358 MB | 372 MB |
 | RAM at 4K, video | 592 MB | 1,501 MB | 431 MB | video didn't fit in memory |
+| RAM at 4K, visualizer | 525 MB | | | |
 
 </details>
 
@@ -339,6 +345,9 @@ Average fps with no frame limit, and the 1% low (the average over the slowest 1%
 On December 29 and 30, 2026:
 
 - **Same song for all:** Useful Engine on autoplay for 30 seconds, three times, at the same arrow speed.
+- **Visualizer:** projectM (MilkDrop) with the Cream of the Crop presets, on January 2, 2027, with 4 GB: five runs, three at
+  4K. The game draws it at 640x360 on a Pi and stretches it, so that the arrows stay fast. We haven't tested it with 1 GB yet.
+  With the presets installed, StepStream also takes more RAM with a picture: 245 MB at 1920x1080.
 - **RAM:** how much less memory was free during the song than before the game started, with graphics and everything the game
   starts to play a video.
 - **StepMania with a video:** StepMania 5.1 loads the whole video into memory. Ours is 1280x720 and doesn't fit on a Pi with
@@ -935,8 +944,8 @@ or for a video that won't decode, the fallback is shown (logged once).
 Visualizer: on the High tier StepStream uses projectM (MilkDrop presets) when it is
 installed, else its built-in lines. projectM is LGPL and stays a separate library:
 the downloads have it next to the game (`projectM-4.dll`, Linux `libprojectM-4.so`; a
-build of your own needs it there, or in `STEPCRAFT_PROJECTM`). The game offers to
-download presets; your own `.milk` files go in
+build of your own needs it there, or in `STEPCRAFT_PROJECTM`). The game downloads
+presets by itself; your own `.milk` files go in
 `<config>/Visualizer/`. A `curated.txt` there picks which presets play; without
 one the lighter half is used. Lessons have their own handpicked list; a `lessons.txt`
 there replaces it. Settings > Display: Visualizer, Visualizer presets

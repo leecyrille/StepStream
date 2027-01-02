@@ -142,6 +142,8 @@ jobs:
           (cd dist && sha256sum StepStream-* > SHA256SUMS.txt)
           STEPCRAFT_BASE_URL="file://$PWD/dist" sh -s -- --kiosk 1 < packaging/install.sh
           stepstream --version
+          # The visualizer's animations came along.
+          test "$(find ~/.config/stepcraft/Visualizer -name '*.milk' | wc -l)" -gt 9000
           grep -- "--kiosk --pads=1" ~/.config/autostart/stepstream-kiosk.desktop
           rm ~/.config/autostart/stepstream-kiosk.desktop
           desktop-file-validate /usr/share/applications/com.stepstreamgame.StepStream*.desktop
@@ -162,6 +164,8 @@ jobs:
           app=com.stepstreamgame.StepStream
           # What the game's updater downloads with.
           flatpak run --command=sh $app -c "command -v curl || command -v wget"
+          flatpak run $app get-presets
+          test "$(find ~/.var/app/$app/config/stepcraft/Visualizer -name '*.milk' | wc -l)" -gt 9000
           # Links from the website.
           link=~/.local/share/flatpak/exports/share/applications/$app.Link.desktop
           cat "$link"

@@ -44,8 +44,8 @@ starts, and Settings > Updates turns it into "Tell me only" or "Off" at any time
 
 Optional extras
 ---------------
-- Visualizer: the game offers to download its Milkdrop animations (32 MB) the
-  first time it starts; later it's in Settings > Display. Your own (.milk) go in
+- Visualizer: the game downloads its Milkdrop animations by itself (32 MB) the
+  first time it starts. Your own (.milk) go in
   ~/.config/stepcraft/Visualizer.
 - Song videos and the pack optimizer (stepcraft-pack-optimizer) need FFmpeg
   (e.g. "sudo apt install ffmpeg").

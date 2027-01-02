@@ -2,10 +2,13 @@
 //! comes with the game, MilkDrop presets don't (their licences are unclear,
 //! docs/SPEC.md "Presets"), and without any, songs never show it.
 //!
-//! The menus ask once, where projectM would run ([`due`]); a no is
-//! remembered and Settings > Display has the download at any time. The pack is
-//! the one Batocera's installer fetches, projectM's "Cream of the Crop", as
-//! it was when its presets were timed (`assets/visualizer`).
+//! They belong to the install (Lee, Jan 2027: "Obviously we need to have it
+//! install when it installs the game"), so nobody is asked: `install.sh` runs
+//! `stepcraft get-presets`, and every other copy, new or old, gets them on a
+//! menu ([`due`]) where projectM would run. It happens once: presets the
+//! player deletes later stay away, and Settings > Display has the download.
+//! The pack is the one Batocera's installer fetches, projectM's "Cream of the
+//! Crop", as it was when its presets were timed (`assets/visualizer`).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -17,7 +20,6 @@ use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
 use super::presets;
-use crate::offer::Words;
 
 /// Always the same files: a fixed commit, not the newest.
 const URL: &str = "https://github.com/projectM-visualizer/presets-cream-of-the-crop/archive/0180df21f5e0bd39b9060cc5de420ed2f1f9e509.zip";
@@ -32,16 +34,22 @@ const PART_DIR: &str = "visualizer-download";
 const ZIP: &str = "presets.zip";
 /// How long moving the presets to their place is tried.
 const PLACE_FOR: Duration = Duration::from_secs(20);
-/// For trying it out: asks in runs that drive themselves too, and `yes`
-/// answers it.
-pub const TRY_ENV: &str = "STEPCRAFT_OFFER_PRESETS";
-/// The answer, below the config folder.
+/// For trying it out: gets them in runs that drive themselves too.
+pub const TRY_ENV: &str = "STEPCRAFT_GET_PRESETS";
+/// Whether the game still gets them by itself, below the config folder. The
+/// installers write it for `--no-presets`.
 const FILE: &str = "visualizer-presets.json";
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(default)]
-struct Answered {
-    no: bool,
+struct State {
+    by_itself: bool,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        State { by_itself: true }
+    }
 }
 
 /// Whether there isn't a single preset of the player's own.
@@ -49,84 +57,109 @@ pub fn missing(config_dir: &Path) -> bool {
     !presets::any(&presets::preset_dirs(config_dir))
 }
 
-/// Whether to ask: nobody said no yet.
+/// Whether the game should get them by itself: it never did, and nobody
+/// installed it with `--no-presets`.
 pub fn due(config_dir: &Path) -> bool {
-    let answered: Answered = std::fs::read(config_dir.join(FILE))
+    std::fs::read(config_dir.join(FILE))
         .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default();
-    !answered.no
+        .and_then(|b| serde_json::from_slice::<State>(&b).ok())
+        .unwrap_or_default()
+        .by_itself
 }
 
-/// Remembers a no. After a yes the presets are there; if the download fails,
-/// the next start asks again.
-pub fn decline(config_dir: &Path) {
-    let bytes = serde_json::to_vec_pretty(&Answered { no: true }).unwrap_or_default();
+/// They are installed: from now on they are the player's.
+fn done(config_dir: &Path) {
+    let bytes = serde_json::to_vec_pretty(&State { by_itself: false }).unwrap_or_default();
     if let Err(e) = stepcraft_config::atomic_write(&config_dir.join(FILE), &bytes) {
         log::warn!("{FILE}: {e}");
     }
-    clear(&config_dir.join(PART_DIR));
 }
 
-/// What the card says.
-pub fn words() -> Words {
-    Words {
-        title: "Get the Milkdrop visualizer?".into(),
-        body: "Thousands of animations that move with the music, behind every song without a \
-               video. The download is 32 MB from GitHub and takes about 130 MB on the disk. \
-               You can also get it later in Settings > Display."
-            .into(),
-        buttons: ["Download it", "No thanks"],
+/// `stepcraft get-presets`, for the installers: downloads them now, unless
+/// there are some. The number installed.
+pub fn now(config_dir: &Path) -> Result<Option<usize>> {
+    if !missing(config_dir) {
+        return Ok(None);
     }
+    let part = config_dir.join(PART_DIR);
+    let to = config_dir.join(presets::DIR_NAME).join(FOLDER);
+    let r = get(&part, &AtomicUsize::new(0)).and_then(|n| put(&part.join(FOLDER), &to).map(|()| n));
+    std::fs::remove_dir_all(&part).ok();
+    let n = r?;
+    done(config_dir);
+    Ok(Some(n))
 }
 
 /// What the game keeps about it while it runs.
 pub struct Presets {
     /// The player has none (looked at once per run, and by the setting).
     pub missing: bool,
-    /// The card is up: 0 download, 1 no.
-    pub offer: Option<usize>,
     pub job: Option<Job>,
-    asked: bool,
+    /// The visualizer benchmark waits for them.
+    pub then_bench: bool,
+    looked: bool,
 }
 
 impl Presets {
     pub fn new(config_dir: &Path) -> Self {
         Presets {
             missing: missing(config_dir),
-            offer: None,
             job: None,
-            asked: false,
+            then_bench: false,
+            looked: false,
         }
     }
 
-    /// Whether to look if the card is due now; true once per run.
-    pub fn first_look(&mut self) -> bool {
-        self.missing && self.job.is_none() && !std::mem::replace(&mut self.asked, true)
+    /// Looks whether there are none, now that the player asks.
+    pub fn look_again(&mut self, config_dir: &Path) -> bool {
+        self.missing = missing(config_dir);
+        self.missing
     }
 
-    /// Starts the download, unless there is one.
-    pub fn download(&mut self, config_dir: &Path) -> Result<(), String> {
-        if self.job.is_none() {
-            let job = Job::spawn(config_dir).map_err(|e| format!("starting the download: {e}"))?;
-            self.job = Some(job);
+    /// Whether to look if they are due now; true once per run.
+    pub fn first_look(&mut self) -> bool {
+        self.missing && self.job.is_none() && !std::mem::replace(&mut self.looked, true)
+    }
+
+    /// Starts the download, unless there is one. `asked`: by the player, who
+    /// then wants to know why it failed.
+    pub fn download(&mut self, config_dir: &Path, asked: bool) -> Result<(), String> {
+        match &mut self.job {
+            Some(job) => job.asked |= asked,
+            None => {
+                let mut job =
+                    Job::spawn(config_dir).map_err(|e| format!("starting the download: {e}"))?;
+                job.asked = asked;
+                self.job = Some(job);
+            }
         }
         Ok(())
     }
 
     /// Follows the download. The presets go to their place only while `idle`:
     /// the visualizer then starts again, which a song must not notice.
-    pub fn follow(&mut self, idle: bool) -> Option<Result<usize, String>> {
-        let done = self.job.as_mut()?.poll(idle)?;
+    /// A failure the player didn't ask for is only logged: the next start
+    /// tries again.
+    pub fn follow(&mut self, config_dir: &Path, idle: bool) -> Option<Result<usize, String>> {
+        let job = self.job.as_mut()?;
+        let asked = job.asked;
+        let result = job.poll(idle)?;
         self.job = None;
-        match &done {
+        match &result {
             Ok(n) => {
                 log::info!("visualizer presets: {n} installed");
                 self.missing = false;
+                done(config_dir);
             }
-            Err(e) => log::warn!("visualizer presets: {e}"),
+            Err(e) => {
+                log::warn!("visualizer presets: {e}");
+                self.then_bench = false;
+                if !asked {
+                    return None;
+                }
+            }
         }
-        Some(done)
+        Some(result)
     }
 }
 
@@ -138,6 +171,7 @@ pub struct Job {
     unpacked: Arc<AtomicUsize>,
     /// Unpacked, and since when it waits for its place.
     ready: Option<(usize, Option<Instant>)>,
+    asked: bool,
 }
 
 impl Job {
@@ -162,6 +196,7 @@ impl Job {
             to,
             unpacked,
             ready: None,
+            asked: false,
         })
     }
 
@@ -333,10 +368,13 @@ mod tests {
     }
 
     #[test]
-    fn a_no_is_remembered() {
+    fn the_game_gets_them_once() {
         let tmp = tempfile::tempdir().unwrap();
         assert!(due(tmp.path()));
-        decline(tmp.path());
+        done(tmp.path());
+        assert!(!due(tmp.path()));
+        // What the installers write for --no-presets.
+        std::fs::write(tmp.path().join(FILE), "{\"by_itself\": false}\n").unwrap();
         assert!(!due(tmp.path()));
     }
 

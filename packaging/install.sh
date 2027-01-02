@@ -14,7 +14,8 @@
 #   --no-updates      don't update by itself (it does otherwise). Settings > Updates changes it later
 #   --zip             use the zip, also where the .deb would work (no password needed)
 #   --version TAG     a given release (e.g. 20270105_0907) instead of the latest
-#   Batocera only:    --no-songs and --no-presets, see packaging/batocera/install.sh
+#   --no-presets      without the visualizer's MilkDrop animations (32 MB, 130 MB on the disk)
+#   Batocera only:    --no-songs, see packaging/batocera/install.sh
 #
 # Nothing here touches your songs, scores or settings.
 #
@@ -146,6 +147,18 @@ no_updates() { # config folder
     fi
 }
 
+# The visualizer's animations come with the game. Anything that goes wrong here
+# is put right by the game, which gets them on its first start.
+get_presets() { # config folder
+    if [ "$presets" = 0 ]; then
+        mkdir -p "$1"
+        printf '{ "by_itself": false }\n' >"$1/visualizer-presets.json"
+    elif [ "$(id -u)" != 0 ]; then
+        say "Downloading the animations for the visualizer (32 MB)..."
+        "$game" get-presets 2>/dev/null || say "They didn't download now. The game gets them when it starts."
+    fi
+}
+
 say_updates() {
     if [ "$updates" = 1 ]; then
         say "It keeps itself up to date. Settings > Updates in the game changes that."
@@ -159,6 +172,7 @@ main() {
     updates=1
     zip=0
     version=""
+    presets=1
     bato=""
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -174,10 +188,14 @@ main() {
                 [ -n "$version" ] || die "--version needs a release, such as 20270105_0907."
                 shift
                 ;;
-            --no-songs | --no-presets) bato="$bato $1" ;;
+            --no-songs) bato="$bato $1" ;;
+            --no-presets)
+                presets=0
+                bato="$bato $1"
+                ;;
             -h | --help)
-                say "Installs StepStream. Options: --kiosk 1|2|all|off, --no-updates, --zip, --version TAG."
-                say "Batocera only: --no-songs, --no-presets."
+                say "Installs StepStream. Options: --kiosk 1|2|all|off, --no-updates, --no-presets, --zip, --version TAG."
+                say "Batocera only: --no-songs."
                 exit 0
                 ;;
             *) die "unknown option $1" ;;
@@ -234,7 +252,9 @@ It runs on Ubuntu 22.04, Linux Mint 21, Debian 12, Raspberry Pi OS from 2023, an
         install_zip
     fi
     [ -z "$kiosk" ] || set_kiosk
-    [ "$updates" = 1 ] || no_updates "${STEPCRAFT_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/stepcraft}"
+    config="${STEPCRAFT_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/stepcraft}"
+    [ "$updates" = 1 ] || no_updates "$config"
+    get_presets "$config"
 
     say ""
     say "StepStream is installed. Find it in the applications menu, under Games."

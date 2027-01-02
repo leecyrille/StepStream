@@ -178,6 +178,9 @@ pub enum Command {
     Display,
     /// Run the MCP server on stdin/stdout (game-control tools are unavailable).
     Mcp,
+    /// Download the visualizer's MilkDrop presets, unless there are some (the
+    /// installers run it; the game does it by itself on its first start).
+    GetPresets,
     /// Create "StepStream Locked", "StepStream Unlocked", the one and two
     /// pad ones and the "StepStream Kiosk" ones as shortcuts (Windows:
     /// .lnk files on the desktop and in the Start menu; Linux and others:
@@ -520,6 +523,18 @@ pub fn run() -> Result<()> {
             stepcraft_mcp::McpServer::new(store)
                 .serve_stdio()
                 .context("stdio")?;
+            Ok(())
+        }
+        Some(Command::GetPresets) => {
+            // Without opening the config, which would make it look used.
+            let dir = match cli.play.config_dir.clone() {
+                Some(dir) => dir,
+                None => stepcraft_config::default_config_dir()?,
+            };
+            match crate::visualizer::fetch::now(&dir)? {
+                Some(n) => println!("{n} visualizer animations in {}", dir.display()),
+                None => println!("The visualizer's animations are already there."),
+            }
             Ok(())
         }
         Some(Command::Shortcuts {

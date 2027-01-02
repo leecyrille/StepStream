@@ -156,8 +156,12 @@ if [ "$want_presets" = 1 ]; then
         mv "$tmp/presets/"* "$dest"
         echo "Visualizer presets in $dest"
     else
-        echo "Couldn't download the visualizer presets; the built-in visualizer is used." >&2
+        echo "Couldn't download the visualizer presets; the game gets them when it starts." >&2
     fi
+else
+    # The game would get them by itself.
+    mkdir -p "$CONFIG"
+    printf '{ "by_itself": false }\n' > "$CONFIG/visualizer-presets.json"
 fi
 
 cat <<DONE

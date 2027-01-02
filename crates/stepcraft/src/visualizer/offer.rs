@@ -121,10 +121,10 @@ impl Job {
         match self.child.try_wait() {
             Ok(None) => None,
             Ok(Some(s)) if s.success() => Some(Ok(())),
-            Ok(Some(_)) => Some(Err(format!(
-                "Visualizer benchmark failed: see {}",
-                self.log.display()
-            ))),
+            Ok(Some(_)) => {
+                let log = std::fs::read_to_string(&self.log).unwrap_or_default();
+                Some(Err(format!("The benchmark failed: {}", why(&log))))
+            }
             Err(e) => Some(Err(e.to_string())),
         }
     }
@@ -136,6 +136,18 @@ impl Job {
         } else {
             format!("Benchmarking visualizer {} / {}", self.done, self.total)
         }
+    }
+}
+
+/// What went wrong, from the benchmark's log: its "Error: ..." line, short
+/// enough for the tag.
+fn why(log: &str) -> String {
+    let Some(line) = log.lines().rev().find_map(|l| l.strip_prefix("Error: ")) else {
+        return "logs/visualizer-bench.log says more".into();
+    };
+    match line.char_indices().nth(90) {
+        Some((i, _)) => format!("{}\u{2026}", &line[..i]),
+        None => line.into(),
     }
 }
 
@@ -160,12 +172,13 @@ pub fn words() -> Words {
     }
 }
 
-/// The small tag in the top-left corner while the benchmark runs (and
+/// The small tag at the top edge, above the headings and buttons of every
+/// menu (on them it hid "Settings"), while the benchmark runs (and
 /// briefly after).
 pub fn draw_tag(text: &str, color: Color, fonts: &Fonts, frame: &mut Frame<'_>) {
     let px = 17.0;
     let w = frame.measure_text(fonts.semi, text, px)[0] + 40.0;
-    let r = Rect::new(18.0, 62.0, w, 36.0);
+    let r = Rect::new(crate::theme::W * 0.6 - w * 0.5, 7.0, w, 36.0);
     ui::card(
         frame,
         r,
@@ -184,4 +197,17 @@ pub fn draw_tag(text: &str, color: Color, fonts: &Fonts, frame: &mut Frame<'_>) 
         pal().text,
         Align::Left,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::why;
+
+    #[test]
+    fn a_failed_benchmark_says_why() {
+        assert_eq!(why("INFO x\nError: no OpenGL 3.3\n"), "no OpenGL 3.3");
+        assert!(why("killed").contains("visualizer-bench.log"));
+        let long = why(&format!("Error: {}", "\u{e9}".repeat(200)));
+        assert_eq!(long.chars().count(), 91);
+    }
 }
