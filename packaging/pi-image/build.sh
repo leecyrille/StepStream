@@ -159,10 +159,10 @@ let_go
 run dpkg-query -W -f '${Package} ${Version} ${source:Package} ${source:Version} ${Installed-Size}\n' | sort >"$out/packages.txt"
 cp "$out/packages.txt" "$here/card/LICENCES.txt" "$card/licences/"
 echo "== biggest packages, MB"
-sort -k5 -rn "$out/packages.txt" | head -45 | awk '{printf "%d %s, ", $5/1024, $1}'
+sort -k5 -rn "$out/packages.txt" | sed -n 1,45p | awk '{printf "%d %s, ", $5/1024, $1}'
 echo
 echo "== biggest parts, MB"
-du -xm --max-depth=4 "$root" | sort -rn | head -12
+du -xm --max-depth=4 "$root" | sort -rn | sed -n 1,12p
 # Left out: the start files that are on the card already, what apt and the install leave behind, and the Vulkan
 # drivers for graphics a Pi doesn't have (the software one stays, for QEMU).
 drop=()
