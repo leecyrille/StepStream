@@ -90,6 +90,7 @@ pub mod timing;
 pub mod ui;
 pub mod uisound;
 pub mod update;
+pub mod versions;
 pub mod video;
 pub mod visualizer;
 pub mod vrr;

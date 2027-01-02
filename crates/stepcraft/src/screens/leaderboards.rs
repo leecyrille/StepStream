@@ -1026,6 +1026,7 @@ fn levels_of(m: &SongMeta, style: &str) -> Vec<Level> {
         meter: c.meter.max(0) as u32,
         difficulty: c.difficulty,
         style: style.to_string(),
+        version: String::new(),
     };
     charts.iter().map(level).collect()
 }

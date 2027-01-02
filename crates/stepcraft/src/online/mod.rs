@@ -101,6 +101,8 @@ pub struct Board {
     pub total: u32,
     /// How many of them are friends.
     pub friends: u32,
+    /// Which version of the level it is ([`lists::Level::version`]).
+    pub version: String,
     /// The song's levels, as far as the server knows them.
     pub levels: Vec<lists::Level>,
 }
@@ -1564,6 +1566,7 @@ fn board(v: &Value) -> Board {
         near: list("near"),
         total: number(&v["total"]),
         friends: number(&v["friends"]),
+        version: v["version"].as_str().unwrap_or_default().into(),
         levels: v["levels"]
             .as_array()
             .into_iter()

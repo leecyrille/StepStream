@@ -2840,6 +2840,9 @@ impl WheelScreen {
         if !m.subtitle.is_empty() {
             artist = format!("{artist}   {}", m.subtitle);
         }
+        if !m.version.day.is_empty() && self.also_listed(ctx, song) {
+            artist = format!("{artist} \u{b7} {}", m.version.day);
+        }
         long_name::draw(frame, f.medium, &artist, vx, ty, 26.0, vw, scroll, col);
         key(frame, "ARTIST", x, ty + 3.0);
         ty += 16.0 + 6.0 + 13.0;
@@ -3952,11 +3955,50 @@ impl WheelScreen {
         }
         let col = pal().text.lerp(pal().label, 0.15).with_alpha(al);
         let cy = top + tp * 1.15 + 2.0 + ap * 0.6;
-        long_name::draw(frame, f.semi, &sum.artist, tx, cy, ap, max_w, scroll, col);
+        // The same song twice in the list: which one this is, never cut off.
+        let meta = ctx.library.songs.get(song);
+        let version = meta
+            .filter(|_| self.also_listed(ctx, song))
+            .map(|m| m.version.label())
+            .filter(|l| !l.is_empty());
+        let mut artist_w = max_w;
+        if let Some(version) = version {
+            let version = format!(" \u{b7} {version}");
+            let version = crate::theme::fit_text(frame, f.semi, &version, ap, max_w * 0.75);
+            let w = frame.measure_text(f.semi, &sum.artist, ap)[0];
+            artist_w = max_w - frame.measure_text(f.semi, &version, ap)[0];
+            let x = tx + w.min(artist_w);
+            ui::label(frame, f.semi, &version, x, cy, ap, col, Align::Left);
+        }
+        long_name::draw(
+            frame,
+            f.semi,
+            &sum.artist,
+            tx,
+            cy,
+            ap,
+            artist_w,
+            scroll,
+            col,
+        );
         // Outside the range (filter off): dimmed.
         if self.wheel.show_all() && !self.wheel.in_range(song) {
             frame.round_rect(r, 12.0, pal().background.with_alpha(0.62 * al));
         }
+    }
+
+    /// Whether another song of the same name is in the list
+    /// ([`crate::versions`]).
+    fn also_listed(&self, ctx: &Ctx, song: usize) -> bool {
+        let set = |i: usize| ctx.library.songs.get(i).map_or(0, |m| m.version.set);
+        let own = set(song);
+        own > 0
+            && self.wheel.entries().iter().any(|e| match *e {
+                WheelEntry::Song { song: s, .. } | WheelEntry::Suggested { song: s, .. } => {
+                    s != song && set(s) == own
+                }
+                _ => false,
+            })
     }
 
     /// Where a long name of `song` has scrolled to, on a row that looks `s`
