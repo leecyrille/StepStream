@@ -18,7 +18,7 @@ img="$out/StepStream-pi4.img"
 fat="$img@@4M"
 export MTOOLS_SKIP_CHECK=1
 apt-get install -qy --no-install-recommends qemu-system-arm qemu-efi-aarch64 mtools dosfstools fdisk imagemagick socat e2fsprogs \
-  device-tree-compiler xz-utils smbclient samba sshpass openssh-client >/dev/null 2>&1
+  device-tree-compiler xz-utils smbclient samba sshpass openssh-client curl ca-certificates >/dev/null 2>&1
 [ -e "$img" ] || xz -dk "$img.xz"
 mkdir -p "$t"
 
@@ -135,6 +135,19 @@ echo "== songs from a shared folder of another computer"
   pi_game network smb://10.0.2.2/locked || echo "no way in without the password"
   echo "let me in" | pi_game network smb://10.0.2.2/locked --sign-in dancer || true
 } 2>&1 | tee "$t/nas.txt"
+smbclient //127.0.0.1/songs -N -c ls || true
+on_pi bash -s <<'P' 2>&1 | cut -c1-200 || true
+grep -E '^(cifs|cmac|hmac|sha|md5|aes|ccm|gcm|ctr|ecb|nls|dns|hci|bluetooth)' /proc/modules | cut -d' ' -f1 | tr '\n' ' '
+dmesg | grep -i cifs | tail -n 12
+echo 7 >/proc/fs/cifs/cifsFYI
+mkdir -p /tmp/m
+for o in guest guest,nodfs guest,vers=2.1 guest,vers=3.0,iocharset=iso8859-1; do
+  dmesg -C
+  echo "== $o"
+  mount -t cifs //10.0.2.2/songs /tmp/m -o "$o" && { ls /tmp/m; umount /tmp/m; } || dmesg | tail -n 14
+done
+echo 0 >/proc/fs/cifs/cifsFYI
+P
 echo "== a pretend Bluetooth controller"
 # Two made-up radios in the same air: one is the Pi's, the other says it is a gamepad and lets itself be found.
 on_pi 'cat >/tmp/btvirt && chmod +x /tmp/btvirt' <"$t/btvirt" || true
@@ -142,7 +155,9 @@ on_pi bash -s <<'P' 2>&1 | tee "$t/bluetooth.txt" || true
 systemctl stop stepstream-bluetooth
 systemd-run -q --unit=btvirt /tmp/btvirt -l2
 sleep 8
-ls /sys/class/bluetooth
+ls -l /sys/class/bluetooth /dev/vhci
+journalctl -b -u btvirt --no-pager | tail -n 10
+ldd /tmp/btvirt | grep -i "not found"
 bluetoothctl list </dev/null
 pad=$(bluetoothctl list </dev/null | grep -v '\[default\]' | sed -n 's/.*Controller \([0-9A-F:]*\).*/\1/p' | head -n 1)
 echo "the pad is $pad"
@@ -202,8 +217,8 @@ check "the memory lasts" '! grep -aqiE "out of memory|oom-kill" "$t/first.log" "
 check "the songs on the USB stick and on the other computer are in the game" 'grep -q "song scan: 40 songs" "$t/game.log"'
 check "the other computer's shared folders are listed" 'grep -q "smb://10.0.2.2/locked" "$t/nas.txt"'
 check "a shared folder opens as a guest" 'grep -q "^From The NAS" "$t/nas.txt"'
+check "and another one with a name and password" 'grep -q "no way in without" "$t/nas.txt" && grep -q "^Packs" "$t/nas.txt"'
 check "a Bluetooth controller pairs by itself" 'grep -q "^paired Test Pad" "$t/bluetooth.txt"'
 check "and is still known after the power cut" 'debugfs -R "ls -p /system/bluetooth" "$t/data.img" 2>/dev/null | grep -qE "([0-9A-F]{2}:){5}"'
 check "Microsoft has the files for all four wireless adapters" '[ "$(grep -ci "^content-length" "$t/adapters.txt")" = 4 ]'
-check "and another one with a name and password" 'grep -q "no way in without" "$t/nas.txt" && grep -q "^Packs" "$t/nas.txt"'
 exit $bad
