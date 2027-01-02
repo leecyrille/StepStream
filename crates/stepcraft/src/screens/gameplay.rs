@@ -485,6 +485,9 @@ pub struct GameplayScreen {
     /// Song background image (tone-mapped), when the setting allows images.
     /// None: the visualizer.
     bg: Option<TextureId>,
+    /// `bg` is only there because projectM can't draw: a preset the song
+    /// asks for still goes over it ([`crate::visualizer::Want::cued`]).
+    bg_stands_in: bool,
     /// `bg` and `banner` on their way.
     pictures: Pictures,
     /// The song's background video, when it has one and the setting and
@@ -1112,7 +1115,12 @@ impl GameplayScreen {
             .as_ref()
             .filter(|_| !video_waits)
             .and_then(|v| start_video(v, start, preset.background_brightness, ctx.args.capture));
-        let use_image = shows_image(s.video.song_background, quality);
+        // Where projectM doesn't draw (a Raspberry Pi 4, no presets), the
+        // song's picture stands in for it: better than the built-in lines.
+        let image_stands_in = s.video.song_background == SongBackground::VideosOrVisualizer
+            && s.video.visualizer == stepcraft_config::VisualizerKind::Projectm
+            && !ctx.visualizer.able();
+        let use_image = image_stands_in || shows_image(s.video.song_background, quality);
         // No background of its own: one from <config>/Backgrounds (picked by
         // the song's title, so a song always gets the same one).
         let song_bg = meta
@@ -1200,6 +1208,7 @@ impl GameplayScreen {
             state,
             flow,
             bg: None,
+            bg_stands_in: image_stands_in && quality == Quality::High,
             pictures,
             video,
             video_source,
@@ -2191,7 +2200,8 @@ impl GameplayScreen {
     pub fn update(&mut self, ctx: &mut Ctx, inputs: &[Input], r: &mut Renderer) -> Next {
         // The visualizer is the fallback: no image, and no video frame yet.
         let video_frame = self.video.as_ref().and_then(|v| v.texture()).is_some();
-        if self.bg.is_none() && !video_frame && !self.pictures.waits_for(Picture::Background) {
+        let image = self.bg.is_some() || self.pictures.waits_for(Picture::Background);
+        if (!image || self.bg_stands_in) && !video_frame {
             if self.simfile.preset_cues.is_empty() {
                 ctx.update_visualizer(r);
             } else {
@@ -2938,13 +2948,19 @@ impl GameplayScreen {
             .first()
             .map_or(0.0, |p| p.timing.beat_at_time(draw_time));
         let video = self.video.as_ref().and_then(|v| v.texture());
-        match (video.or(self.bg), ctx.visualizer.texture(ctx.now)) {
+        let visualizer = ctx.visualizer.texture(ctx.now);
+        let image = self
+            .bg
+            .filter(|_| !self.bg_stands_in || visualizer.is_none());
+        match (video.or(image), visualizer) {
             // Clips with `--background none`: plain black.
             _ if ctx.args.no_background => {}
             // Brightness is already baked in by the tone map.
             (Some(t), _) => frame.background(t, 1.0),
             // Black until the song's picture is there.
-            _ if self.pictures.waits_for(Picture::Background) => {}
+            (None, None) if self.pictures.waits_for(Picture::Background) => {}
+            (None, Some(_))
+                if !self.bg_stands_in && self.pictures.waits_for(Picture::Background) => {}
             (None, Some((tex, size))) => {
                 // Near a fail the visualizer turns red and brighter; a
                 // combo break drains it grey for a moment.
