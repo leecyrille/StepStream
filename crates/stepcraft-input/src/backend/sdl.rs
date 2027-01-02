@@ -31,7 +31,8 @@
 //! converted to microseconds; [`SdlBackend::now`] reads the same clock.
 //! [`SdlBackend::set_own_thread`] makes them exact on Windows: SDL reads the
 //! keyboard through Raw Input on a thread of its own, and [`super::poller`]
-//! reads the controllers between frames.
+//! reads the controllers between frames. On Linux the system says when a key
+//! or button moved; on X11 that takes [`super::x11_keys`].
 //! The hat of a joystick SDL doesn't know as a gamepad is four more buttons
 //! (see [`hat_button`]). Joystick axes are ignored (pads are buttons-only).
 
@@ -71,8 +72,8 @@ pub struct SdlBackend {
     /// Reads the controllers between frames. First, so that it ends before
     /// they are closed.
     poller: Option<Poller>,
-    /// The last key came from SDL's Raw Input thread.
-    raw_key: bool,
+    /// How the last key got its time.
+    key_stamp: Stamp,
     joystick: JoystickSubsystem,
     gamepad: GamepadSubsystem,
     registry: DeviceRegistry,
@@ -106,7 +107,7 @@ impl SdlBackend {
         let gamepad = sdl.gamepad().map_err(|e| e.to_string())?;
         let mut b = SdlBackend {
             poller: None,
-            raw_key: false,
+            key_stamp: Stamp::Frame,
             joystick,
             gamepad,
             registry: DeviceRegistry::new(),
@@ -120,6 +121,8 @@ impl SdlBackend {
             #[cfg(feature = "rawhid")]
             left_to_raw: Vec::new(),
         };
+        #[cfg(target_os = "linux")]
+        super::x11_keys::install();
         b.registry.connect(DeviceDescriptor::keyboard(KEYBOARD_ID));
         for id in b.joystick.joysticks().map_err(|e| e.to_string())? {
             b.add_device(id);
@@ -149,9 +152,18 @@ impl SdlBackend {
         if !enabled {
             self.poller = None;
         } else if self.poller.is_none() {
-            self.poller = Some(Poller::start()?);
-            self.update_poller();
+            self.start_poller()?;
         }
+        Ok(())
+    }
+
+    fn start_poller(&mut self) -> Result<(), String> {
+        #[cfg(feature = "rawhid")]
+        let arrivals = self.raw.is_none();
+        #[cfg(not(feature = "rawhid"))]
+        let arrivals = true;
+        self.poller = Some(Poller::start(arrivals)?);
+        self.update_poller();
         Ok(())
     }
 
@@ -165,22 +177,19 @@ impl SdlBackend {
     /// its last one did).
     pub fn stamp(&self, device: &DeviceKey) -> Stamp {
         if *device == DeviceKey::Keyboard {
-            return match (cfg!(windows), self.raw_key) {
-                (true, true) => Stamp::Arrival,
-                (true, false) => Stamp::Message,
-                _ => Stamp::Frame,
-            };
+            return self.key_stamp;
         }
         let by_sdl = self
             .registry
             .get(device)
             .and_then(|d| u32::try_from(d.backend_id).ok())
             .is_some_and(|id| self.open.contains_key(&id));
-        match (by_sdl, self.poller.is_some()) {
-            (false, _) => Stamp::Arrival,
-            (true, _) if cfg!(target_os = "linux") => Stamp::System,
-            (true, true) => Stamp::Polled,
-            (true, false) => Stamp::Frame,
+        match &self.poller {
+            _ if !by_sdl => Stamp::Arrival,
+            _ if cfg!(target_os = "linux") => Stamp::System,
+            Some(p) if p.arrivals() => Stamp::Arrival,
+            Some(_) => Stamp::Polled,
+            None => Stamp::Frame,
         }
     }
 
@@ -233,19 +242,23 @@ impl SdlBackend {
                 repeat: false,
                 timestamp,
                 which,
+                raw,
                 ..
             } => {
-                // Raw Input names the keyboard; window messages don't.
-                self.raw_key = *which != 0;
-                self.key(k.name(), true, *timestamp);
+                let (ns, stamp) = key_time(*which, *raw, true, *timestamp);
+                self.key_stamp = stamp;
+                self.key(k.name(), true, ns);
                 true
             }
             Event::KeyUp {
                 keycode: Some(k),
                 timestamp,
+                which,
+                raw,
                 ..
             } => {
-                self.key(k.name(), false, *timestamp);
+                let (ns, _) = key_time(*which, *raw, false, *timestamp);
+                self.key(k.name(), false, ns);
                 true
             }
             _ => false,
@@ -493,9 +506,15 @@ impl SdlBackend {
         }
         #[cfg(windows)]
         {
-            let source = super::rawhid::windows::WinRawHid::start(Self::now)?;
-            self.set_raw_hid_source(Box::new(source));
-            Ok(())
+            // Both want Raw Input's controllers, and the later one gets them:
+            // the poller lets go before, and comes back without them.
+            let polled = self.poller.take().is_some();
+            let started = super::rawhid::windows::WinRawHid::start(Self::now)
+                .map(|source| self.set_raw_hid_source(Box::new(source)));
+            if polled {
+                self.start_poller()?;
+            }
+            started
         }
         #[cfg(not(windows))]
         Err("raw HID input is Windows-only".into())
@@ -528,6 +547,13 @@ impl SdlBackend {
         raw.core.clear(Self::now(), &mut sink);
         for id in std::mem::take(&mut self.left_to_raw) {
             self.add_device(id);
+        }
+        // The reader is gone, so controllers can wake the poller again.
+        drop(raw);
+        if self.poller.take().is_some() {
+            if let Err(e) = self.start_poller() {
+                log::warn!("input on its own thread: {e}");
+            }
         }
     }
 
@@ -682,6 +708,35 @@ fn product_name(path: Option<&str>) -> Option<String> {
 
 fn is_xinput_gamepad(name: &str, path: Option<&str>) -> bool {
     path.is_some_and(looks_like_xinput) || name.starts_with("XInput Controller")
+}
+
+/// When a key moved (ns of SDL's clock) and how that is known, from what SDL
+/// says: the keyboard's id, the system's key code and SDL's own time.
+fn key_time(keyboard: u32, raw: u16, pressed: bool, ns: u64) -> (u64, Stamp) {
+    #[cfg(target_os = "linux")]
+    {
+        let _ = keyboard;
+        if let Some(moved) = super::x11_keys::take(raw, pressed, ns) {
+            return (moved, Stamp::System);
+        }
+        // SAFETY: returns NULL or a string SDL owns, copied out at once.
+        let driver = unsafe { cstr(sdl3::sys::video::SDL_GetCurrentVideoDriver()) };
+        match driver.as_deref() {
+            Some("wayland" | "kmsdrm") => (ns, Stamp::System),
+            _ => (ns, Stamp::Frame),
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (raw, pressed);
+        let stamp = match (cfg!(windows), keyboard) {
+            (false, _) => Stamp::Frame,
+            // Raw Input names the keyboard; window messages don't.
+            (true, 0) => Stamp::Message,
+            (true, _) => Stamp::Arrival,
+        };
+        (ns, stamp)
+    }
 }
 
 /// Copies a NULL-able, SDL-owned C string.
