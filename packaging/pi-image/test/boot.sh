@@ -157,9 +157,9 @@ pad=$(bluetoothctl list </dev/null | grep -v '\[default\]' | sed -n 's/.*Control
 echo "the pad is $pad"
 { printf '%s\n' "select $pad" 'system-alias "Test Pad"' "discoverable on" "pairable on"; sleep 90; echo quit; } | bluetoothctl --agent NoInputNoOutput >/tmp/pad.log 2>&1 &
 sleep 4
-for i in 0 1; do timeout 5 btmgmt --index $i info </dev/null | grep -E 'addr|class|name'; done
-n=$(grep -il "$pad" /sys/class/bluetooth/hci*/address 2>/dev/null | sed 's/.*hci\([0-9]*\).*/\1/')
-timeout 5 btmgmt --index "${n:-1}" class 5 8 </dev/null
+# Both say they are gamepads, so that it doesn't matter which is which. btmgmt wants a terminal.
+for i in 0 1; do timeout 8 script -qec "btmgmt --index $i class 5 8" /dev/null </dev/null | tail -n 2; done
+bluetoothctl show "$pad" </dev/null | grep -E 'Class|Discoverable:'
 timeout 80 /usr/lib/stepstream/bluetooth pair 45
 echo "list:"
 /usr/lib/stepstream/bluetooth list
