@@ -405,6 +405,8 @@ pub struct Ctx {
     pub display_hz: Option<f32>,
     /// Whether the display follows the game's frames.
     pub vrr: crate::vrr::Watch,
+    /// When the frames really go on screen.
+    pub beat: crate::beat::Beat,
     /// Frame rate and the low frame rate warning.
     pub fps: crate::fps::FpsMeter,
     /// What gives way to hold the frame rate.
@@ -587,6 +589,7 @@ impl Ctx {
             scan: None,
             library_gen: 0,
             display_hz: None,
+            beat: crate::beat::Beat::default(),
             vrr: Default::default(),
             vis_bench: None,
             vis_offer: None,
@@ -939,6 +942,12 @@ impl Ctx {
             Vsync::Variable => self.display_hz.map(crate::vrr::cap),
             _ => None,
         }
+    }
+
+    /// Seconds to add to what the clock says now, to draw this frame for the
+    /// moment the display's own beat gives it. Only for drawing.
+    pub fn draw_shift(&self) -> f64 {
+        self.beat.time().map_or(0.0, |at| at - sdl_seconds())
     }
 
     /// The frame rate it can hold: with vsync never more than the display's.
@@ -2056,6 +2065,8 @@ pub fn run(args: PlayArgs) -> Result<()> {
     let mut kiosk_idle = crate::kiosk::Idle::Here;
     let mut attract_clock = crate::screens::attract::Clock::new(last_frame);
     let mut limiter = crate::vrr::Limiter::default();
+    let mut clock_steps = crate::beat::Steps::default();
+    let mut arrow_steps = crate::beat::Steps::default();
 
     'main: loop {
         // Nobody sees a minimized game, but it used a tenth of a graphics
@@ -2262,6 +2273,8 @@ pub fn run(args: PlayArgs) -> Result<()> {
         ctx.dt = (frame_start - last_frame).clamp(0.0, 0.25);
         last_frame = frame_start;
         ctx.now = frame_start;
+        let waited = ctx.vsync() == Vsync::On;
+        ctx.beat.frame(now_s, ctx.display_hz.filter(|_| waited));
         let elapsed = frame_start - t0;
 
         // ---- mouse ----------------------------------------------------------------
@@ -2891,6 +2904,13 @@ pub fn run(args: PlayArgs) -> Result<()> {
         }
 
         fps_frames += 1;
+        if let Some(hz) = ctx.display_hz.filter(|hz| *hz > 1.0) {
+            let at = screen.song_shown().filter(|g| g.moving());
+            let at = at.map(|g| g.song_and_draw_time());
+            let length = 1.0 / f64::from(hz);
+            clock_steps.frame(at.map(|t| t.0), length);
+            arrow_steps.frame(at.map(|t| t.1), length);
+        }
         if let Some(log) = frame_log.as_mut() {
             log.frame(frame_start);
         }
@@ -2901,6 +2921,12 @@ pub fn run(args: PlayArgs) -> Result<()> {
                 f64::from(fps_frames) / (frame_start - fps_since),
                 std::mem::take(&mut spent).show(1e6 / f64::from(fps_frames.max(1)))
             );
+            if let (Some(clock), Some(arrows)) = (clock_steps.take(), arrow_steps.take()) {
+                log::debug!(
+                    "steps off the display's beat, usual and worst: clock {:.2} and {:.2} ms, arrows {:.2} and {:.2} ms",
+                    clock.0, clock.1, arrows.0, arrows.1
+                );
+            }
             if log::log_enabled!(log::Level::Debug) {
                 if let Some(report) = renderer.memory_report() {
                     log::debug!("graphics memory: {report}");

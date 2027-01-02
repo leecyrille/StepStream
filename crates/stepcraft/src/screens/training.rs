@@ -168,6 +168,9 @@ pub struct TrainingScreen {
     kept: Vec<Stream>,
     song_time: f64,
     visual_offset: f64,
+    /// Seconds from `song_time` to the moment this frame is drawn for
+    /// ([`Ctx::draw_shift`]).
+    draw_shift: f64,
 }
 
 /// The hub's and the summary's colours.
@@ -202,6 +205,7 @@ impl TrainingScreen {
             energy: 0.2,
             kept: Vec::new(),
             song_time: 0.0,
+            draw_shift: 0.0,
             visual_offset: ctx.store.machine().audio.visual_offset_ms / 1000.0,
         };
         s.learn_about(ctx);
@@ -559,6 +563,11 @@ impl TrainingScreen {
         }
         // The song clock stands still while paused.
         self.song_time = ctx.audio.song_time();
+        self.draw_shift = if ctx.audio.is_paused() {
+            0.0
+        } else {
+            ctx.draw_shift()
+        };
         let next = match &self.at {
             At::Hub => self.update_hub(ctx, inputs),
             At::Run(_) => self.update_run(ctx, inputs),
