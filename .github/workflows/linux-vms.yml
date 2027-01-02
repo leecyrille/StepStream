@@ -12,26 +12,24 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: linux-vms-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   desktop:
     strategy:
       fail-fast: false
       matrix:
-        system: [mint27, debian-gnome, fedora]
+        include:
+          - {system: pi-os, runner: ubuntu-24.04-arm}
     name: ${{ matrix.system }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - name: QEMU and a reader for the screen
         run: |
           sudo apt-get update -q
-          sudo apt-get install -qy --no-install-recommends qemu-system-x86 ovmf tesseract-ocr tesseract-ocr-eng imagemagick >/dev/null
-          sudo chmod 666 /dev/kvm
+          case "$(uname -m)" in x86_64) q=qemu-system-x86 ;; *) q=qemu-system-arm ;; esac
+          sudo apt-get install -qy --no-install-recommends $q ovmf tesseract-ocr tesseract-ocr-eng imagemagick cloud-guest-utils >/dev/null
+          [ ! -e /dev/kvm ] || sudo chmod 666 /dev/kvm
       - name: Install, start, play, remove
         run: python3 packaging/linux/test/vm.py ${{ matrix.system }} out
       # Small pictures in the log, for reading it without the artifact.

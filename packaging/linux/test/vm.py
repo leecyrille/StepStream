@@ -38,6 +38,9 @@ SYSTEMS = {
     "debian-kde": dict(image=(DEBIAN, r"debian-live-[\d.]+-amd64-kde\.iso"), user="user", password="live", kind="deb"),
     "fedora": dict(image=(FEDORA + "45/Workstation/x86_64/iso/", r"Fedora-Workstation-Live-[\w.-]+\.iso"), user="liveuser", kind="flatpak"),
     "fedora-kde": dict(image=(FEDORA + "45/KDE/x86_64/iso/", r"Fedora-KDE-Desktop-Live-[\w.-]+\.iso"), user="liveuser", kind="flatpak"),
+    # The card's image for a Raspberry Pi, on QEMU's own Arm computer with Debian's kernel: a Pi's graphics can't
+    # be emulated. Needs an Arm machine; without KVM there everything takes long.
+    "pi-os": dict(image="https://downloads.raspberrypi.com/raspios_arm64_latest", user="player", password="arrows", kind="deb", slow=5),
     "bazzite": dict(image="https://download.bazzite.gg/bazzite-stable-live-amd64.iso", user="liveuser", kind="flatpak"),
 }
 
@@ -51,6 +54,8 @@ class VM:
         self.name, self.out, self.s = name, out, SYSTEMS[name]
         os.makedirs(out, exist_ok=True)
         self.n, self.results, self.buf = 0, [], ""
+        self.slow = self.s.get("slow", 1)
+        self.arch = "arm64" if self.name == "pi-os" else "x64"
         self.t0 = time.time()
         self.serial_log = open(f"{out}/serial.log", "w", buffering=1)
 
@@ -73,6 +78,43 @@ class VM:
         if not os.path.exists(self.iso):
             subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", self.iso, img], check=True)
         self.image = os.path.basename(img)
+
+    def card(self):
+        """Raspberry Pi OS: room on the card, a user as the Raspberry Pi Imager makes one, a kernel for QEMU."""
+        img, m = "/tmp/card.img", "/tmp/card"
+        os.makedirs(m, exist_ok=True)
+        script = f"""
+set -eux
+xz -dc {self.iso} | cp --sparse=always /dev/stdin {img}
+truncate -s 16G {img}
+growpart {img} 2 || sfdisk -N 2 --no-reread {img} <<<', +'
+L=$(losetup -fP --show {img})
+e2fsck -fy ${{L}}p2 >/dev/null || true
+resize2fs ${{L}}p2
+mount ${{L}}p2 {m}; mount ${{L}}p1 {m}/boot/firmware
+cat {m}/boot/firmware/cmdline.txt
+echo "{self.s['user']}:$(openssl passwd -6 {self.s['password']})" >{m}/boot/firmware/userconf.txt
+for d in dev proc sys; do mount --bind /$d {m}/$d; done
+mv {m}/etc/resolv.conf {m}/etc/resolv.conf.was || true
+cat /etc/resolv.conf >{m}/etc/resolv.conf
+chroot {m} sh -c 'apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -qy linux-image-arm64 && apt-get clean' >/tmp/card.log 2>&1 || (tail -n 40 /tmp/card.log; exit 1)
+rm {m}/etc/resolv.conf; mv {m}/etc/resolv.conf.was {m}/etc/resolv.conf || true
+# The desktop draws without a graphics card.
+echo WLR_RENDERER=pixman >>{m}/etc/environment
+K=$(ls {m}/boot | grep '^vmlinuz-.*arm64$' | tail -n 1)
+install -m 644 {m}/boot/$K /tmp/vmlinuz
+install -m 644 {m}/boot/initrd.img-${{K#vmlinuz-}} /tmp/initrd
+for d in dev proc sys boot/firmware; do umount {m}/$d; done
+umount {m}
+echo "ROOT=$(blkid -s PARTUUID -o value ${{L}}p2)"
+losetup -d $L
+chmod 666 {img}
+"""
+        p = subprocess.run(["sudo", "bash", "-c", script], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        print(p.stdout[-6000:], flush=True)
+        root = re.search(r"^ROOT=(\S+)", p.stdout, re.M)[1]
+        self.append = f"root=PARTUUID={root} rootfstype=ext4 rootwait rw console=tty0 console=ttyAMA0,115200"
+        self.disk = img
 
     def kernel(self):
         """The kernel, its first disk and its options, as the image's own boot menu has them."""
@@ -105,14 +147,19 @@ class VM:
         for f in ("/tmp/qmp", "/tmp/ser"):
             if os.path.exists(f):
                 os.remove(f)
-        self.qemu = subprocess.Popen([
-            "qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host", "-smp", "4", "-m", "11G",
-            "-kernel", "/tmp/vmlinuz", "-initrd", "/tmp/initrd", "-append", self.append,
-            "-cdrom", self.iso,
-            "-device", "virtio-vga,xres=1280,yres=800", "-display", "none",
+        if self.name == "pi-os":
+            # A Pi 4 with 4 GB, as far as QEMU goes.
+            computer = ["qemu-system-aarch64", "-machine", "virt", "-accel", "tcg,thread=multi", "-cpu", "cortex-a72",
+                        "-m", "4G", "-drive", f"file={self.disk},if=virtio,format=raw,cache=unsafe",
+                        "-device", "virtio-gpu-pci,xres=1280,yres=720"]
+        else:
+            computer = ["qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host", "-m", "11G",
+                        "-cdrom", self.iso, "-device", "virtio-vga,xres=1280,yres=800"]
+        self.qemu = subprocess.Popen(computer + [
+            "-smp", "4", "-kernel", "/tmp/vmlinuz", "-initrd", "/tmp/initrd", "-append", self.append, "-display", "none",
             "-device", "qemu-xhci", "-device", "usb-tablet", "-device", "usb-kbd",
             "-audiodev", "none,id=a", "-device", "intel-hda", "-device", "hda-duplex,audiodev=a",
-            "-nic", "user,model=virtio-net-pci",
+            "-netdev", "user,id=n", "-device", "virtio-net-pci,netdev=n,romfile=",
             "-qmp", "unix:/tmp/qmp,server,nowait", "-serial", "unix:/tmp/ser,server,nowait"])
         time.sleep(2)
         self.q = socket.socket(socket.AF_UNIX)
@@ -144,8 +191,11 @@ class VM:
     def send(self, text):
         self.ser.sendall(text.encode())
 
+    def pause(self, seconds):
+        time.sleep(seconds * self.slow)
+
     def wait(self, pattern, seconds):
-        end = time.time() + seconds
+        end = time.time() + seconds * self.slow
         while time.time() < end:
             m = re.search(pattern, self.buf)
             if m:
@@ -223,7 +273,7 @@ class VM:
         return found
 
     def see(self, pattern, seconds=30, last=True):
-        end = time.time() + seconds
+        end = time.time() + seconds * self.slow
         while True:
             hits = [w for w in self.words() if re.fullmatch(pattern, w[0])]
             if hits:
@@ -278,20 +328,20 @@ class VM:
 
     def open_package(self):
         """The download opened from the file manager, and every button on the way pressed."""
-        f = f"StepStream-linux-x64.{self.s['kind']}"
+        f = f"StepStream-linux-{self.arch}.{self.s['kind']}"
         rc, o = self.run(f"mkdir -p ~/Downloads && cd ~/Downloads && (curl -fsSLO {RELEASE}{f} || wget -q {RELEASE}{f}) && ls -l {f} && xdg-mime query filetype {f}", 400)
         self.check("the package downloads", rc == 0, o.split("\n")[-1])
         rc, o = self.run(f"xdg-mime query default $(xdg-mime query filetype ~/Downloads/{f})")
         self.check("double-clicking it opens an installer", bool(o), o)
         self.desk(f"xdg-open $HOME/Downloads/{f}", "open-package")
-        time.sleep(25)
+        self.pause(25)
         self.shot("package-open")
         test = "dpkg -s stepstream | grep -q 'ok installed'" if self.s["kind"] == "deb" else f"flatpak info {APP} >/dev/null"
         ok = False
         for i in range(6):
             if not self.click(r"(Install|Installer|Continue|Authenticate|OK|Yes)", 30):
                 break
-            time.sleep(8)
+            self.pause(8)
             self.shot(f"after-click-{i + 1}")
             for _ in range(12):
                 if self.run(test)[0] == 0:
@@ -299,15 +349,15 @@ class VM:
                     break
                 if self.see(r"(Install|Continue|Authenticate|OK)", 1):
                     break
-                time.sleep(10)
+                self.pause(10)
             if ok:
                 break
-        time.sleep(5)
+        self.pause(5)
         self.shot("package-done")
         return self.check("installing by clicking", ok)
 
     def install_by_terminal(self):
-        f = f"$HOME/Downloads/StepStream-linux-x64.{self.s['kind']}"
+        f = f"$HOME/Downloads/StepStream-linux-{self.arch}.{self.s['kind']}"
         if self.s["kind"] == "deb":
             rc, o = self.run(f"sudo apt-get update -q >/dev/null; sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y {f}", 600)
         else:
@@ -318,12 +368,12 @@ class VM:
         """The menu, the name typed, Enter: as people start a program."""
         self.key("esc")
         self.key("meta_l")
-        time.sleep(4)
+        self.pause(4)
         self.type("stepstream")
-        time.sleep(4)
+        self.pause(4)
         self.shot(f"{name}-menu")
         self.key("ret")
-        time.sleep(30)
+        self.pause(30)
         self.shot(f"{name}-started")
         log = self.log()
         self.check("starts from the menu", "first frame" in log)
@@ -340,15 +390,15 @@ class VM:
     def play(self, name):
         run = f"flatpak run {APP}" if self.how == "flatpak" else "/usr/bin/stepstream" if self.how == "deb" else "$HOME/.local/share/StepStream/stepcraft"
         self.desk(f"{run} --autoplay --profile C450 --show-all --quit-after 75", f"play-{name}")
-        time.sleep(35)
+        self.pause(35)
         self.shot(f"{name}-song")
-        time.sleep(15)
+        self.pause(15)
         self.shot(f"{name}-song")
         log = self.log()
-        self.check("finds its own songs", re.search(r"song scan: [1-9]\d* songs", log), "".join(re.findall(r"song scan: .*", log)[-1:])[:120])
-        self.check("the MilkDrop visualizer runs", "visualizer: projectM" in log, "".join(re.findall(r"visualizer: .*", log)[-1:])[:160])
+        self.check("finds its own songs", re.search(r" [1-9]\d* songs \(", log), "".join(re.findall(r"\d+ songs \(", log)[-1:]).strip(" ("))
+        self.check("the MilkDrop visualizer runs", "visualizer: projectM " in log and "projectM stopped" not in log, "".join(re.findall(r"visualizer: (?:projectM|OpenGL).*", log)[-1:])[:160])
         self.save_log(name + "-song")
-        time.sleep(35)
+        self.pause(35)
         self.check("closes by itself when told to", self.run("pgrep -x stepcraft")[0] != 0)
         self.stop_game()
 
@@ -367,10 +417,13 @@ class VM:
     def go(self):
         self.how = self.s["kind"]
         self.fetch()
-        self.kernel()
+        if self.name == "pi-os":
+            self.card()
+        else:
+            self.kernel()
         self.start()
         self.login()
-        time.sleep(60)
+        self.pause(60)
         self.shot("desktop")
         self.run("gsettings set org.gnome.desktop.session idle-delay 0; gsettings set org.cinnamon.desktop.session idle-delay 0; loginctl; systemctl --user show-environment | grep -E 'DISPLAY|XDG_CURRENT'")
         self.key("esc")

@@ -56,8 +56,10 @@ Shot "2-song"
 Start-Sleep 45
 $log = Get-Content "$config\logs\stepcraft.log" -Raw
 Copy-Item "$config\logs\stepcraft.log" "$Out\song.log"
-Check "finds its own songs" ($log -match "song scan: [1-9]\d* songs")
-Check "the MilkDrop visualizer runs" ($log -match "visualizer: projectM") ([regex]::Match($log, "visualizer: .*").Value)
+Check "finds its own songs" ($log -match " [1-9]\d* songs \(") ([regex]::Match($log, "\d+ songs \(").Value.Trim(" ("))
+Check "the visualizer's library loads" ($log -match "visualizer: projectM \d")
+# It needs OpenGL 3.3, which Windows has only with a graphics card's driver.
+Write-Host ([regex]::Match($log, "visualizer: projectM stopped.*").Value)
 Check "closes by itself when told to" (-not (Get-Process stepcraft -ErrorAction SilentlyContinue))
 Get-Process stepcraft -ErrorAction SilentlyContinue | Stop-Process -Force
 $p = Start-Process "$game\stepcraft.exe" "shortcuts" -Wait -PassThru
