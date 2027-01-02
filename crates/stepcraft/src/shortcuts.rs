@@ -6,8 +6,10 @@
 //!   embedded in `stepcraft.exe` (`stepcraft.exe,0`, see `build.rs`); an exe
 //!   built without it gets `brand/out/icons/StepStream.ico` copied next to
 //!   the config instead.
-//! * Linux and others: freedesktop `.desktop` files in the applications menu
-//!   (`$XDG_DATA_HOME/applications`) and on the desktop, with `Icon=` the
+//! * Linux and others: one freedesktop entry, `StepStream`, in the applications menu
+//!   (`$XDG_DATA_HOME/applications`) and on the desktop. It opens Unlocked and has the other
+//!   launchers in its right-click menu, like the .deb's and the Flatpak's. With a folder of their own
+//!   (`--dir`, for front ends) every launcher is a file. `Icon=` is the
 //!   app icon installed as a 256 px PNG next to the config
 //!   (`<config>/stepcraft.png`, from `brand/out/icons/StepStream-icon-1024.png`).
 
@@ -152,6 +154,15 @@ fn exec_quote(s: &str) -> String {
     out.replace('%', "%%")
 }
 
+fn exec_line(exe: &Path, args: &[String]) -> String {
+    let mut exec = exec_quote(&exe.to_string_lossy());
+    for a in args {
+        exec.push(' ');
+        exec.push_str(&exec_quote(a));
+    }
+    exec
+}
+
 /// A freedesktop `.desktop` entry for one launcher.
 pub fn desktop_entry(
     name: &str,
@@ -160,11 +171,7 @@ pub fn desktop_entry(
     args: &[String],
     icon: Option<&Path>,
 ) -> String {
-    let mut exec = exec_quote(&exe.to_string_lossy());
-    for a in args {
-        exec.push(' ');
-        exec.push_str(&exec_quote(a));
-    }
+    let exec = exec_line(exe, args);
     let mut s = format!(
         "[Desktop Entry]\nType=Application\nVersion=1.0\nName={name}\nComment={comment}\nExec={exec}\nTerminal=false\nCategories=Game;\n"
     );
@@ -172,6 +179,46 @@ pub fn desktop_entry(
         s.push_str(&format!("Icon={}\n", i.display()));
     }
     s
+}
+
+/// One entry for the applications menu: Unlocked, with the other launchers as its
+/// right-click menu. Seven entries that all start with "StepStream" are cut off to
+/// the same few letters there.
+fn menu_entry(exe: &Path, opts: &Options, icon: Option<&Path>) -> String {
+    let mut s = desktop_entry(
+        "StepStream",
+        "Dance game for dance pads, controllers and keyboards",
+        exe,
+        &launcher_args("--unlocked", opts),
+        icon,
+    );
+    let others = || LAUNCHERS.iter().filter(|l| l.2 != "--unlocked");
+    // The window's class, so that the running game keeps the icon.
+    s.push_str("StartupWMClass=stepcraft\nActions=");
+    for (_, stem, ..) in others() {
+        s.push_str(&format!("{stem};"));
+    }
+    s.push('\n');
+    for (name, stem, flag, _) in others() {
+        let exec = exec_line(exe, &launcher_args(flag, opts));
+        let name = name.trim_start_matches("StepStream ");
+        s.push_str(&format!(
+            "\n[Desktop Action {stem}]\nName={name}\nExec={exec}\n"
+        ));
+    }
+    s
+}
+
+/// Takes away the separate entries that versions before January 2027 made for this
+/// copy of the game.
+fn remove_old_entries(dir: &Path, exe: &Path) {
+    let ours = format!("Exec={}", exec_quote(&exe.to_string_lossy()));
+    for (_, stem, ..) in LAUNCHERS {
+        let p = dir.join(format!("{stem}.desktop"));
+        if std::fs::read_to_string(&p).is_ok_and(|t| t.contains(&ours)) {
+            let _ = std::fs::remove_file(&p);
+        }
+    }
 }
 
 fn launcher_args(flags: &str, opts: &Options) -> Vec<String> {
@@ -233,14 +280,18 @@ fn create_desktop_files(opts: &Options, cfg_dir: &Path, exe: &Path) -> Result<Ve
     let mut written = Vec::new();
     for dir in dirs {
         std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-        for (name, stem, flag, comment) in LAUNCHERS {
-            let text = desktop_entry(
-                name,
-                comment,
-                exe,
-                &launcher_args(flag, opts),
-                icon.as_deref(),
-            );
+        let mut files = Vec::new();
+        if opts.dir.is_some() {
+            for (name, stem, flag, comment) in LAUNCHERS {
+                let args = launcher_args(flag, opts);
+                let text = desktop_entry(name, comment, exe, &args, icon.as_deref());
+                files.push((stem, text));
+            }
+        } else {
+            remove_old_entries(&dir, exe);
+            files.push(("stepcraft", menu_entry(exe, opts, icon.as_deref())));
+        }
+        for (stem, text) in files {
             let p = dir.join(format!("{stem}.desktop"));
             std::fs::write(&p, text).with_context(|| format!("writing {}", p.display()))?;
             #[cfg(unix)]
@@ -368,6 +419,29 @@ mod tests {
         assert!(e.contains("Name=StepStream Locked\n"));
         assert!(e.contains("Icon=/x/stepcraft.png\n"));
         assert_eq!(exec_quote("a$b\"c%"), "\"a\\$b\\\"c%%\"");
+    }
+
+    #[test]
+    fn one_menu_entry_with_the_other_launchers() {
+        let exe = Path::new("/home/me/StepStream/stepcraft");
+        let e = menu_entry(exe, &Options::default(), None);
+        assert!(e.contains("\nName=StepStream\n"));
+        assert!(e.contains("Exec=\"/home/me/StepStream/stepcraft\" \"--unlocked\"\n"));
+        assert_eq!(e.matches("[Desktop Action ").count(), LAUNCHERS.len() - 1);
+        assert!(e.contains("[Desktop Action stepcraft-kiosk-1-pad]\nName=Kiosk 1 Pad\nExec=\"/home/me/StepStream/stepcraft\" \"--kiosk\" \"--pads=1\"\n"));
+        // The older, separate ones go, unless they belong to another copy of the game.
+        let dir = tempfile::tempdir().unwrap();
+        let old = |stem: &str| dir.path().join(format!("{stem}.desktop"));
+        let text = |exe| desktop_entry("StepStream Locked", "", Path::new(exe), &[], None);
+        std::fs::write(
+            old("stepcraft-locked"),
+            text("/home/me/StepStream/stepcraft"),
+        )
+        .unwrap();
+        std::fs::write(old("stepcraft-unlocked"), text("/other/stepcraft")).unwrap();
+        remove_old_entries(dir.path(), exe);
+        assert!(!old("stepcraft-locked").exists());
+        assert!(old("stepcraft-unlocked").exists());
     }
 
     #[test]

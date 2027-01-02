@@ -18,7 +18,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {system: steamos, runner: ubuntu-24.04}
+          - {system: mint27, runner: ubuntu-24.04}
+          - {system: mint22, runner: ubuntu-24.04}
+          - {system: debian-gnome, runner: ubuntu-24.04}
+          - {system: debian-kde, runner: ubuntu-24.04}
+          - {system: fedora, runner: ubuntu-24.04, files: dist}
+          - {system: fedora-kde, runner: ubuntu-24.04, files: dist}
+          - {system: steamos, runner: ubuntu-24.04, files: dist}
     name: ${{ matrix.system }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
@@ -30,6 +36,17 @@ jobs:
           case "$(uname -m)" in x86_64) q=qemu-system-x86 ;; *) q=qemu-system-arm ;; esac
           sudo apt-get install -qy --no-install-recommends $q ovmf tesseract-ocr tesseract-ocr-eng imagemagick cloud-guest-utils >/dev/null
           [ ! -e /dev/kvm ] || sudo chmod 666 /dev/kvm
+      # The newest release's game in this branch's Flatpak.
+      - name: Package the Flatpak
+        if: matrix.files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --pattern StepStream-linux-x64.zip --dir dist
+          sudo apt-get install -qy --no-install-recommends flatpak dbus-x11 >/dev/null
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub org.freedesktop.Platform//25.08 >/dev/null
+          packaging/linux/flatpak.sh dist/StepStream-linux-x64.zip
       - name: Install, start, play, remove
         run: python3 packaging/linux/test/vm.py ${{ matrix.system }} out ${{ matrix.files }}
       # Small pictures in the log, for reading it without the artifact.

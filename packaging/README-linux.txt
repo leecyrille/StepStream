@@ -28,8 +28,8 @@ Getting started
    cabinet closes it (Alt+F4 does), and it starts over when nobody plays.
    "1 Pad" opens on the songs, "2 Pad" offers Solo, Doubles and 2 players,
    "All Pads" every play mode.
-4. Optional: run "./stepcraft shortcuts" to add them to the applications menu
-   and the desktop.
+4. Optional: run "./stepcraft shortcuts" to add StepStream to the applications
+   menu and the desktop. Right-click it there for the other launchers.
 
 Keyboard: arrows or WASD to step, Enter = Start, Esc = Back. F11 = fullscreen.
 In a song: tap Start to pause, hold Start for 3 s to leave the song.

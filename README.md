@@ -638,8 +638,8 @@ stepcraft --kiosk --pads 1         # public cabinet: everyone plays as Guest, no
 stepcraft --profile C450           # straight to the song wheel with the C450 preset
 stepcraft --profile 1X --songs D:\Songs --windowed
 stepcraft --mode 2p --profile C450 --profile 1X   # 2 players, one preset each
-stepcraft shortcuts                # all the launchers as shortcuts
-stepcraft shortcuts --dir DIR      # ... written into DIR only (--no-desktop, --no-menu)
+stepcraft shortcuts                # shortcuts in the menu and on the desktop
+stepcraft shortcuts --dir DIR      # ... one for each launcher, into DIR only (--no-desktop, --no-menu)
 stepcraft gen-test-song DIR        # a few test songs (banners in several shapes)
 stepcraft --autoplay --profile C450 --screenshot-after 10 --screenshot-path shot.png --quit-after 12
 stepcraft export backup.stepcraft [--songs]
@@ -676,8 +676,8 @@ opens a console window for it.
 
 `stepcraft shortcuts` makes the launchers with the StepStream icon that run the game
 with `--locked`, `--unlocked` or `--kiosk`, some with `--pads` (plus `--config-dir` if you gave one): `.lnk` files on
-the desktop and in the Start menu on Windows (via PowerShell), `.desktop` files in
-the applications menu and on the desktop elsewhere.
+the desktop and in the Start menu on Windows (via PowerShell). On Linux it adds one StepStream to
+the applications menu and the desktop, with the other launchers in its right-click menu.
 
 Song folders come from `settings.machine.<platform>.library.song_roots` plus any
 `--songs`; add several (a Dropbox or Google Drive folder works like any other) with the folder

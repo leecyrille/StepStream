@@ -2521,8 +2521,11 @@ Release folders ship both ready to double-click, with no typed flags:
 icon), copies of one tiny launcher (`src/bin/stepcraft-launcher.rs`) that starts
 the game beside it with `--unlocked` when its file name says "unlocked", else
 `--locked`, passing other arguments on (on Linux it `exec`s the game). Updates
-replace them along with the game. `stepcraft shortcuts` still adds Start menu /
-applications menu and desktop entries pointing at `stepcraft --locked/--unlocked`.
+replace them along with the game. `stepcraft shortcuts` adds Start menu and desktop
+shortcuts on Windows, one for every launcher. On Linux it adds one entry, **StepStream**, to the
+applications menu and the desktop: it opens Unlocked and has the others in its right-click
+menu, like the .deb's. (Until January 2027 it made seven, which menus cut off to
+"StepStream K..."; running it again takes those away.) With `--dir` every launcher is a file.
 The in-game Unlocked screens replace the separate Tauri GUI; everything stays reachable
 from MCP too.
 
@@ -2567,7 +2570,7 @@ into guest mode for kiosk setup cabs", then "3 executables"). Full screen unless
   names with "kiosk" and "1 pad" or "2 pad" (neither: every play mode; "profiles" or
   "unlocked" without "kiosk": `--unlocked`). Batocera has
   `StepStream (Kiosk 1 Pad).sh` and so on, without `.keys` files so Hotkey + Start isn't set
-  up for them. `stepcraft shortcuts` adds shortcuts for every launcher.
+  up for them. `stepcraft shortcuts` has them too ("Locked and Unlocked launchers").
 
 ## Attract mode
 Lee, Dec 27: "we should have attract mode... after 5 minutes", "bias towards most played songs, to

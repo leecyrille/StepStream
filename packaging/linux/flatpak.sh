@@ -24,6 +24,35 @@ tree "$zip" "$app/files/stepstream" "$app/files" flatpak
 mkdir -p "$app/files/bin"
 ln -s ../stepstream/stepcraft "$app/files/bin/stepstream"
 
+# What a software store shows before installing the file: name, description and icon. flatpak
+# build-bundle puts these into the file's header when they are here (flatpak-builder would make them).
+info="$app/files/share/app-info"
+mkdir -p "$info/xmls"
+for n in 64 128; do
+  install -D -m 644 "packaging/linux/icons/$n.png" "$info/icons/flatpak/${n}x$n/$id.png"
+done
+python3 - "$app/files/share/metainfo/$id.metainfo.xml" "$id" "$runtime/x86_64/$branch" <<'PY' | gzip -n9 > "$info/xmls/$id.xml.gz"
+import sys
+import xml.etree.ElementTree as ET
+
+path, id, runtime = sys.argv[1:]
+app = ET.parse(path).getroot()
+for size in ("64", "128"):
+    icon = ET.SubElement(app, "icon", type="cached", width=size, height=size)
+    icon.text = f"{id}.png"
+categories = ET.SubElement(app, "categories")
+for name in ("Game", "ArcadeGame"):
+    ET.SubElement(categories, "category").text = name
+for image in app.iter("image"):
+    image.set("type", "source")
+bundle = ET.SubElement(app, "bundle", type="flatpak", runtime=runtime)
+bundle.text = f"app/{id}/x86_64/stable"
+store = ET.Element("components", version="0.16", origin=id)
+store.append(app)
+ET.indent(store)
+sys.stdout.write('<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(store, encoding="unicode") + "\n")
+PY
+
 # device=all: dance pads and encoders. The folders: song packs in the home folder, on
 # other drives and on network shares.
 flatpak build-finish "$app" --command=stepstream \

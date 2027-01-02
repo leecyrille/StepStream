@@ -143,14 +143,14 @@ install -m 644 {m}/boot/vmlinuz-linux-neptune* /tmp/vmlinuz
 install -m 644 $(ls {m}/boot/initramfs-linux-neptune*.img | grep -v fallback) /tmp/initrd
 umount {m}
 mount -o ro ${{L}}p2 {m}
-grep -m1 -E '^[[:space:]]*(steamenv_boot )?linux' {m}/EFI/steamos/grub.cfg
+grep vmlinuz {m}/EFI/steamos/grub.cfg || cat {m}/EFI/steamos/grub.cfg
 umount {m}
 losetup -d $L
 chmod 666 {img}
 """
         p = subprocess.run(["sudo", "bash", "-c", script], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         print(p.stdout[-4000:], flush=True)
-        args = re.search(r"^\s*(?:steamenv_boot )?linux\s+\S+\s+(.*)$", p.stdout, re.M)[1]
+        args = re.search(r"vmlinuz\S*\s+(.*)$", p.stdout, re.M)[1]
         keep = [w for w in args.split() if "$" not in w and w not in ("quiet", "splash")]
         self.append = " ".join(keep + ["console=tty0", "console=ttyS0,115200"])
         self.disk = img
@@ -300,14 +300,16 @@ chmod 666 {img}
         return f
 
     def words(self):
-        """The words on the screen, (text, x, y, half its width): read as dark on light, then the other way around."""
+        """The words on the screen, (text, x, y, half its width): once for each way of looking at it."""
         ppm = "/tmp/ocr.ppm"
         self.qmp("screendump", filename=ppm)
         time.sleep(0.3)
         images = []
-        for extra in ([], ["-negate"]):
+        # Red and blue alone: there the white on a blue or green button stands out.
+        for extra in (["-colorspace", "Gray"], ["-colorspace", "Gray", "-negate"],
+                      ["-channel", "R", "-separate", "-negate"], ["-channel", "B", "-separate", "-negate"]):
             found = []
-            sh("convert", ppm, "-colorspace", "Gray", *extra, "-resize", "250%", "-sharpen", "0x1", "/tmp/ocr.png")
+            sh("convert", ppm, *extra, "-resize", "250%", "-sharpen", "0x1", "/tmp/ocr.png")
             tsv = subprocess.run(["tesseract", "/tmp/ocr.png", "-", "--psm", "11", "tsv"], capture_output=True, text=True).stdout
             for r in csv.DictReader(io.StringIO(tsv), delimiter="\t", quoting=csv.QUOTE_NONE):
                 if (r["text"] or "").strip() and float(r["conf"]) > 30:

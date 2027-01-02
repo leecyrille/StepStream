@@ -181,10 +181,10 @@ pub enum Command {
     /// Download the visualizer's MilkDrop presets, unless there are some (the
     /// installers run it; the game does it by itself on its first start).
     GetPresets,
-    /// Create "StepStream Locked", "StepStream Unlocked", the one and two
-    /// pad ones and the "StepStream Kiosk" ones as shortcuts (Windows:
-    /// .lnk files on the desktop and in the Start menu; Linux and others:
-    /// .desktop files in the applications menu and on the desktop).
+    /// Windows: put "StepStream Locked", "StepStream Unlocked", the one and
+    /// two pad ones and the "StepStream Kiosk" ones on the desktop and in the
+    /// Start menu. Linux and others: put StepStream in the applications menu
+    /// and on the desktop, with the other launchers in its right-click menu.
     Shortcuts {
         /// Write the shortcuts into this folder only (instead of the
         /// desktop and the Start / applications menu).
