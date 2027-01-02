@@ -5,7 +5,7 @@ Run from the repository root: python tools/readme-charts/pi_compare.py
 The same numbers and style as stepstreamgame.com/benchmarks (src/benchmarks.js of the website): change both.
 Each game has a row for every kind of background. The whole bar is the average and the strong part is the 1% low.
 At the right is the RAM: how much less memory was free in the song than before the game started.
-The visualizer is projectM with presets installed (January 2, 2027), with 4 GB only so far. The few dark lines the game
+The visualizer is projectM with presets installed (January 2, 2027), which doesn't fit in 1 GB beside a song. The few dark lines the game
 draws without it aren't worth a result (Lee, Jan 2027).
 """
 from pathlib import Path
@@ -15,19 +15,20 @@ TOO_BIG = "N/A, test video didn't fit in memory"
 NO_SONG = "N/A, ran out of memory before a song"
 NOT_TRIED = "N/A, not tried, picture didn't run"
 NO_VISUALIZER = "N/A, has no visualizer"
+NO_ROOM = "N/A, not enough memory"
 # game: [(what is behind the arrows, (average fps, 1% low, MB of RAM) or why there is no result), ...], no frame limit, each game at its best
 ONE_GB = {
     "1080p": {
-        "StepStream": [("Picture", (159.8, 69.1, 190)), ("Video", (121.5, 43.0, 297))],
-        "OutFox": [("Picture", NO_SONG), ("Video", NOT_TRIED)],
-        "ITGmania": [("Picture", (63.6, 42.5, 202)), ("Video", (28.4, 21.3, 266))],
-        "StepMania": [("Picture", (60.3, 41.2, 216)), ("Video", NO_MEMORY)],
+        "StepStream": [("Picture", (159.8, 69.1, 190)), ("Video", (121.5, 43.0, 297)), ("Visualizer", NO_ROOM)],
+        "OutFox": [("Picture", NO_SONG), ("Video", NOT_TRIED), ("Visualizer", "N/A, none during songs")],
+        "ITGmania": [("Picture", (63.6, 42.5, 202)), ("Video", (28.4, 21.3, 266)), ("Visualizer", NO_VISUALIZER)],
+        "StepMania": [("Picture", (60.3, 41.2, 216)), ("Video", NO_MEMORY), ("Visualizer", NO_VISUALIZER)],
     },
     "720p": {
-        "StepStream": [("Picture", (296.3, 128.2, 153)), ("Video", (214.9, 56.1, 253))],
-        "OutFox": [("Picture", NO_SONG), ("Video", NOT_TRIED)],
-        "ITGmania": [("Picture", (109.8, 67.2, 130)), ("Video", (47.2, 26.7, 235))],
-        "StepMania": [("Picture", (93.1, 51.0, 128)), ("Video", NO_MEMORY)],
+        "StepStream": [("Picture", (296.3, 128.2, 153)), ("Video", (214.9, 56.1, 253)), ("Visualizer", NO_ROOM)],
+        "OutFox": [("Picture", NO_SONG), ("Video", NOT_TRIED), ("Visualizer", "N/A, none during songs")],
+        "ITGmania": [("Picture", (109.8, 67.2, 130)), ("Video", (47.2, 26.7, 235)), ("Visualizer", NO_VISUALIZER)],
+        "StepMania": [("Picture", (93.1, 51.0, 128)), ("Video", NO_MEMORY), ("Visualizer", NO_VISUALIZER)],
     },
 }
 FOUR_GB = {
