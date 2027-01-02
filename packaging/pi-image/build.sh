@@ -68,6 +68,11 @@ let_go() { for m in "${mounted[@]}"; do umount -l "$m" || true; done; mounted=()
 trap let_go EXIT
 for d in proc dev sys; do mount_in "$root" $d; done
 
+# The system knows where its packages came from, with the key at a place of its own.
+install -m 644 "$key" "$root/usr/share/keyrings/raspberrypi-build.gpg"
+sed "s#$key#/usr/share/keyrings/raspberrypi-build.gpg#" "$work/sources.list" >"$root/etc/apt/sources.list"
+rm -f "$root"/etc/apt/sources.list.d/*
+
 # ---- StepStream, and how the system starts it ----------------------------------
 cp "$deb" "$root/opt/stepstream.deb"
 run dpkg -i /opt/stepstream.deb
