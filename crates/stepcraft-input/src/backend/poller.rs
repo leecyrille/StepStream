@@ -102,7 +102,12 @@ impl Sleeper {
     fn listen(&mut self, on: bool) -> bool {
         #[cfg(windows)]
         if let Some(a) = &mut self.arrivals {
-            return a.listen(on);
+            let listening = a.listen(on);
+            if on && !listening {
+                log::warn!("controllers are read every millisecond: no Raw Input");
+                self.arrivals = None;
+            }
+            return listening;
         }
         let _ = on;
         false
