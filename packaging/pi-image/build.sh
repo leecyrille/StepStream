@@ -103,9 +103,10 @@ for unit in getty@tty1.service wpa_supplicant.service ksmbd.service systemd-netw
   ln -sf /dev/null "$root/etc/systemd/system/$unit"
 done
 
-# ---- controller drivers that Linux doesn't bring ---------------------------------------
-# From Debian's packages of them, built here for the Pi's kernel (docs/PI-IMAGE.md, "Controllers"):
-# xone for Microsoft's wireless dongle, xpadneo for Xbox controllers over Bluetooth.
+# ---- controller drivers that Linux doesn't bring ---------------------------------
+# Built here for the Pi's kernel from the sources in Debian's packages (docs/PI-IMAGE.md, "Controllers"): xone for
+# Microsoft's wireless dongle, xpadneo for Xbox controllers over Bluetooth.
+kernel=$(basename "$(ls -d "$root"/lib/modules/*-v8)")
 dev="$work/dev"
 let_go
 cp -a "$root" "$dev"
@@ -115,25 +116,29 @@ cp /etc/resolv.conf "$dev/etc/"
 forky="[signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] http://deb.debian.org/debian forky main"
 printf 'deb %s\ndeb-src %s\n' "$forky" "$forky" >"$dev/etc/apt/sources.list.d/forky.list"
 printf 'Package: *\nPin: release n=forky\nPin-Priority: 1\n' >"$dev/etc/apt/preferences.d/forky"
-kernel=$(basename "$(ls -d "$root"/lib/modules/*-v8)")
 chroot "$dev" apt-get update -q
 chroot "$dev" apt-get install -qy --no-install-recommends "linux-headers-$kernel" make binutils >/dev/null
 mkdir "$dev/opt/drivers"
-chroot "$dev" sh -c 'cd /opt/drivers && apt-get -q download xone-dkms/forky xpadneo-dkms/forky && for p in *.deb; do dpkg-deb -x "$p" .; done; ls *.deb'
-for src in "$dev"/opt/drivers/usr/src/*; do
-  echo "== building ${src##*/}"
-  find "$src" -type f | sed "s#$src/##" | tr '\n' ' '; cat "$src/dkms.conf"
-  m="/opt/drivers/usr/src/${src##*/}"
-  [ ! -e "$src/src/Makefile" ] || m="$m/src"
-  chroot "$dev" make -s -C "/lib/modules/$kernel/build" "M=$m" -j "$(nproc)" modules
+chroot "$dev" sh -c 'cd /opt/drivers && apt-get -q download xone-dkms/forky xpadneo-dkms/forky &&
+  for p in *.deb; do dpkg-deb -x "$p" .; dpkg-deb -f "$p" Package Version; done' | tee "$work/drivers.txt"
+new="$root/lib/modules/$kernel/updates"
+mkdir -p "$new"
+for src in "$dev"/opt/drivers/usr/src/xone-*/Kbuild "$dev"/opt/drivers/usr/src/hid-xpadneo-*/src/Makefile; do
+  src=$(dirname "$src")
+  echo "== building ${src#"$dev/opt/drivers/usr/src/"}"
+  chroot "$dev" make -s -C "/lib/modules/$kernel/build" "M=${src#"$dev"}" -j "$(nproc)" modules
+  cp "$src"/*.ko "$new/"
 done
-mkdir -p "$root/lib/modules/$kernel/updates"
-find "$dev/opt/drivers" -name '*.ko' -exec cp -v {} "$root/lib/modules/$kernel/updates/" \;
-find "$dev/opt/drivers" -name "*.rules" -exec cat {} +
-cat "$dev"/opt/drivers/usr/lib/modprobe.d/* "$dev"/opt/drivers/etc/modprobe.d/* 2>/dev/null || true
-for m in "$root/lib/modules/$kernel/updates"/*.ko; do echo "$m"; modinfo -F firmware "$m"; modinfo -F alias "$m"; done
-chroot "$dev" sh -c 'cd /opt && apt-get -q source --download-only xone-dkms && tar xf xone*.orig.tar.* && cat xone-*/install/firmware.sh xone-*/README.md' || true
-chroot "$dev" sh -c 'cd /opt && apt-get -q download bluez-test-tools && dpkg-deb -c bluez-test-tools*.deb; apt-cache policy bluez-firmware bluez firmware-realtek pi-bluetooth cabextract smbclient; apt-get install -s --no-install-recommends bluez bluez-firmware firmware-realtek cabextract smbclient | grep ^Inst; apt-cache show bluez bluez-firmware firmware-realtek smbclient cabextract | grep -E "^(Package|Installed-Size|Depends)"' || true
+# xone wants to take over cables too, and would put xpad out of work, which every Xbox 360 controller and
+# arcade encoder needs. So it only gets the dongle. Headsets would be sound cards that nobody asked for.
+rm "$new/xone_wired.ko" "$new/xone_gip_headset.ko"
+cp -R "$dev"/opt/drivers/usr/lib/udev/rules.d/*xpadneo* "$root/usr/lib/udev/rules.d/"
+run depmod -a "$kernel"
+for m in hid_xpadneo xone_dongle xone_gip_gamepad; do run modinfo -k "$kernel" "$m" | grep -E '^(filename|version|firmware|alias|depends)'; done
+chroot "$dev" sh -c 'cd /opt && apt-get -q source --download-only xone-dkms && tar xf xone*.orig.tar.* && cat xone-*/install/firmware.sh xone-*/install/* && grep -n -i "firmware" xone-*/README.md xone-*/transport/dongle.c' || true
+chroot "$dev" sh -c 'cd /opt && apt-get -q download bluez-test-tools && dpkg-deb -c bluez-test-tools*.deb' || true
+ls "$root"/usr/lib/firmware "$root"/usr/lib/firmware/brcm | tr '\n' ' '
+du -sm "$root"/usr/lib/firmware/* | sort -rn | head -20 || true
 let_go
 for d in proc dev sys; do mount_in "$root" $d; done
 
