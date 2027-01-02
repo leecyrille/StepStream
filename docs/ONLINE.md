@@ -81,8 +81,8 @@ to add friends."). Code: `screens/leaderboards.rs`, `online/lists.rs`.
 ### Versions of a level
 Every version of a level's steps has its own ranking, so a song with new steps is in the lists twice: same song, same
 level, other players. Where the server knows more than one, `/api/songs` and `/api/level` give each a `version`, and the
-game and the website show it: "version 20270101" in the rows and after the artist, and the day under the number on the
-level tiles. Otherwise `version` is empty and nothing is shown.
+game and the website show it: "version 20270101" after the artist, and the day with the level in the rows and on the
+level tiles, where a long player name can't push it out. Otherwise `version` is empty and nothing is shown.
 - The day is the one those steps were added (UTC): for our own packs the day they were published, for all others the
   day of the first play sent in. Two of one day also get the time: "20270101_0527".
 - The server stores the day per steps hash, and the import of our packs adds it for new steps.

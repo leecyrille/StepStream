@@ -233,8 +233,15 @@ impl LeaderboardsScreen {
             let level = format!("{} {}", l.name, l.meter);
             let ink = theme::difficulty_color(l.difficulty);
             text(frame, f.bold, &level, x, cy + 20.0, 23.0, ink, Align::Left);
-            let x = x + frame.measure_text(f.bold, &level, 23.0)[0] + 16.0;
-            let more = with_version(&about(song, self.sort), &l.version);
+            let mut x = x + frame.measure_text(f.bold, &level, 23.0)[0];
+            // Which version, before the name: a long name gets cut off, not this.
+            if !l.version.is_empty() {
+                let day = format!(" \u{b7} {}", l.version);
+                text(frame, f.medium, &day, x, cy + 20.0, 22.0, ink, Align::Left);
+                x += frame.measure_text(f.medium, &day, 22.0)[0];
+            }
+            let x = x + 16.0;
+            let more = about(song, self.sort);
             let more = theme::fit_text(frame, f.medium, &more, 22.0, room + r.x + 24.0 - x);
             text(
                 frame,
