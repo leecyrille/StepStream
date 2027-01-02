@@ -28,12 +28,13 @@ The card's settings can be changed at any time in `stepstream.txt`, on any compu
 | `pads` | `1`, `2` or `all` |
 | `sound` | `auto`, `hdmi`, `headphones`, `usb` |
 | `display` | `auto`, or a size such as `1920x1080` or `1280x720@120` |
+| `bluetooth` | `on`, or `off` for no Bluetooth |
 | `share_password` | shares the song folder as `\\stepstream\songs`, user name `stepstream` |
 | `ssh_password` | for testing |
 
 - **Settings of the game in a kiosk:** Alt+F4 on a keyboard opens the game with its Settings. Quit that, and the kiosk is back.
 - **Songs:** plug in a USB stick with song packs; it may stay in or come and go. Or set `share_password` and copy them
-  over the network. Or add a folder of another computer in Settings > Songs.
+  over the network. Or add a shared folder of another computer or a NAS in Settings > Songs (see "Network folders" in the spec).
 - **Switching off:** press the power button (below), or just cut the power, ten seconds or more after the last score or copied song: new files reach the card within a few seconds.
 - **Updates:** the game keeps itself up to date when the Pi is online.
 - **MilkDrop animations** aren't on the card, because their licences are unclear. The game downloads them once, when it is online.
@@ -62,14 +63,27 @@ properly, the next press switches it on.
 - Is there a board on the pins that uses pin 5, such as one for joysticks? Put a `#` before `dtoverlay=gpio-shutdown` in `config.txt` on the card.
 
 ### Controllers
-| Works, by cable | |
+| By cable | |
 |---|---|
-| XInput | Xbox 360, One and Series controllers, arcade encoders in XInput mode, the wireless receiver of the Xbox 360 |
-| DirectInput and plain USB | dance pads such as the L-TEK, encoders, gamepads, keyboards, mice, trackballs |
+| XInput | Xbox 360, One and Series controllers, arcade encoders in XInput mode |
+| DirectInput and plain USB | dance pads such as the L-TEK, encoders, gamepads and their own little receivers, keyboards, mice, trackballs |
 | PlayStation, Nintendo | PS3, PS4, PS5 and Switch Pro |
 
-**Doesn't work:** Bluetooth controllers (no pairing software on the card, and no screen for it in the game) and the wireless dongle for Xbox One and
-Series controllers (Linux has no driver of its own for it, and the separate one needs a file from Microsoft that we can't pass on).
+| Wireless | |
+|---|---|
+| Bluetooth | Xbox One (the newer ones with Bluetooth) and Series, PS4, PS5, Switch Pro, 8BitDo and others that say they are game controllers |
+| Microsoft's wireless dongle for Xbox One and Series | plug it in with the Pi online once (below), press the button on the dongle, then the small button on the controller |
+| The wireless receiver of the Xbox 360 | plug it in |
+
+- **Pairing a Bluetooth controller:** put it into pairing mode in the first three minutes after the Pi is switched on. It pairs by itself,
+  also in a kiosk, and the Pi remembers it. Or any time: Settings > Controllers & mice > Bluetooth controller > Add, where it can be removed too
+  (in versions of the game after January 2, 2027). Xbox: hold the small button beside the cable socket until the logo blinks fast. PlayStation: hold Share
+  (or Create) and the PS button. Switch: hold the small button on top.
+- Where strangers could pair theirs: `bluetooth=off` in `stepstream.txt`.
+- **Microsoft's dongle** needs a file from Microsoft that we may not pass on. The Pi fetches it from Microsoft's Windows Update by itself, the
+  first time the dongle is in and the Pi is online, and keeps it. Microsoft's terms of use count for it.
+- A cable is still the best for timing. A PS3 controller works by cable only.
+
 The drivers are in the image; no controller has been tried on a real Pi with it yet.
 
 ## How it is made
@@ -107,6 +121,10 @@ Why not something else:
   stretch the picture and a 4K TV doesn't end up at 30 Hz.
 - **Power button:** `dtoverlay=gpio-shutdown` in `config.txt` makes it a power key, and systemd's `logind` switches off on that key. GPIO 3 is the
   only pin that also wakes a Pi 4 that is off; the Pi's own start program does that (`WAKE_ON_GPIO`, on by default).
+- **Controllers:** Raspberry Pi's kernel has nearly every driver. `build.sh` builds two more from Debian's source packages: `xpadneo`
+  (Xbox over Bluetooth) and `xone`, of which only the part for Microsoft's dongle is used: with all of it, `xpad` would have to go, and with it
+  the Xbox 360 controllers and arcade encoders. `usr/lib/stepstream/bluetooth` does the pairing with `bluetoothctl`, for the system and for the
+  game's Settings (`crates/stepcraft/src/bluetooth.rs`), and takes only what calls itself a game controller, never a keyboard.
 - Sound goes straight to ALSA's `default`, which `setup` points at the right socket.
 - **Memory:** 128 MB set aside for the display instead of half of a 1 GB Pi, 16 MB for the firmware instead of 76, packed
   swap in memory (zram), no desktop, no sound server. MilkDrop fits into 1 GB that way:

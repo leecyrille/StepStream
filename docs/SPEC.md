@@ -106,6 +106,9 @@ work"). Every pad, controller and the keyboard play as P1, whatever player they 
 - Doubles: the same in the menus. In a song the mapping slot says left or right pad, so the arrows
   of P3 and P4 do nothing, but every device's Start and Back work.
 - Results still go to the side of the device with most of the presses ("Two sides").
+**Bluetooth** (`crates/stepcraft/src/bluetooth.rs`): only on our own card for the Raspberry Pi, which has no desktop to pair a controller
+with. Settings > Controllers & mice then has "Bluetooth controller: Add", which looks for 60 seconds, and a row for each paired one with
+Remove. The card's own program does the work (docs/PI-IMAGE.md); where it isn't there, nothing is shown.
 **New controller** (`crates/stepcraft/src/newpad.rs`): a pad or joystick with no bindings, and that
 SDL doesn't know as a gamepad, only has numbered buttons. The first press on it in a menu (not in
 Settings or a kiosk) opens a card that asks for Left, Down, Up, Right, Start and Back. A button is
