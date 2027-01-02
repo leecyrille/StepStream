@@ -57,7 +57,7 @@ pub use notefield::{
     HOLD_COLOR, ROLL_COLOR,
 };
 pub use renderer::{
-    mip_count, mip_size, BackendChoice, Frame, FrameStats, RenderConfig, Renderer, Vsync,
+    mip_count, mip_size, BackendChoice, FadeTo, Frame, FrameStats, RenderConfig, Renderer, Vsync,
 };
 pub use scene::{Scene, ScenePart};
 pub use shapes::{

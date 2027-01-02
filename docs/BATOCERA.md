@@ -25,7 +25,8 @@ StepStream writes is under `/userdata`, so Batocera upgrades keep it.
 - **aarch64**: tested on a **Raspberry Pi 4** (4 GB, overclocked, Batocera 43.1). It holds
   60 fps, and 120 on a 120 Hz display, at 1280x720, which is how StepStream
   starts there: see [Raspberry Pi 4: 60 and 120 fps](../README.md#raspberry-pi-4-60-and-120-fps).
-  The projectM (MilkDrop) visualizer runs there too, at a smaller size. Other boards (Raspberry Pi 5, Rockchip, etc.) are untested; they
+  The projectM (MilkDrop) visualizer runs there too, at a smaller size. With 1 GB of memory,
+  StepStream closes Batocera's menu while you play to make room for it, and brings it back when you quit. Other boards (Raspberry Pi 5, Rockchip, etc.) are untested; they
   need working Vulkan or OpenGL ES 3.
 - A dance pad, a controller or a keyboard.
 
