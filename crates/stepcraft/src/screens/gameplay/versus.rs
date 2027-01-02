@@ -119,7 +119,7 @@ impl GameplayScreen {
                 "EXPECTED",
                 players.map(|p| {
                     let expected = p.expected(self.music_rate);
-                    expected.map_or_else(none, |e| crate::scoring::about(e))
+                    expected.map_or_else(none, crate::scoring::about)
                 }),
             ));
         }
