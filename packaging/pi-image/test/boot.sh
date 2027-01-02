@@ -143,9 +143,10 @@ P
 echo "== a pretend Bluetooth controller"
 # Two made-up radios in the same air: one is the Pi's, the other says it is a gamepad and lets itself be found.
 on_pi 'cat >/tmp/btvirt && chmod +x /tmp/btvirt' <"$t/btvirt" || true
+on_pi 'cat >/tmp/hci_vhci.ko' <"$t/hci_vhci.ko" || true
 on_pi bash -s <<'P' 2>&1 | tee "$t/bluetooth.txt" || true
 systemctl stop stepstream-bluetooth
-modprobe -v hci_vhci; dmesg | grep -i 'vhci\|hci_' | tail -n 5
+insmod /tmp/hci_vhci.ko
 systemd-run -q --unit=btvirt /tmp/btvirt -l2
 sleep 8
 ls -l /sys/class/bluetooth /dev/vhci
@@ -154,7 +155,7 @@ ldd /tmp/btvirt | grep -i "not found"
 bluetoothctl list </dev/null
 pad=$(bluetoothctl list </dev/null | grep -v '\[default\]' | sed -n 's/.*Controller \([0-9A-F:]*\).*/\1/p' | head -n 1)
 echo "the pad is $pad"
-{ printf '%s\n' "select $pad" "system-alias Test Pad" "discoverable on" "pairable on"; sleep 90; echo quit; } | bluetoothctl --agent NoInputNoOutput >/tmp/pad.log 2>&1 &
+{ printf '%s\n' "select $pad" 'system-alias "Test Pad"' "discoverable on" "pairable on"; sleep 90; echo quit; } | bluetoothctl --agent NoInputNoOutput >/tmp/pad.log 2>&1 &
 sleep 4
 for i in 0 1; do timeout 5 btmgmt --index $i info </dev/null | grep -E 'addr|class|name'; done
 n=$(grep -il "$pad" /sys/class/bluetooth/hci*/address 2>/dev/null | sed 's/.*hci\([0-9]*\).*/\1/')
