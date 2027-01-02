@@ -2135,15 +2135,19 @@ Lee, Dec 28, 2026: "we can suggest setting it to visualizer only automatically i
   by what Linux calls available (Dec 2026). In the game's way of counting, a song opened with 84 to 137 MB there, and
   its video took 31 of them at most, because FFmpeg's memory may come from the part for the display. So 65 MB are enough
   to start one: with the first limit of 130, only 4 of 13 songs in a row kept their video.
-- projectM on Linux with under 1.5 GB only where 450 MB are available as the game starts (`memory::fits_milkdrop`,
+- projectM on Linux with under 1.5 GB only where 400 MB are free as the game starts (`memory::fits_milkdrop`,
   `Visualizer::no_room`). Without that, songs show their own picture or video, menus the built-in lines, and presets aren't
   downloaded; Settings > Display "Visualizer" says so. It can't be started for the menus alone, because its memory doesn't
   come back. The standalone visualizer and the benchmark may still use it. `STEPCRAFT_MEMORY_MB=2048` in the game's
   environment lifts the rule. Measured on a Raspberry Pi 4 limited to 1 GB (January 2, 2027):
   - Beside Batocera's menu about 300 MB are available. At 1080p all five songs ran out of memory, and one with a picture,
     behind which projectM sleeps. At 720p three of five ran out. Linux ended Batocera's menu three times.
-  - With the menu suspended about 620 are. All three songs at 1080p and all three at 720p played, as fast as with 4 GB (102
-    and 148 fps on average, 1% low 33 and 43), with 290 MB left at the lowest.
+  - With the menu suspended about 620 are. With 128 MB instead of Batocera's 512 set aside for the display
+    (`dtoverlay=vc4-kms-v3d-pi4,cma-128`), all three songs at 1080p and all three at 720p played, as fast as with 4 GB (102
+    and 148 fps on average, 1% low 33 and 43), and so did five minutes of songs in a row, each with the visualizer and with videos.
+  - projectM's pictures can't use the part for the display. So the game counts what is free without it: 530 MB there at the
+    start, of which songs took at most 340. The rule asks for 400. With Batocera's 512 MB for the display it hasn't been
+    tried on a 1 GB start yet; an imitation with 120 MB free in this way ran out of memory.
   - Limited to 2 GB it fits beside the menu, with 1 GB to spare, and is as fast as with 4 GB.
 - So on Batocera with under 1.5 GB, the launcher suspends the menu while StepStream runs: see "Linux and Batocera packages".
 - On a computer with under 1.5 GB, parts of the program that are used after its start stay in memory

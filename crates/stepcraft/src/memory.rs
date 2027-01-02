@@ -20,7 +20,7 @@ use crate::offer::Words;
 /// had one: after loading a song, some 110 MB that nothing used (Dec 2026).
 /// Windows gives big blocks back by itself.
 pub fn keep_little() {
-    let _ = available_at_start();
+    let _ = free_at_start();
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     {
         const MB: libc::c_int = 1 << 20;
@@ -145,26 +145,24 @@ const LITTLE_MB: u64 = if cfg!(windows) { 2560 } else { 1536 };
 /// hasn't been measured, so there one with 2 GB is asked.
 const ASK_MB: u64 = if cfg!(windows) { 2560 } else { 800 };
 
-/// What projectM (MilkDrop) needs on a computer with little memory, MB
-/// available as the game starts. A Raspberry Pi 4 limited to 1 GB has about
-/// 300 beside Batocera's menu, where songs ran out, and 620 without it, where
-/// 290 were left in a song at 1080p (January 2027).
-const MILKDROP_MB: u64 = 450;
+/// What projectM (MilkDrop) needs on a computer with little memory, MB free
+/// as the game starts, counted like [`free_mb`]. Measured on a Raspberry Pi 4
+/// limited to 1 GB (January 2027): beside Batocera's menu there are at most
+/// 300, and songs ran out. Without the menu, and with 128 MB for the display,
+/// there were 530, and songs at 1080p took at most 340 of them.
+const MILKDROP_MB: u64 = 400;
 
 /// Whether projectM (MilkDrop) fits beside a song, from the memory of the
-/// computer and what was available as the game started, both in MB. Not
-/// measured on Windows.
-pub fn fits_milkdrop(total_mb: Option<u64>, available_mb: Option<u64>) -> bool {
-    cfg!(windows) || !is_little(total_mb) || available_mb.is_some_and(|mb| mb >= MILKDROP_MB)
+/// computer and what was free as the game started, both in MB. Not measured on
+/// Windows.
+pub fn fits_milkdrop(total_mb: Option<u64>, start_mb: Option<u64>) -> bool {
+    cfg!(windows) || !is_little(total_mb) || start_mb.is_some_and(|mb| mb >= MILKDROP_MB)
 }
 
-/// What programs could still get as the game started, MB, by what Linux says.
-pub fn available_at_start() -> Option<u64> {
+/// What was free as the game started, MB. Nothing on Windows.
+pub fn free_at_start() -> Option<u64> {
     static MB: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
-    *MB.get_or_init(|| {
-        let text = std::fs::read_to_string("/proc/meminfo").ok()?;
-        parse_mb(&text, "MemAvailable:")
-    })
+    *MB.get_or_init(free_mb)
 }
 
 /// Where the answer is kept, in the config folder.
@@ -196,14 +194,14 @@ fn sold_gb(mb: u64) -> u64 {
 pub fn due(
     store: &ConfigStore,
     total_mb: Option<u64>,
-    available_mb: Option<u64>,
+    start_mb: Option<u64>,
     can_play_videos: bool,
 ) -> Option<u64> {
     let mb = total_mb.filter(|mb| *mb > 0 && *mb < ASK_MB)?;
     let videos = store.settings().video.song_background != SongBackground::VisualizerOnly
         && store.machine().video.quality == Quality::High
         && can_play_videos;
-    if !videos || !fits_milkdrop(total_mb, available_mb) {
+    if !videos || !fits_milkdrop(total_mb, start_mb) {
         return None;
     }
     let gb = sold_gb(mb);
@@ -377,12 +375,7 @@ fn system_mb() -> Option<u64> {
 
 #[cfg_attr(windows, allow(dead_code))]
 fn parse_meminfo(text: &str) -> Option<u64> {
-    parse_mb(text, "MemTotal:")
-}
-
-/// One line of `/proc/meminfo`, in MB.
-fn parse_mb(text: &str, name: &str) -> Option<u64> {
-    let rest = text.lines().find_map(|l| l.strip_prefix(name))?;
+    let rest = text.lines().find_map(|l| l.strip_prefix("MemTotal:"))?;
     let kb: u64 = rest.split_whitespace().next()?.parse().ok()?;
     Some(kb / 1024)
 }
@@ -484,14 +477,16 @@ Anonymous:             0 kB
 
     #[test]
     fn milkdrop_needs_room_as_the_game_starts() {
-        // A Raspberry Pi with 1 GB: beside Batocera's menu, and without it.
+        // A Raspberry Pi with 1 GB: beside Batocera's menu, without it, and
+        // without it where most of what is free is kept for the display.
         assert_eq!(fits_milkdrop(Some(906), Some(305)), cfg!(windows));
-        assert!(fits_milkdrop(Some(906), Some(617)));
+        assert!(fits_milkdrop(Some(906), Some(532)));
+        assert_eq!(fits_milkdrop(Some(906), Some(118)), cfg!(windows));
         assert_eq!(fits_milkdrop(Some(906), None), cfg!(windows));
         assert!(fits_milkdrop(Some(1900), Some(300)));
         assert!(fits_milkdrop(None, None));
         #[cfg(target_os = "linux")]
-        assert!(available_at_start().is_some_and(|mb| mb > 0));
+        assert!(free_at_start().is_some_and(|mb| mb > 0));
     }
 
     #[test]
