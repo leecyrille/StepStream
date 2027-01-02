@@ -38,7 +38,7 @@ if [ "$what" = pi ]; then
     -drive "file=$disk,if=sd,format=raw" -display none -serial "file:$t/pi.log" -serial "file:$t/pi-2.log" -monitor none || true
   cat "$t/pi-2.log" >>"$t/pi.log"
   echo "== how the start went"
-  grep -aE "Run /init|stepstream: |EXT4-fs|Started stepstream.service|Failed to start|setup\[|KMS device" "$t/pi.log" | head -n 40
+  grep -aE "Run /init|stepstream: |EXT4-fs|Started stepstream.service|Failed to start|setup\[|KMS device" "$t/pi.log" -m 40
   grep -aq "first start: using the rest of the card" "$t/pi.log"
   exit
 fi
