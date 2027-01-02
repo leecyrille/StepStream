@@ -1,0 +1,49 @@
+# The released zip on a Windows that never had StepStream (packaging/windows/first-start.ps1).
+# Not part of the checks: it tests what is already released. By hand, or when the test itself changes.
+name: First start on Windows
+
+on:
+  push:
+    branches: ["claude/**"]
+    paths: ["packaging/windows/**", ".github/workflows/windows-first-start.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  start:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows Server 2025, and Windows 11 on an Arm processor.
+        system: [windows-2025, windows-11-arm]
+    name: ${{ matrix.system }}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack, start, play
+        shell: pwsh
+        run: packaging/windows/first-start.ps1 out
+      - name: Pictures
+        if: always()
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          foreach ($f in Get-ChildItem out\*.png) {
+            $a = [Drawing.Image]::FromFile($f.FullName)
+            $b = New-Object Drawing.Bitmap $a, 900, ([int](900 * $a.Height / $a.Width))
+            $m = New-Object IO.MemoryStream
+            $b.Save($m, [Drawing.Imaging.ImageFormat]::Jpeg)
+            "##[group]picture $($f.Name)"
+            [Convert]::ToBase64String($m.ToArray()) -replace '(.{200})', "`$1`n"
+            "##[endgroup]"
+          }
+          foreach ($f in Get-ChildItem out\*.log) { "##[group]$($f.Name)"; Get-Content $f -Tail 120; "##[endgroup]" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: first-start-${{ matrix.system }}
+          path: out
+          retention-days: 14
