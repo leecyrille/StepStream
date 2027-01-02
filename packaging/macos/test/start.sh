@@ -42,7 +42,7 @@ play() {
   local name=$1; shift
   echo "::group::$name"
   step "$*"
-  STEPCRAFT_HOME="$RUNNER_TEMP/home-$name" limit 90 \
+  RUST_LOG=info,symphonia=warn,stepcraft=debug STEPCRAFT_HOME="$RUNNER_TEMP/home-$name" limit 90 \
     "$game" "$@" > "$out/$name.out.txt" 2>&1
   step "ended with $?"
   cp "$RUNNER_TEMP/home-$name/logs/stepcraft.log" "$out/$name.log"
@@ -54,11 +54,13 @@ play menu --unlocked --windowed --screenshot-after 6 --screenshot-path "$out/men
 [[ -s "$out/menu.png" ]] || fail "no picture of the menu"
 
 limit 30 "$game" gen-test-song "$RUNNER_TEMP/test-songs"
-play song --windowed --autoplay --screenshot-after 25 --screenshot-path "$out/song.png" \
+guest=(--autoplay --show-all --from-sample --profile Guest)
+play song --windowed "${guest[@]}" --screenshot-after 25 --screenshot-path "$out/song.png" \
   --frame-log "$out/song-frames.txt" --quit-after 35
 [[ -s "$out/song.png" ]] || fail "no picture of a song"
+grep -q "song opened" "$out/song.log" || fail "no song played"
 
-play full --autoplay --screenshot-after 25 --screenshot-path "$out/full.png" --quit-after 30 &
+play full "${guest[@]}" --screenshot-after 25 --screenshot-path "$out/full.png" --quit-after 30 &
 sleep 20
 limit 15 screencapture -x "$out/full-screen.png"
 wait
@@ -76,18 +78,21 @@ echo "::endgroup::"
 echo "::group::A song with MilkDrop behind it"
 STEPCRAFT_HOME="$RUNNER_TEMP/home-milkdrop" limit 120 "$game" get-presets | tail -3
 echo "::endgroup::"
-play milkdrop --windowed --autoplay --screenshot-after 30 --screenshot-path "$out/milkdrop-song.png" --quit-after 33
+play milkdrop --windowed "${guest[@]}" --screenshot-after 30 --screenshot-path "$out/milkdrop-song.png" --quit-after 33
 
 echo "::group::A made-up dance pad"
 tools=parts/macos-programs-$(uname -m)
 chmod +x "$tools"/*
 if clang -framework IOKit -framework CoreFoundation "$here/fake-pad.c" -o "$RUNNER_TEMP/fake-pad"; then
+  # Newer systems want this entitlement, and believe it only with their protection off.
+  csrutil status
+  codesign --force --sign - --entitlements "$here/fake-pad.entitlements" "$RUNNER_TEMP/fake-pad"
   sudo perl -e 'alarm 30; exec @ARGV' "$RUNNER_TEMP/fake-pad" 8 > "$out/pad-probe.txt" 2>&1 &
   sleep 2
   limit 4 "$tools/stepcraft-input-probe" --raw > "$out/probe.txt" 2>&1
   wait
   head -5 "$out/pad-probe.txt"; head -30 "$out/probe.txt"
-  for how in frame own-thread; do
+  grep -q connected "$out/pad-probe.txt" && for how in frame own-thread; do
     sudo perl -e 'alarm 30; exec @ARGV' "$RUNNER_TEMP/fake-pad" 24 > "$out/pad-$how.txt" 2>&1 &
     sleep 2
     limit 30 "$tools/press_times" 20 ${how#frame} > "$out/presses-$how.txt" 2>&1
@@ -103,6 +108,16 @@ limit 15 open "$app"
 sleep 12
 limit 15 screencapture -x "$out/downloaded.png"
 pgrep -fl stepcraft || echo "the game isn't running"
+pkill stepcraft
+# As if the player had allowed it.
+xattr -dr com.apple.quarantine "$app"
+limit 15 open "$app"
+sleep 12
+# A real key press: Return is Start.
+limit 15 osascript -e 'tell application "System Events" to key code 36' || echo "no key presses here"
+sleep 4
+limit 15 screencapture -x "$out/allowed.png"
+pgrep -fl stepcraft || fail "a double-click doesn't start it"
 pkill stepcraft
 echo "::endgroup::"
 ls -l "$out"
