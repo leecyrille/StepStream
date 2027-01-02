@@ -35,6 +35,41 @@ use super::quality::{self, CostModel, Measured, Plan, Res, Treatment};
 use super::tint::{Sampler, Tint};
 /// projectM frames per second.
 const FPS: u32 = 60;
+
+/// Other numbers to try on a slow machine, without building again:
+/// `STEPCRAFT_VISUALIZER_TRY="640x360 30 32x24"` is the size, frames a second
+/// and mesh (`-` leaves one as it is). For measuring; players have settings.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Trial {
+    size: Option<[u32; 2]>,
+    fps: Option<u32>,
+    mesh: Option<[u32; 2]>,
+}
+
+impl Trial {
+    fn from_env() -> Self {
+        std::env::var("STEPCRAFT_VISUALIZER_TRY")
+            .map(|v| Self::parse(&v))
+            .unwrap_or_default()
+    }
+
+    fn parse(text: &str) -> Self {
+        let pair = |t: &str, least: u32| {
+            let (w, h) = t.split_once('x')?;
+            let (w, h) = (w.parse().ok()?, h.parse().ok()?);
+            (w >= least && h >= least).then_some([w, h])
+        };
+        let mut parts = text.split_whitespace();
+        Trial {
+            size: parts.next().and_then(|t| pair(t, 16)),
+            fps: parts
+                .next()
+                .and_then(|t| t.parse().ok())
+                .filter(|f| (1..=240).contains(f)),
+            mesh: parts.next().and_then(|t| pair(t, 8)),
+        }
+    }
+}
 /// Pixel buffers in flight.
 const PBOS: usize = 3;
 /// Seconds of nothing but black frames after which projectM is given up.
@@ -508,14 +543,22 @@ fn run_inner(
     } else {
         [pw.max(16) as u32, ph.max(16) as u32]
     };
+    let trial = Trial::from_env();
     let fit = |res: Res| {
-        let [w, h] = res.size();
+        let [w, h] = trial.size.unwrap_or(res.size());
         [w.min(room[0]), h.min(room[1])]
     };
     let mut size = fit(Res::P540);
 
-    let pm = projectm::Instance::new(&api, size, FPS as i32)
+    let fps = trial.fps.unwrap_or(FPS);
+    let pm = projectm::Instance::new(&api, size, fps as i32)
         .ok_or_else(|| "projectm_create failed".to_string())?;
+    if let Some(mesh) = trial.mesh {
+        pm.set_mesh(mesh);
+    }
+    if trial != Trial::default() {
+        log::info!("visualizer: trying {trial:?}");
+    }
 
     // Quality: costs measured here before, the shipped reference table and
     // this machine's factors (see `quality` for the rules).
@@ -576,7 +619,7 @@ fn run_inner(
     // When the last scan found nothing: look again now and then.
     let mut empty_since: Option<Instant> = None;
     let mut pcm = Vec::with_capacity(stepcraft_audio::PCM_RING);
-    let mut pace = Pace::new(Duration::from_secs_f64(1.0 / f64::from(FPS)));
+    let mut pace = Pace::new(Duration::from_secs_f64(1.0 / f64::from(fps)));
     let mut was_active = false;
     let mut asleep: Option<Instant> = None;
     let mut resting = false;
@@ -1083,7 +1126,7 @@ fn run_inner(
         if got && !lit && !waiting {
             lit = shown;
             black_frames += 1;
-            if !lit && black_frames > BLACK_LIMIT * FPS {
+            if !lit && black_frames > BLACK_LIMIT * fps {
                 if !own_canvas && !draws_hidden(&gl) {
                     return Err(format!(
                         "projectM drew only black for {BLACK_LIMIT} s (the OpenGL driver doesn't \
@@ -1395,6 +1438,20 @@ impl Readback {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numbers_to_try_are_read() {
+        let all = Trial::parse("640x360 30 32x24");
+        assert_eq!(all.size, Some([640, 360]));
+        assert_eq!(all.fps, Some(30));
+        assert_eq!(all.mesh, Some([32, 24]));
+        let mesh = Trial::parse("- - 24x16");
+        assert_eq!(
+            (mesh.size, mesh.fps, mesh.mesh),
+            (None, None, Some([24, 16]))
+        );
+        assert_eq!(Trial::parse("0x0 0 x"), Trial::default());
+    }
 
     #[test]
     fn what_a_preset_asks_for_ends_with_it() {

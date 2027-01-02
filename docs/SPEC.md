@@ -1786,8 +1786,15 @@ How it works (`crates/stepcraft/src/visualizer/`):
   Linux; `STEPCRAFT_PROJECTM=<file>` overrides the path. projectM 4.2 finds
   OpenGL by itself; a 4.1 DLL that a user puts there reaches it through GLEW, and
   then StepStream calls `glewInit` of the `glew32.dll` it loaded on the render thread.
-- projectM draws with OpenGL; the renderer is wgpu. A hidden SDL OpenGL 3.3 core
-  window and context are made on the main thread and handed to a `projectM` thread
+- projectM is built for OpenGL 3.3 core, and for OpenGL ES 3.0 in our arm64 Linux packages (`ENABLE_GLES`): a
+  Raspberry Pi 4 offers desktop OpenGL only up to 3.1, but all of ES 3. A library can't say which it is, so the game
+  tells by how its shaders begin (`GlKind::of`) and asks for that kind of context. Drivers may answer timer queries
+  on ES with nothing (the Pi's says 0), so there the GPU time comes from the kernel's count for this context in
+  `/proc/self/fdinfo` (`drm_clock.rs`), as an average over ten frames.
+- `STEPCRAFT_VISUALIZER_TRY="640x360 30 32x24"` tries a size, frames a second and mesh without a new build (`-`
+  leaves one as it is). For measuring only.
+- projectM draws with OpenGL; the renderer is wgpu. A hidden SDL window and context of that kind are made on the
+  main thread and handed to a `projectM` thread
   that renders at the quality plan's size (see "Visualizer quality" below) into the
   window's back buffer, reads it back
   asynchronously (a ring of pixel buffer objects with fences, so no thread waits on

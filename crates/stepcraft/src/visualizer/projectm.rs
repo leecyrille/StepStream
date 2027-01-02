@@ -342,6 +342,12 @@ impl<'a> Instance<'a> {
         unsafe { (self.api.pcm_add_float)(self.handle, tail.as_ptr(), take as u32, STEREO) };
     }
 
+    /// How many points the picture is bent at: fewer cost the processor less.
+    pub fn set_mesh(&self, [w, h]: [u32; 2]) {
+        // SAFETY: valid handle.
+        unsafe { (self.api.set_mesh_size)(self.handle, w as usize, h as usize) };
+    }
+
     /// Changes the render size (projectM rebuilds its buffers).
     pub fn set_size(&self, size: [u32; 2]) {
         // SAFETY: plain C call.
@@ -375,6 +381,18 @@ impl Drop for Instance<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A library says by its shaders which OpenGL it is for.
+    #[test]
+    fn the_kind_of_opengl_is_read_from_the_library() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = dir.path().join("lib.so");
+        std::fs::write(&lib, [b"\x7fELF..", ES_SHADER, b"\0.."].concat()).unwrap();
+        assert_eq!(GlKind::of(&lib), GlKind::Es);
+        std::fs::write(&lib, b"\x7fELF..#version 330\0").unwrap();
+        assert_eq!(GlKind::of(&lib), GlKind::Desktop);
+        assert_eq!(GlKind::of(&dir.path().join("none")), GlKind::Desktop);
+    }
 
     /// With `STEPCRAFT_PROJECTM` pointing at a real projectM 4 library,
     /// every function resolves (skipped otherwise).
