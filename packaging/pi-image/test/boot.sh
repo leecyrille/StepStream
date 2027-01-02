@@ -129,30 +129,23 @@ echo "== the song folder over the network"
 echo "from the network" >"$t/hello.txt"
 smbclient //127.0.0.1/songs -p 4450 -U stepstream%arrows -c "put $t/hello.txt hello.txt; ls" || echo "no network share"
 echo "== songs from a shared folder of another computer"
+on_pi 'tar xz -C /usr' <"$t/modules.tgz" || true
 {
   pi_game network smb://10.0.2.2 || true
   pi_game network smb://10.0.2.2/songs || true
   pi_game network smb://10.0.2.2/locked || echo "no way in without the password"
   echo "let me in" | pi_game network smb://10.0.2.2/locked --sign-in dancer || true
 } 2>&1 | tee "$t/nas.txt"
-smbclient //127.0.0.1/songs -N -c ls || true
 on_pi bash -s <<'P' 2>&1 | cut -c1-200 || true
 grep -E '^(cifs|cmac|hmac|sha|md5|aes|ccm|gcm|ctr|ecb|nls|dns|hci|bluetooth)' /proc/modules | cut -d' ' -f1 | tr '\n' ' '
 dmesg | grep -i cifs | tail -n 12
-echo 7 >/proc/fs/cifs/cifsFYI
-mkdir -p /tmp/m
-for o in guest guest,nodfs guest,vers=2.1 guest,vers=3.0,iocharset=iso8859-1; do
-  dmesg -C
-  echo "== $o"
-  mount -t cifs //10.0.2.2/songs /tmp/m -o "$o" && { ls /tmp/m; umount /tmp/m; } || dmesg | tail -n 14
-done
-echo 0 >/proc/fs/cifs/cifsFYI
 P
 echo "== a pretend Bluetooth controller"
 # Two made-up radios in the same air: one is the Pi's, the other says it is a gamepad and lets itself be found.
 on_pi 'cat >/tmp/btvirt && chmod +x /tmp/btvirt' <"$t/btvirt" || true
 on_pi bash -s <<'P' 2>&1 | tee "$t/bluetooth.txt" || true
 systemctl stop stepstream-bluetooth
+modprobe -v hci_vhci; dmesg | grep -i 'vhci\|hci_' | tail -n 5
 systemd-run -q --unit=btvirt /tmp/btvirt -l2
 sleep 8
 ls -l /sys/class/bluetooth /dev/vhci

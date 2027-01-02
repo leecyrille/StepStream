@@ -149,6 +149,13 @@ grep -E 'CONFIG_(SQUASHFS|SQUASHFS_ZSTD|OVERLAY_FS|BLK_DEV_LOOP|VFAT_FS|EXT4_FS|
 for m in ksmbd cmac hmac ecb ccm gcm exfat ntfs3 cifs zram gpio_keys xpad hid_playstation hid_sony hid_nintendo; do
   run modprobe -S "$kernel" --show-depends "$m" >/dev/null || { echo "the Pi's kernel has no $m"; exit 1; }
 done
+# Shared folders need these to sign and encrypt, and load them by these names (or they are built in).
+for m in ghash ctr gcm ccm cmac ecb aes; do
+  found=$(run modprobe -S "$kernel" --resolve-alias "crypto-$m" | tr '\n' ' ' || true)
+  [ -n "$found" ] || found=$(grep -aE "crypto[-_]$m\b" "$root/lib/modules/$kernel/modules.builtin.modinfo" -zm1 | tr -d '\0') ||
+    { echo "the Pi's kernel has no crypto-$m"; grep -E "CRYPTO_(LIB_)?(GHASH|GCM|CTR|CCM|CMAC|ECB|AES)" "$root/boot/config-$kernel"; }
+  echo "crypto-$m: $found"
+done
 sed -i 's/^MODULES=.*/MODULES=list/; s/^COMPRESS=.*/COMPRESS=zstd/; s/^BUSYBOX=.*/BUSYBOX=y/' "$root/etc/initramfs-tools/initramfs.conf"
 run mkinitramfs -o /opt/initramfs "$kernel"
 card="$work/card"
@@ -189,17 +196,24 @@ if [ "${TEST_KERNEL:-1}" = 1 ]; then
   printf '%s\n' virtio_blk virtio_pci virtio_mmio virtio_net virtio_gpu virtio_input hid_generic usbhid \
     xhci_pci usb_storage uas sd_mod evdev snd_hda_intel snd_hda_codec_generic zram exfat ksmbd \
     cmac hmac md5 sha256_generic sha512_generic aes_generic ecb ctr gcm ccm cifs nls_utf8 gpio_pl061 gpio_keys \
-    bluetooth hci_vhci ecdh_generic rfcomm hidp uhid \
+    ghash-generic ctr seqiv bluetooth hci_vhci ecdh_generic rfcomm hidp uhid \
     >>"$copy/etc/initramfs-tools/modules"
   chroot "$copy" apt-get update -q
   chroot "$copy" apt-get install -qy --no-install-recommends linux-image-arm64
   generic=$(basename "$(ls -d "$copy"/lib/modules/*-arm64)")
   chroot "$copy" mkinitramfs -o /opt/initrd "$generic"
+  while read -r m; do
+    chroot "$copy" modprobe -S "$generic" --show-depends "$m" >/dev/null 2>&1 || echo "the test kernel has no $m"
+  done < <(grep -v '^#' "$copy/etc/initramfs-tools/modules" | grep .)
+  grep -E 'CONFIG_BT_HCIVHCI|CONFIG_CRYPTO_(GHASH|CTR|GCM|CCM)[=_ ]' "$copy/boot/config-$generic" || true
   mkdir -p "$out/test"
   cp "$copy/opt/initrd" "$out/test/initrd"
   # Makes pretend Bluetooth controllers.
   chroot "$copy" sh -c 'cd /opt && apt-get -q download bluez-test-tools && dpkg-deb -x bluez-test-tools*.deb bt'
   cp "$copy/opt/bt/usr/bin/btvirt" "$out/test/btvirt"
+  # For what loads by itself on a Pi.
+  (cd "$copy/usr" && find lib/modules/"$generic" -name 'modules.*' -o -path '*/crypto/*.ko*' -o -path '*/bluetooth/*.ko*' |
+    tar czf "$out/test/modules.tgz" -T -)
   cp "$copy/boot/vmlinuz-$generic" "$out/test/vmlinuz"
 fi
 let_go
