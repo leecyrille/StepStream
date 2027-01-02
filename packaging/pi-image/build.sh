@@ -156,11 +156,17 @@ sort -k5 -rn "$out/packages.txt" | head -45 | awk '{printf "%d %s, ", $5/1024, $
 echo
 echo "== biggest parts, MB"
 du -xm --max-depth=4 "$root" | sort -rn | head -12
-# Left out: the start files that are on the card already, and what apt and the install leave behind.
+# Left out: the start files that are on the card already, what apt and the install leave behind, and the Vulkan
+# drivers for graphics a Pi doesn't have (the software one stays, for QEMU).
+drop=()
+for so in "$root"/usr/lib/aarch64-linux-gnu/libvulkan_*.so "$root"/usr/share/vulkan/icd.d/*.json; do
+  case "${so##*/}" in libvulkan_broadcom.so | libvulkan_lvp.so | broadcom_icd* | lvp_icd*) ;; *) drop+=("${so#"$root"/}") ;; esac
+done
+echo "drivers left out: ${drop[*]##*/}"
 mksquashfs "$root" "$card/$system/system.img" -comp zstd -Xcompression-level 19 -b 128K \
   -noappend -quiet -no-progress -wildcards \
   -e 'boot/*' 'usr/lib/linux-image-*' usr/lib/raspi-firmware 'var/cache/apt/*' 'var/lib/apt/lists/*' \
-  'var/log/*' 'tmp/*' 'var/cache/debconf/*-old'
+  'var/log/*' 'tmp/*' 'var/cache/debconf/*-old' "${drop[@]}"
 du -sm "$card/$system"/* "$card"/*
 
 # ---- the card ----------------------------------------------------------------------

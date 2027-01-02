@@ -3,8 +3,8 @@ What is on this card, and its licences
 StepStream           MIT. https://github.com/leecyrille/StepStream
                      Its songs have a licence of their own, and projectM is LGPL 2.1: see
                      /opt/stepstream in the system file.
-Linux and the rest   Packages of Debian 13 and Raspberry Pi OS, unchanged. packages.txt lists each one with
-                     its version and its source. Their licences are in /usr/share/doc/<package>/copyright
+Linux and the rest   Packages of Debian 13 and Raspberry Pi OS, with unchanged programs (graphics drivers for
+                     other computers are left out). packages.txt lists each one with its version and its source. Their licences are in /usr/share/doc/<package>/copyright
                      in the system file. Many are under the GNU GPL or LGPL.
 Source code          Debian's: https://snapshot.debian.org
                      Raspberry Pi's: https://archive.raspberrypi.com/debian/pool and

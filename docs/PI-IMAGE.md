@@ -32,7 +32,7 @@ commands. Lee, Jan 2, 2027: "a dedicated image you flash right onto the pi4... B
 
 ## How it is made
 `packaging/pi-image/build.sh`, run by `.github/workflows/pi-image.yml`. Packages of Raspberry Pi OS and Debian 13,
-unchanged, and our released .deb.
+unchanged except that graphics drivers for other computers are left out, and our released .deb.
 
 Why not something else:
 - **Buildroot**: about a quarter of the size and a faster start. But every security fix, Wi-Fi driver and graphics

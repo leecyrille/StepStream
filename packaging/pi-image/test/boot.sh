@@ -61,7 +61,7 @@ boot() { # name seconds
     -device virtio-gpu-pci,xres=1280,yres=720 -device qemu-xhci -device usb-kbd \
     -drive "file=$stick,if=none,id=stick,format=raw" -device usb-storage,drive=stick,removable=on \
     -audiodev none,id=a -device intel-hda -device hda-duplex,audiodev=a \
-    -netdev user,id=n,hostfwd=tcp::2222-:22,hostfwd=tcp::4450-:445 -device virtio-net-pci,netdev=n \
+    -netdev user,id=n,hostfwd=tcp::2222-:22,hostfwd=tcp::4450-:445 -device virtio-net-pci,netdev=n,romfile= \
     -display none -serial "file:$t/$1.log" -monitor "unix:$t/monitor,server,nowait" &
   pid=$!
   local s=0
@@ -73,6 +73,7 @@ boot() { # name seconds
     [ -s "$t/shot.ppm" ] && convert "$t/shot.ppm" -resize 1280x720 -quality 80 "$t/$1-$(printf %03d $s).jpg"
     echo "$1: $s s, $(stat -c %s "$t/$1-$(printf %03d $s).jpg" 2>/dev/null || echo no) bytes of picture"
   done
+  kill -0 "$pid" || { echo "QEMU stopped by itself"; exit 1; }
 }
 
 boot first "${SECONDS_GAME:-420}"
