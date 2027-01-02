@@ -1,0 +1,414 @@
+#!/usr/bin/env python3
+"""Tries the released installers on real desktop systems, each in its own virtual machine.
+
+    packaging/linux/test/vm.py mint27 out/
+
+Downloads the system's official live image, starts it in QEMU, and then does what a person does there:
+opens the downloaded package, clicks Install, finds StepStream in the menu, plays a song, removes it again and
+installs it with the one command. Pictures, logs and report.txt land in out/. Needs Linux with KVM,
+qemu-system-x86, tesseract-ocr and imagemagick, 12 GB of memory and the image's size on the disk; root to
+look into the image. Runs by .github/workflows/linux-vms.yml.
+
+Buttons are found by reading the screen (tesseract), so no part of the system is changed for the test.
+A serial console is the only extra: commands go in there, as the user who sits at the desktop.
+"""
+import csv
+import io
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+RELEASE = "https://github.com/leecyrille/StepStream/releases/latest/download/"
+APP = "com.stepstreamgame.StepStream"
+FEDORA = "https://dl.fedoraproject.org/pub/fedora/linux/releases/"
+MINT = "https://mirrors.edge.kernel.org/linuxmint/stable/"
+DEBIAN = "https://cdimage.debian.org/debian-cd/current-live/amd64/iso-hybrid/"
+# image: a page and a pattern (the newest match), or a whole address.
+SYSTEMS = {
+    "mint27": dict(image=(MINT + "27/", r"linuxmint-[\d.]+-cinnamon-64bit\.iso"), user="mint", kind="deb"),
+    "mint22": dict(image=(MINT + "22.3/", r"linuxmint-[\d.]+-cinnamon-64bit\.iso"), user="mint", kind="deb"),
+    "debian-gnome": dict(image=(DEBIAN, r"debian-live-[\d.]+-amd64-gnome\.iso"), user="user", password="live", kind="deb"),
+    "debian-kde": dict(image=(DEBIAN, r"debian-live-[\d.]+-amd64-kde\.iso"), user="user", password="live", kind="deb"),
+    "fedora": dict(image=(FEDORA + "45/Workstation/x86_64/iso/", r"Fedora-Workstation-Live-[\w.-]+\.iso"), user="liveuser", kind="flatpak"),
+    "fedora-kde": dict(image=(FEDORA + "45/KDE/x86_64/iso/", r"Fedora-KDE-Desktop-Live-[\w.-]+\.iso"), user="liveuser", kind="flatpak"),
+    "bazzite": dict(image="https://download.bazzite.gg/bazzite-stable-live-amd64.iso", user="liveuser", kind="flatpak"),
+}
+
+
+def sh(*cmd, **kw):
+    return subprocess.run(cmd, check=True, text=True, capture_output=True, **kw).stdout
+
+
+class VM:
+    def __init__(self, name, out):
+        self.name, self.out, self.s = name, out, SYSTEMS[name]
+        os.makedirs(out, exist_ok=True)
+        self.n, self.results, self.buf = 0, [], ""
+        self.t0 = time.time()
+        self.serial_log = open(f"{out}/serial.log", "w", buffering=1)
+
+    def say(self, *a):
+        print(f"[{time.time() - self.t0:5.0f}s]", *a, flush=True)
+
+    def check(self, what, ok, more=""):
+        self.results.append((bool(ok), what, more))
+        self.say("ok  " if ok else "BAD ", what, more)
+        return ok
+
+    # -- the image ---------------------------------------------------------------
+    def fetch(self):
+        img = self.s["image"]
+        if isinstance(img, tuple):
+            page = sh("curl", "-fsSL", img[0])
+            img = img[0] + sorted(set(re.findall(img[1], page)))[-1]
+        self.say("image", img)
+        self.iso = f"/tmp/{self.name}.iso"
+        if not os.path.exists(self.iso):
+            subprocess.run(["curl", "-fsSL", "--retry", "3", "-o", self.iso, img], check=True)
+        self.image = os.path.basename(img)
+
+    def kernel(self):
+        """The kernel, its first disk and its options, as the image's own boot menu has them."""
+        m = "/tmp/iso"
+        os.makedirs(m, exist_ok=True)
+        sh("sudo", "mount", "-o", "loop,ro", self.iso, m)
+        cfgs = sh("sudo", "find", m, "-name", "*.cfg", "-path", "*[gG][rR][uU][bB]*").split("\n")
+        cfgs = sorted((c for c in cfgs if c), key=len)
+        linux = None
+        for c in cfgs:
+            text = sh("sudo", "cat", c)
+            a = re.search(r"^\s*linux(?:efi)?\s+(\S+)\s*(.*)$", text, re.M)
+            b = re.search(r"^\s*initrd(?:efi)?\s+(\S+)", text, re.M)
+            if a and b:
+                linux, args, initrd = a[1], a[2], b[1]
+                break
+        if not linux:
+            raise SystemExit(f"no boot entry in {cfgs}")
+        for src, dst in ((linux, "vmlinuz"), (initrd, "initrd")):
+            src = re.sub(r"^\([^)]*\)|\$\w+", "", src)
+            sh("sudo", "install", "-m", "644", m + "/" + src.lstrip("/"), f"/tmp/{dst}")
+        self.say("boot entry:", linux, args)
+        drop = {"quiet", "splash", "rhgb", "--", "---"}
+        keep = [w for w in args.split() if w not in drop and "$" not in w]
+        self.append = " ".join(keep + ["console=tty0", "console=ttyS0,115200"])
+        sh("sudo", "umount", m)
+
+    # -- the machine ----------------------------------------------------------------
+    def start(self):
+        for f in ("/tmp/qmp", "/tmp/ser"):
+            if os.path.exists(f):
+                os.remove(f)
+        self.qemu = subprocess.Popen([
+            "qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host", "-smp", "4", "-m", "11G",
+            "-kernel", "/tmp/vmlinuz", "-initrd", "/tmp/initrd", "-append", self.append,
+            "-cdrom", self.iso,
+            "-device", "virtio-vga,xres=1280,yres=800", "-display", "none",
+            "-device", "qemu-xhci", "-device", "usb-tablet", "-device", "usb-kbd",
+            "-audiodev", "none,id=a", "-device", "intel-hda", "-device", "hda-duplex,audiodev=a",
+            "-nic", "user,model=virtio-net-pci",
+            "-qmp", "unix:/tmp/qmp,server,nowait", "-serial", "unix:/tmp/ser,server,nowait"])
+        time.sleep(2)
+        self.q = socket.socket(socket.AF_UNIX)
+        self.q.connect("/tmp/qmp")
+        self.qf = self.q.makefile("rw")
+        self.qf.readline()
+        self.qmp("qmp_capabilities")
+        self.ser = socket.socket(socket.AF_UNIX)
+        self.ser.connect("/tmp/ser")
+        threading.Thread(target=self.read_serial, daemon=True).start()
+
+    def read_serial(self):
+        while True:
+            d = self.ser.recv(65536)
+            if not d:
+                return
+            d = re.sub(r"\x1b(\[[0-9;?]*[a-zA-Z]|\][^\x07\x1b]*(\x07|\x1b\\))|\r", "", d.decode("utf-8", "replace"))
+            self.serial_log.write(d)
+            self.buf += d
+
+    def qmp(self, cmd, **args):
+        self.qf.write(json.dumps({"execute": cmd, "arguments": args}) + "\n")
+        self.qf.flush()
+        while True:
+            r = json.loads(self.qf.readline())
+            if "return" in r or "error" in r:
+                return r
+
+    def send(self, text):
+        self.ser.sendall(text.encode())
+
+    def wait(self, pattern, seconds):
+        end = time.time() + seconds
+        while time.time() < end:
+            m = re.search(pattern, self.buf)
+            if m:
+                self.buf = self.buf[m.end():]
+                return m
+            if self.qemu.poll() is not None:
+                raise SystemExit("QEMU stopped")
+            time.sleep(0.3)
+        return None
+
+    def login(self):
+        for _ in range(40):
+            self.send("\n")
+            m = self.wait(r"(login: ?$)|([$#] ?$)", 10)
+            if m and m[1]:
+                self.send(self.s["user"] + "\n")
+                if self.wait(r"[Pp]assword: ?$", 4):
+                    self.send(self.s.get("password", "") + "\n")
+                time.sleep(3)
+            elif m:
+                break
+        else:
+            self.shot("no-login")
+            raise SystemExit("no login on the serial console")
+        self.send("exec bash --norc\n")
+        time.sleep(1)
+        self.send("stty -echo; PS1=; PS2=; unset PROMPT_COMMAND; bind 'set enable-bracketed-paste off'\n")
+        time.sleep(1)
+        rc, o = self.run("id -un; . /etc/os-release; echo \"$PRETTY_NAME\"; uname -r; getconf GNU_LIBC_VERSION")
+        self.say("in as", o.replace("\n", ", "))
+
+    def run(self, cmd, seconds=60):
+        """A command as the desktop's user: (exit code, what it said)."""
+        self.buf = ""
+        self.send(f"{{ {cmd}\n}} </dev/null >/tmp/o 2>&1; r=$?; echo; echo @@A; tail -c 6000 /tmp/o; echo \"@@B$r@@\"\n")
+        m = self.wait(r"(?s)@@A\n(.*?)\n?@@B(\d+)@@", seconds)
+        if not m:
+            self.say("no answer from:", cmd)
+            self.send("\x03\n")
+            time.sleep(2)
+            return 124, ""
+        return int(m[2]), m[1].strip()
+
+    def desk(self, cmd, unit=""):
+        """Starts a program on the desktop, as if from its menu."""
+        u = f"--unit={unit} " if unit else ""
+        return self.run(f"systemd-run --user --collect {u}{cmd}")
+
+    # -- eyes and hands -------------------------------------------------------------
+    def shot(self, name):
+        self.n += 1
+        ppm = "/tmp/shot.ppm"
+        self.qmp("screendump", filename=ppm)
+        time.sleep(0.3)
+        f = f"{self.out}/{self.n:02d}-{name}.png"
+        sh("convert", ppm, f)
+        return f
+
+    def words(self):
+        """What is on the screen: (text, x, y) by word, read as dark on light and the other way around."""
+        ppm = "/tmp/ocr.ppm"
+        self.qmp("screendump", filename=ppm)
+        time.sleep(0.3)
+        found = []
+        for extra in ([], ["-negate"]):
+            sh("convert", ppm, "-colorspace", "Gray", *extra, "-resize", "250%", "-sharpen", "0x1", "/tmp/ocr.png")
+            tsv = subprocess.run(["tesseract", "/tmp/ocr.png", "-", "--psm", "11", "tsv"], capture_output=True, text=True).stdout
+            for r in csv.DictReader(io.StringIO(tsv), delimiter="\t", quoting=csv.QUOTE_NONE):
+                if (r["text"] or "").strip() and float(r["conf"]) > 30:
+                    x = (int(r["left"]) + int(r["width"]) / 2) / 2.5
+                    y = (int(r["top"]) + int(r["height"]) / 2) / 2.5
+                    found.append((r["text"].strip(), x, y))
+        w, h = sh("identify", "-format", "%w %h", ppm).split()
+        self.size = int(w), int(h)
+        return found
+
+    def see(self, pattern, seconds=30, last=True):
+        end = time.time() + seconds
+        while True:
+            hits = [w for w in self.words() if re.fullmatch(pattern, w[0])]
+            if hits:
+                return hits[-1 if last else 0]
+            if time.time() > end:
+                return None
+            time.sleep(2)
+
+    def click(self, pattern, seconds=30, last=True, double=False):
+        hit = self.see(pattern, seconds, last)
+        if not hit:
+            self.say("not on the screen:", pattern, "|", " ".join(w[0] for w in self.words())[:600])
+            self.shot("missing-" + re.sub(r"\W+", "", pattern)[:20])
+            return False
+        self.say("click", hit)
+        self.click_at(hit[1], hit[2], double)
+        return True
+
+    def click_at(self, x, y, double=False):
+        w, h = self.size
+        self.qmp("input-send-event", events=[
+            {"type": "abs", "data": {"axis": "x", "value": int(x / w * 32767)}},
+            {"type": "abs", "data": {"axis": "y", "value": int(y / h * 32767)}}])
+        time.sleep(0.4)
+        for _ in range(2 if double else 1):
+            for down in (True, False):
+                self.qmp("input-send-event", events=[{"type": "btn", "data": {"down": down, "button": "left"}}])
+                time.sleep(0.08)
+        time.sleep(1)
+
+    def key(self, *keys):
+        self.qmp("send-key", keys=[{"type": "qcode", "data": k} for k in keys])
+        time.sleep(0.25)
+
+    def type(self, text):
+        names = {" ": "spc", "-": "minus", ".": "dot", "/": "slash"}
+        for c in text:
+            if c.isupper():
+                self.key("shift", c.lower())
+            else:
+                self.key(names.get(c, c))
+
+    # -- StepStream -------------------------------------------------------------------
+    def config(self):
+        return f"~/.var/app/{APP}/config/stepcraft" if self.how == "flatpak" else "~/.config/stepcraft"
+
+    def log(self):
+        return self.run(f"cat {self.config()}/logs/stepcraft.log")[1]
+
+    def stop_game(self):
+        self.run(f"flatpak kill {APP} 2>/dev/null; pkill -x stepcraft; sleep 2; pkill -9 -x stepcraft; true")
+
+    def open_package(self):
+        """The download opened from the file manager, and every button on the way pressed."""
+        f = f"StepStream-linux-x64.{self.s['kind']}"
+        rc, o = self.run(f"mkdir -p ~/Downloads && cd ~/Downloads && (curl -fsSLO {RELEASE}{f} || wget -q {RELEASE}{f}) && ls -l {f} && xdg-mime query filetype {f}", 400)
+        self.check("the package downloads", rc == 0, o.split("\n")[-1])
+        rc, o = self.run(f"xdg-mime query default $(xdg-mime query filetype ~/Downloads/{f})")
+        self.check("double-clicking it opens an installer", bool(o), o)
+        self.desk(f"xdg-open $HOME/Downloads/{f}", "open-package")
+        time.sleep(25)
+        self.shot("package-open")
+        test = "dpkg -s stepstream | grep -q 'ok installed'" if self.s["kind"] == "deb" else f"flatpak info {APP} >/dev/null"
+        ok = False
+        for i in range(6):
+            if not self.click(r"(Install|Installer|Continue|Authenticate|OK|Yes)", 30):
+                break
+            time.sleep(8)
+            self.shot(f"after-click-{i + 1}")
+            for _ in range(12):
+                if self.run(test)[0] == 0:
+                    ok = True
+                    break
+                if self.see(r"(Install|Continue|Authenticate|OK)", 1):
+                    break
+                time.sleep(10)
+            if ok:
+                break
+        time.sleep(5)
+        self.shot("package-done")
+        return self.check("installing by clicking", ok)
+
+    def install_by_terminal(self):
+        f = f"$HOME/Downloads/StepStream-linux-x64.{self.s['kind']}"
+        if self.s["kind"] == "deb":
+            rc, o = self.run(f"sudo apt-get update -q >/dev/null; sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y {f}", 600)
+        else:
+            rc, o = self.run(f"flatpak install --user -y --noninteractive {f}", 900)
+        self.check("installing in a terminal", rc == 0, "" if rc == 0 else o[-1500:])
+
+    def from_menu(self, name):
+        """The menu, the name typed, Enter: as people start a program."""
+        self.key("esc")
+        self.key("meta_l")
+        time.sleep(4)
+        self.type("stepstream")
+        time.sleep(4)
+        self.shot(f"{name}-menu")
+        self.key("ret")
+        time.sleep(30)
+        self.shot(f"{name}-started")
+        log = self.log()
+        self.check("starts from the menu", "first frame" in log)
+        for line in log.split("\n"):
+            if re.search(r"adapter|visualizer:|song scan|audio|first frame|WARN|ERROR|panic", line):
+                self.say("   log:", line[:220])
+        self.check("has sound", "no audio device" not in log)
+        self.save_log(name)
+        return log
+
+    def save_log(self, name):
+        open(f"{self.out}/{name}-stepcraft.log", "w").write(self.log())
+
+    def play(self, name):
+        run = f"flatpak run {APP}" if self.how == "flatpak" else "/usr/bin/stepstream" if self.how == "deb" else "$HOME/.local/share/StepStream/stepcraft"
+        self.desk(f"{run} --autoplay --profile C450 --show-all --quit-after 75", f"play-{name}")
+        time.sleep(35)
+        self.shot(f"{name}-song")
+        time.sleep(15)
+        self.shot(f"{name}-song")
+        log = self.log()
+        self.check("finds its own songs", re.search(r"song scan: [1-9]\d* songs", log), "".join(re.findall(r"song scan: .*", log)[-1:])[:120])
+        self.check("the MilkDrop visualizer runs", "visualizer: projectM" in log, "".join(re.findall(r"visualizer: .*", log)[-1:])[:160])
+        self.save_log(name + "-song")
+        time.sleep(35)
+        self.check("closes by itself when told to", self.run("pgrep -x stepcraft")[0] != 0)
+        self.stop_game()
+
+    def one_command(self):
+        rc, o = self.run("command -v wget curl")
+        self.say("has", o.replace("\n", " "))
+        get = "wget -qO-" if "wget" in o else "curl -fsSL"
+        self.check("has wget, which the page names first", "wget" in o)
+        rc, o = self.run(f"{get} https://stepstreamgame.com/install.sh | bash -s -- --kiosk 1", 900)
+        self.say(o[-1500:])
+        self.check("the one command", rc == 0 and "StepStream is installed" in o)
+        self.check("it sets up the kiosk", self.run("grep -- '--kiosk --pads=1' ~/.config/autostart/stepstream-kiosk.desktop")[0] == 0)
+        self.run("rm -f ~/.config/autostart/stepstream-kiosk.desktop")
+        self.how = "deb" if self.run("dpkg -s stepstream | grep -q 'ok installed'")[0] == 0 else "zip"
+
+    def go(self):
+        self.how = self.s["kind"]
+        self.fetch()
+        self.kernel()
+        self.start()
+        self.login()
+        time.sleep(60)
+        self.shot("desktop")
+        self.run("gsettings set org.gnome.desktop.session idle-delay 0; gsettings set org.cinnamon.desktop.session idle-delay 0; loginctl; systemctl --user show-environment | grep -E 'DISPLAY|XDG_CURRENT'")
+        self.key("esc")
+        if not self.open_package():
+            self.install_by_terminal()
+        self.run("pkill -f 'gnome-software|plasma-discover|captain|gdebi|qapt|mintinstall'; true")
+        self.from_menu("package")
+        self.stop_game()
+        self.play("package")
+        if self.s["kind"] == "deb":
+            rc, o = self.run("sudo apt-get remove -y stepstream && test ! -e /opt/stepstream", 120)
+        else:
+            rc, o = self.run(f"flatpak uninstall -y --noninteractive {APP}", 120)
+        self.check("removing it", rc == 0, "" if rc == 0 else o[-500:])
+        self.one_command()
+        self.from_menu("command")
+        self.stop_game()
+        self.play("command")
+
+    def finish(self):
+        with open(f"{self.out}/report.txt", "w") as f:
+            f.write(f"{self.name}: {getattr(self, 'image', '?')}\n")
+            for ok, what, more in self.results:
+                f.write(f"{'ok ' if ok else 'BAD'} {what}{': ' + more if more else ''}\n")
+        print(open(f"{self.out}/report.txt").read())
+        if hasattr(self, "qemu"):
+            self.qemu.kill()
+
+
+if __name__ == "__main__":
+    vm = VM(sys.argv[1], sys.argv[2])
+    try:
+        vm.go()
+    except BaseException as e:
+        vm.check("the test itself", False, repr(e))
+        if hasattr(vm, "qf"):
+            vm.shot("end")
+        raise
+    finally:
+        vm.finish()
+    sys.exit(0 if all(r[0] for r in vm.results) else 1)
