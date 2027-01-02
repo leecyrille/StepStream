@@ -144,6 +144,14 @@ const LITTLE_MB: u64 = if cfg!(windows) { 2560 } else { 1536 };
 /// hasn't been measured, so there one with 2 GB is asked.
 const ASK_MB: u64 = if cfg!(windows) { 2560 } else { 800 };
 
+/// Whether projectM (MilkDrop) fits beside a song. Measured on a Raspberry
+/// Pi 4 limited to 1 GB, from Batocera's menu (January 2027): it takes 50 to
+/// 75 MB more than a picture, memory ran out in all three songs at 1080p, and
+/// Linux ended Batocera's menu. Not measured on Windows.
+pub fn fits_milkdrop(total_mb: Option<u64>) -> bool {
+    cfg!(windows) || !is_little(total_mb)
+}
+
 /// Where the answer is kept, in the config folder.
 const FILE: &str = "memory.json";
 
@@ -168,13 +176,14 @@ fn sold_gb(mb: u64) -> u64 {
 }
 
 /// The memory to suggest the visualizer for, in GB as sold, if this computer
-/// has little, its songs could play videos and nobody has answered yet.
+/// has little, its songs could play videos and nobody has answered yet. Never
+/// where projectM doesn't fit: the built-in lines are no good swap for a video.
 pub fn due(store: &ConfigStore, total_mb: Option<u64>, can_play_videos: bool) -> Option<u64> {
     let mb = total_mb.filter(|mb| *mb > 0 && *mb < ASK_MB)?;
     let videos = store.settings().video.song_background != SongBackground::VisualizerOnly
         && store.machine().video.quality == Quality::High
         && can_play_videos;
-    if !videos {
+    if !videos || !fits_milkdrop(total_mb) {
         return None;
     }
     let gb = sold_gb(mb);
@@ -437,7 +446,8 @@ Anonymous:             0 kB
     fn only_little_memory_is_asked() {
         let dir = tempfile::tempdir().unwrap();
         let s = store(dir.path());
-        assert_eq!(due(&s, Some(700), true), Some(1));
+        let asked = cfg!(windows).then_some(1);
+        assert_eq!(due(&s, Some(700), true), asked);
         assert_eq!(due(&s, Some(3800), true), None);
         // A Raspberry Pi with 1 GB plays videos well.
         #[cfg(not(windows))]
@@ -445,6 +455,13 @@ Anonymous:             0 kB
         assert_eq!(due(&s, None, true), None);
         // No FFmpeg: there are no videos to do without.
         assert_eq!(due(&s, Some(700), false), None);
+    }
+
+    #[test]
+    fn milkdrop_needs_more_than_1_gb() {
+        assert_eq!(fits_milkdrop(Some(906)), cfg!(windows));
+        assert!(fits_milkdrop(Some(1900)));
+        assert!(fits_milkdrop(None));
     }
 
     #[test]

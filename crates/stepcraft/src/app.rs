@@ -1913,6 +1913,9 @@ pub fn run(args: PlayArgs) -> Result<()> {
     ctx.ui_sounds.preload(&ctx.audio);
     ctx.footer = footer;
     ctx.visualizer = crate::visualizer::Visualizer::new(Some(video.clone()));
+    if !crate::memory::fits_milkdrop(crate::memory::total_mb()) {
+        ctx.visualizer.no_room();
+    }
     if !no_offer {
         let config = ctx.store.dir().to_path_buf();
         if let Some(from) = crate::update::take_updated_from(&config) {

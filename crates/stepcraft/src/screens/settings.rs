@@ -639,6 +639,9 @@ impl SettingsScreen {
                     RowId::Visualizer,
                     "Visualizer",
                     v(match s.video.visualizer {
+                        VisualizerKind::Projectm if ctx.visualizer.has_no_room() => {
+                            "Built-in lines (MilkDrop needs 2 GB of memory)".into()
+                        }
                         VisualizerKind::Projectm => {
                             "projectM (MilkDrop presets, if installed)".into()
                         }
