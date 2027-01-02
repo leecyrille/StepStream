@@ -272,14 +272,14 @@ dropped 0, 0 and 1 in three tries. For those we stopped the game from turning a 
 
 StepStream is on its default settings. For StepMania, ITGmania and OutFox we picked the fastest settings and set the Pi's CPU to
 full performance, because that makes them faster. It is a Pi with 4 GB,
-limited to 1 or 2 GB, with Batocera's menu open and no swap. The visualizer needs 2 GB. The games that run with 2 GB are about
-as fast as with 4 GB. OutFox needs more than 2 GB at 1920x1080.
+limited to 1 or 2 GB, with Batocera's menu open and no swap. Only for the visualizer with 1 GB, StepStream closes the menu
+while you play. The games that run with 2 GB are about as fast as with 4 GB. OutFox needs more than 2 GB at 1920x1080.
 
 [stepstreamgame.com/benchmarks](https://stepstreamgame.com/benchmarks) has the settings we used and results from two PCs.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts/pi4-compare-dark.svg">
-  <img src="docs/charts/pi4-compare-light.svg" alt="Bar chart of frame rates on a Raspberry Pi 4 limited to 1 GB at 1920x1080 with no frame limit: each game with a picture and a video. The same numbers are in the table below." width="100%">
+  <img src="docs/charts/pi4-compare-light.svg" alt="Bar chart of frame rates on a Raspberry Pi 4 limited to 1 GB at 1920x1080 with no frame limit: each game with a picture, a video and a visualizer. The same numbers are in the table below." width="100%">
 </picture>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/charts/pi4-compare-720p-dark.svg">
@@ -310,14 +310,16 @@ Average fps with no frame limit, and the 1% low (the average over the slowest 1%
 |---|---|---|---|---|
 | 1920x1080, still picture | 160 / 69 | out of memory | 64 / 43 | 60 / 41 |
 | 1920x1080, video | 122 / 43 | not tried | 28 / 21 | out of memory |
-| 1920x1080, visualizer | not enough memory | | | |
+| 1920x1080, visualizer | 103 / 32 | | | |
 | 1280x720, still picture | 296 / 128 | out of memory | 110 / 67 | 93 / 51 |
 | 1280x720, video | 215 / 56 | not tried | 47 / 27 | out of memory |
-| 1280x720, visualizer | not enough memory | | | |
+| 1280x720, visualizer | 146 / 41 | | | |
 | RAM at 1920x1080, still picture | 190 MB | | 202 MB | 216 MB |
 | RAM at 1920x1080, video | 297 MB | | 266 MB | out of memory |
+| RAM at 1920x1080, visualizer | 276 MB | | | |
 | RAM at 1280x720, still picture | 153 MB | | 130 MB | 128 MB |
 | RAM at 1280x720, video | 253 MB | | 235 MB | out of memory |
+| RAM at 1280x720, visualizer | 242 MB | | | |
 
 | Pi 4 limited to 2 GB, each game at its best | StepStream | OutFox | ITGmania | StepMania |
 |---|---|---|---|---|
@@ -369,9 +371,10 @@ Average fps with no frame limit, and the 1% low (the average over the slowest 1%
 On December 29 and 30, 2026:
 
 - **Same song for all:** Useful Engine on autoplay for 30 seconds, three times, at the same arrow speed.
-- **Visualizer:** projectM (MilkDrop) with the Cream of the Crop presets, on January 2, 2027: three runs with 2 GB, five with
-  4 GB and three at 4K. The game draws it at 640x360 on a Pi and stretches it, so that the arrows stay fast. With 1 GB there isn't
-  enough memory for it (all five runs at 1920x1080 and three of five at 1280x720 ran out), so songs show their own picture or video.
+- **Visualizer:** projectM (MilkDrop) with the Cream of the Crop presets, on January 2, 2027: three runs with 1 GB, 2 GB
+  and at 4K, five with 4 GB. The game draws it at 640x360 on a Pi and stretches it, so that the arrows stay fast. With 1 GB there
+  isn't enough memory for it beside Batocera's menu (all five runs at 1920x1080 and three of five at 1280x720 ran out), so
+  StepStream closes the menu while you play and opens it again afterwards. The other 1 GB results are with the menu open.
   With the presets installed, StepStream also takes more RAM with a picture: 245 MB at 1920x1080 with 4 GB. The 2 GB results include them.
 - **RAM:** how much less memory was free during the song than before the game started, with graphics and everything the game
   starts to play a video.

@@ -16,17 +16,16 @@ NO_SONG = "N/A, ran out of memory before a song"
 NOT_TRIED = "N/A, not tried, picture didn't run"
 NO_VISUALIZER = "N/A, has no visualizer"
 TOO_MUCH = "N/A, not tried, didn't fit at 1080p"
-NO_ROOM = "N/A, not enough memory"
 # game: [(what is behind the arrows, (average fps, 1% low, MB of RAM) or why there is no result), ...], no frame limit, each game at its best
 ONE_GB = {
     "1080p": {
-        "StepStream": [("Picture", (159.8, 69.1, 190)), ("Video", (121.5, 43.0, 297)), ("Visualizer", NO_ROOM)],
+        "StepStream": [("Picture", (159.8, 69.1, 190)), ("Video", (121.5, 43.0, 297)), ("Visualizer", (102.7, 32.3, 276))],
         "OutFox": [("Picture", NO_SONG), ("Video", NOT_TRIED), ("Visualizer", "N/A, none during songs")],
         "ITGmania": [("Picture", (63.6, 42.5, 202)), ("Video", (28.4, 21.3, 266)), ("Visualizer", NO_VISUALIZER)],
         "StepMania": [("Picture", (60.3, 41.2, 216)), ("Video", NO_MEMORY), ("Visualizer", NO_VISUALIZER)],
     },
     "720p": {
-        "StepStream": [("Picture", (296.3, 128.2, 153)), ("Video", (214.9, 56.1, 253)), ("Visualizer", NO_ROOM)],
+        "StepStream": [("Picture", (296.3, 128.2, 153)), ("Video", (214.9, 56.1, 253)), ("Visualizer", (145.5, 41.0, 242))],
         "OutFox": [("Picture", NO_SONG), ("Video", NOT_TRIED), ("Visualizer", "N/A, none during songs")],
         "ITGmania": [("Picture", (109.8, 67.2, 130)), ("Video", (47.2, 26.7, 235)), ("Visualizer", NO_VISUALIZER)],
         "StepMania": [("Picture", (93.1, 51.0, 128)), ("Video", NO_MEMORY), ("Visualizer", NO_VISUALIZER)],
