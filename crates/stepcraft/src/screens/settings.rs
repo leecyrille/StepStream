@@ -20,9 +20,10 @@ use stepcraft_config::bindings::{
     Action, Binding, BindingLayer, Control, DeviceKey, PlayerBinding,
 };
 use stepcraft_config::{
-    assets, AccuracyPosition, CoachVoice, HeavyPresets, JudgeTiming, LightsDriver, MenuStyle,
-    OptimizerVideo, Quality, Resolution, SongBackground, SpinAxis, SpinDevice, TargetFps,
-    ThemeColors, UpdateMode, VisualizerKind, VisualizerPresets, VisualizerResolution, Vsync,
+    assets, AccuracyPosition, CoachVoice, HeavyPresets, JudgeTiming, LevelScale, LightsDriver,
+    MenuStyle, OptimizerVideo, Quality, Resolution, Scoring, SongBackground, SpinAxis, SpinDevice,
+    TargetFps, ThemeColors, UpdateMode, VisualizerKind, VisualizerPresets, VisualizerResolution,
+    Vsync,
 };
 use stepcraft_input::{control_name, known_device, DeviceInfo};
 use stepcraft_pack_optimizer::job::{self, Phase};
@@ -186,6 +187,8 @@ enum RowId {
     CoinOps,
     /// `gameplay.timing`.
     JudgeTiming,
+    Scoring,
+    LevelScale,
     /// `launcher.menu_style`.
     MenuStyle,
     /// `launcher.show_guest`.
@@ -1251,6 +1254,30 @@ impl SettingsScreen {
                         },
                     ),
                     row(
+                        RowId::Scoring,
+                        "Scoring",
+                        v(match s.gameplay.scoring {
+                            Scoring::Ddr => "DDR (out of 1,000,000)".into(),
+                            Scoring::Ex => "EX (strictest percent)".into(),
+                            _ => "ITG (In The Groove percent)".into(),
+                        }),
+                    ),
+                    row(
+                        RowId::Info,
+                        "",
+                        Kind::Info {
+                            value: scoring_note(s.gameplay.scoring).into(),
+                        },
+                    ),
+                    row(
+                        RowId::LevelScale,
+                        "Level numbers",
+                        v(match s.gameplay.level_scale {
+                            LevelScale::Itg => "ITG (most StepMania packs)".into(),
+                            LevelScale::Ddr => "DDR (1 to 20, since DDR X)".into(),
+                        }),
+                    ),
+                    row(
                         RowId::MenuStyle,
                         "Menu style",
                         v(if traditional {
@@ -1272,9 +1299,12 @@ impl SettingsScreen {
                     ),
                 ];
                 if !traditional {
-                    // Above the note, which is about the speeds.
                     let shown = if l.show_guest { "Shown" } else { "Hidden" };
-                    rows.insert(1, row(RowId::ShowGuest, "Guest profile", v(shown.into())));
+                    let style = rows.iter().position(|r| r.id == RowId::MenuStyle);
+                    rows.insert(
+                        style.map_or(0, |i| i + 1),
+                        row(RowId::ShowGuest, "Guest profile", v(shown.into())),
+                    );
                 }
                 let idle = match l.kiosk_idle_seconds {
                     0 => "Never".to_string(),
@@ -2319,6 +2349,19 @@ impl SettingsScreen {
                 let i = all.iter().position(|t| *t == s.gameplay.timing);
                 let next = all[(i.unwrap_or(0) as i32 + dir).rem_euclid(3) as usize];
                 self.set(ctx, "settings.gameplay.timing", json!(next.key()));
+            }
+            RowId::Scoring => {
+                let all = Scoring::OFFERED;
+                let i = all.iter().position(|t| *t == s.gameplay.scoring);
+                let next = all[(i.unwrap_or(0) as i32 + dir).rem_euclid(3) as usize];
+                self.set(ctx, "settings.gameplay.scoring", json!(next.key()));
+            }
+            RowId::LevelScale => {
+                let next = match s.gameplay.level_scale {
+                    LevelScale::Itg => "ddr",
+                    LevelScale::Ddr => "itg",
+                };
+                self.set(ctx, "settings.gameplay.level_scale", json!(next));
             }
             RowId::MenuStyle => {
                 let next = match s.launcher.menu_style {
@@ -4505,6 +4548,24 @@ fn video_label(v: OptimizerVideo) -> &'static str {
         OptimizerVideo::Strip => "Strip (a still image instead)",
         OptimizerVideo::H264 => "H.264 720p (Pi 4, TV sticks, any PC)",
         OptimizerVideo::Av1 => "AV1 1080p (smallest, recent PCs)",
+    }
+}
+
+/// What a scoring goes by, under its setting.
+fn scoring_note(scoring: Scoring) -> &'static str {
+    match scoring {
+        Scoring::Ddr => {
+            "Every step counts the same: Perfect gives 10 points less than Marvelous, Great \
+             60%, Good 20%. Your best scores are kept by all three scorings."
+        }
+        Scoring::Ex => {
+            "As in ITG tournaments: 3.5 points for a step within 15 ms, 3 for another \
+             Marvelous, Perfect 2, Great 1. Your best scores are kept by all three scorings."
+        }
+        _ => {
+            "Marvelous gives 5 points, Perfect 4, Great 2, and a Miss takes 12 away. Your best \
+             scores are kept by all three scorings."
+        }
     }
 }
 

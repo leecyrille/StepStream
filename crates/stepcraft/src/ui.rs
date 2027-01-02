@@ -553,7 +553,7 @@ pub fn difficulty_strip(
         label(
             frame,
             f.heavy,
-            &m.to_string(),
+            &crate::levels::whole(m),
             x + cw * 0.5,
             cy,
             px,

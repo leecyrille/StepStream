@@ -62,6 +62,7 @@ use super::{Next, PlayRequest, PracticeRequest};
 use crate::app::{Ctx, Input, Session, TextKey};
 use crate::hints::Press;
 use crate::images::{Decode, ImageLoader, Job, TextureCache};
+use crate::levels;
 use crate::library::{MenuPick, SongMeta};
 use crate::logo_colors::{LogoColors, LogoFade};
 use crate::long_name::{self, Scroll};
@@ -361,7 +362,8 @@ struct Badge {
 impl Badge {
     /// `None` for a best that failed, or one saved without a grade.
     fn of(best: &stepcraft_config::Score) -> Option<Badge> {
-        if best.failed || best.grade.is_empty() {
+        let grade = crate::scoring::grade(best);
+        if best.failed || grade.is_empty() {
             return None;
         }
         let counts = stepcraft_gameplay::JudgmentCounts {
@@ -375,7 +377,7 @@ impl Badge {
             ..Default::default()
         };
         Some(Badge {
-            grade: best.grade.clone(),
+            grade,
             full_combo: counts.full_combo().is_some(),
             paused: best.paused,
         })
@@ -2373,7 +2375,11 @@ impl WheelScreen {
         } else if all {
             "SHOWING ALL".to_string()
         } else {
-            format!("FILTERED {}-{}", r.min(), r.max())
+            format!(
+                "FILTERED {}-{}",
+                levels::whole(r.min()),
+                levels::whole(r.max())
+            )
         };
         let total = self.group_total();
         let count = if self.search.is_some() {
@@ -2761,8 +2767,8 @@ impl WheelScreen {
             } else if empty {
                 format!(
                     "Nothing between {} and {} in this group. Hold START to show every song or move the range.",
-                    r.min(),
-                    r.max()
+                    levels::whole(r.min()),
+                    levels::whole(r.max())
                 )
             } else if let Some((_, line)) = nonstop {
                 format!(
@@ -2833,6 +2839,9 @@ impl WheelScreen {
         let mut artist = m.summary.artist.clone();
         if !m.subtitle.is_empty() {
             artist = format!("{artist}   {}", m.subtitle);
+        }
+        if !m.version.day.is_empty() && self.also_listed(ctx, song) {
+            artist = format!("{artist} \u{b7} {}", m.version.day);
         }
         long_name::draw(frame, f.medium, &artist, vx, ty, 26.0, vw, scroll, col);
         key(frame, "ARTIST", x, ty + 3.0);
@@ -2921,7 +2930,7 @@ impl WheelScreen {
                 let side = look::side_name(l.play_style).to_uppercase();
                 x += ui::spaced(frame, f.xbold, &side, x, cy, 14.0, 2.0, pc, Align::Left) + 18.0;
             }
-            let fit = |v: f64| format!("{v:.1}");
+            let fit = levels::text;
             let songs = if sk.learning() {
                 format!("LEARNING {}/{}", sk.songs, skill::LEARNING_SONGS)
             } else {
@@ -3324,7 +3333,13 @@ impl WheelScreen {
                         if *t == mine { pal().text } else { pal().label },
                         Align::Left,
                     );
-                    (bx, ly + lpx * 0.6 + vs * 0.55, vs * 0.8, bx + colw - 14.0)
+                    // Nothing under it by points: it sits lower in its box.
+                    let under = if crate::scoring::in_points() {
+                        0.85
+                    } else {
+                        0.55
+                    };
+                    (bx, ly + lpx * 0.6 + vs * under, vs * 0.8, bx + colw - 14.0)
                 } else {
                     let by = top + vs * 0.55;
                     let w = ui::spaced(
@@ -3342,9 +3357,9 @@ impl WheelScreen {
                 };
                 match best {
                     Some(b) => {
-                        let grade = if b.failed { "F" } else { b.grade.as_str() };
-                        let v = pct(b.percent);
-                        let score = points(b.percent);
+                        let grade = crate::scoring::grade(&b);
+                        let grade = grade.as_str();
+                        let (v, score) = both(&b);
                         let gw = if grade.is_empty() {
                             0.0
                         } else {
@@ -3432,9 +3447,11 @@ impl WheelScreen {
                     let rate = b
                         .music_rate
                         .map_or_else(|| "?".into(), |r| crate::speed::label(f64::from(r)));
-                    let v = pct(b.percent);
+                    let (v, score) = both(b);
                     vec![
-                        format!("BEST AT {rate} SPEED {v}  {}", points(b.percent)),
+                        format!("BEST AT {rate} SPEED {v}  {score}")
+                            .trim_end()
+                            .to_string(),
                         format!("BEST AT {rate} SPEED {v}"),
                         format!("AT {rate} SPEED {v}"),
                         format!("AT {rate} {v}"),
@@ -3456,8 +3473,8 @@ impl WheelScreen {
                     }
                     // Percent and score; the score only where the name (and
                     // the best at another speed) still fits after it.
-                    let mut v = pct(r.percent);
-                    let both = format!("{v}  {}", points(r.percent));
+                    let (mut v, score) = both(&r);
+                    let both = format!("{v}  {score}").trim_end().to_string();
                     let need = frame.measure_text(f.bold, &both, ls)[0]
                         + 10.0
                         + frame.measure_text(f.body, &who, ls)[0];
@@ -3938,11 +3955,50 @@ impl WheelScreen {
         }
         let col = pal().text.lerp(pal().label, 0.15).with_alpha(al);
         let cy = top + tp * 1.15 + 2.0 + ap * 0.6;
-        long_name::draw(frame, f.semi, &sum.artist, tx, cy, ap, max_w, scroll, col);
+        // The same song twice in the list: which one this is, never cut off.
+        let meta = ctx.library.songs.get(song);
+        let version = meta
+            .filter(|_| self.also_listed(ctx, song))
+            .map(|m| m.version.label())
+            .filter(|l| !l.is_empty());
+        let mut artist_w = max_w;
+        if let Some(version) = version {
+            let version = format!(" \u{b7} {version}");
+            let version = crate::theme::fit_text(frame, f.semi, &version, ap, max_w * 0.75);
+            let w = frame.measure_text(f.semi, &sum.artist, ap)[0];
+            artist_w = max_w - frame.measure_text(f.semi, &version, ap)[0];
+            let x = tx + w.min(artist_w);
+            ui::label(frame, f.semi, &version, x, cy, ap, col, Align::Left);
+        }
+        long_name::draw(
+            frame,
+            f.semi,
+            &sum.artist,
+            tx,
+            cy,
+            ap,
+            artist_w,
+            scroll,
+            col,
+        );
         // Outside the range (filter off): dimmed.
         if self.wheel.show_all() && !self.wheel.in_range(song) {
             frame.round_rect(r, 12.0, pal().background.with_alpha(0.62 * al));
         }
+    }
+
+    /// Whether another song of the same name is in the list
+    /// ([`crate::versions`]).
+    fn also_listed(&self, ctx: &Ctx, song: usize) -> bool {
+        let set = |i: usize| ctx.library.songs.get(i).map_or(0, |m| m.version.set);
+        let own = set(song);
+        own > 0
+            && self.wheel.entries().iter().any(|e| match *e {
+                WheelEntry::Song { song: s, .. } | WheelEntry::Suggested { song: s, .. } => {
+                    s != song && set(s) == own
+                }
+                _ => false,
+            })
     }
 
     /// Where a long name of `song` has scrolled to, on a row that looks `s`
@@ -4652,14 +4708,16 @@ fn draw_badge(ctx: &Ctx, frame: &mut Frame<'_>, b: &Badge, r: Rect, s: f32, al: 
     }
 }
 
-/// A percent score as shown on the wheel and results ("97.84%").
-pub fn pct(p: f64) -> String {
-    format!("{p:.2}%")
-}
-
-/// A saved percent (0-100) as the score shown while playing: "835,200".
-fn points(percent: f64) -> String {
-    super::gameplay::money(percent / 100.0)
+/// A saved score as shown, and as it counts up while playing where that says
+/// more: "83.52%", "835,200".
+fn both(s: &stepcraft_config::Score) -> (String, String) {
+    let score = s.by(crate::scoring::in_use());
+    let counting = if crate::scoring::in_points() {
+        String::new()
+    } else {
+        crate::scoring::counted(score)
+    };
+    (crate::scoring::text(score), counting)
 }
 
 /// How the selected song's charts are laid out when they don't all fit.
@@ -4763,10 +4821,9 @@ pub fn style_name(s: ChartStyle) -> &'static str {
     }
 }
 
-/// StepStream's rating of a chart with one decimal (None: not rated).
+/// StepStream's rating of a chart as shown, with one decimal (None: not rated).
 pub(super) fn rating_text(c: &stepcraft_gameplay::ChartSummary) -> Option<String> {
-    c.rating_x10
-        .map(|r10| format!("{:.1}", f64::from(r10) / 10.0))
+    c.rating_x10.map(|r10| levels::text(f64::from(r10) / 10.0))
 }
 
 #[cfg(test)]
@@ -4891,12 +4948,5 @@ mod tests {
         assert_eq!(of("Hard"), Some(true));
         assert_eq!(of("Medium"), Some(false));
         assert!(badges_of(&p, &lee, "dance-double").is_empty());
-    }
-
-    #[test]
-    fn saved_percent_as_the_in_game_score() {
-        assert_eq!(points(83.52), "835,200");
-        assert_eq!(points(100.0), "1,000,000");
-        assert_eq!(points(0.0), "0");
     }
 }

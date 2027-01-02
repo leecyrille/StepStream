@@ -500,6 +500,7 @@ How others do it:
 - **Clean launch for front ends.** No console window, so it starts cleanly from CoinOps, LaunchBox or a desktop shortcut. The log goes to `%APPDATA%\STEPcraft\config\logs\stepcraft.log`.
 - **Boots straight to playing.** Pick how many are playing, then each player's profile (for example C450, 1X or a kids' C150), and you're on the song wheel. The Locked mode hides every setting, so it suits a kids' setup. The Kiosk mode is for a public cabinet: everyone is a Guest.
 - **Songs at your level.** Each preset has a min / favourite / max difficulty. The wheel shows the songs in your range and picks your chart for you.
+- **Your kind of scoring:** ITG's percentage, DDR's points or the EX score. The [online leaderboards](https://stepstreamgame.com/leaderboards) can show all three.
 - **Pads that stay put.** Dance pads are tied to their USB VID/PID, Xbox controllers keep their own slots, and the keyboard always works. Unplugging something never shuffles the players.
 - **1 to 4 players**, singles and doubles, each with their own speed, difficulty and colour.
 - **Reads what you already have:** dance song packs for StepMania, ITGmania, OutFox and Dance With Intensity (`.ssc`, `.sm`, `.sma` and `.dwi`, with music in OGG, MP3, Opus, WAV, FLAC, M4A, AAC or AIFF), note skins, judgment graphics, fonts and backgrounds.

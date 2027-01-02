@@ -47,6 +47,12 @@ pub fn utc_offset_secs() -> i64 {
     0
 }
 
+/// The local date of a Unix time as `YYYYMMDD`, `offset` seconds from UTC.
+pub fn compact_day(unix: u64, offset: i64) -> String {
+    let local = i64::try_from(unix).unwrap_or(0) + offset;
+    civil_from_days(local.div_euclid(86_400)).replace('-', "")
+}
+
 /// The local date of a Unix time, to read: "Dec 26, 2026".
 pub fn date_text(unix: u64) -> String {
     let local = i64::try_from(unix).unwrap_or(0) + utc_offset_secs();

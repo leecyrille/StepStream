@@ -12,6 +12,7 @@ crate-type = ["rlib", "cdylib"]
 
 [dependencies]
 stepcraft-chart.workspace = true
+stepcraft-config.workspace = true
 stepcraft-gameplay.workspace = true
 serde.workspace = true
 serde_json.workspace = true

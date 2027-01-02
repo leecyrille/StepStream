@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender};
 
 use serde_json::{json, Value};
-use stepcraft_config::{now_unix, ConfigStore};
+use stepcraft_config::{now_unix, ConfigStore, Scoring};
 
 use account::{Account, Accounts};
 pub use net::Failure;
@@ -64,7 +64,7 @@ pub enum PlayState {
 /// Where a play got its player.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Ranked {
-    /// Percent times 10,000, as all scores online.
+    /// ITG's percent times 10,000, whatever the game shows.
     pub score: u32,
     pub best: u32,
     pub previous_best: Option<u32>,
@@ -86,6 +86,7 @@ pub struct Query {
     pub slow: bool,
     /// Only the profile's friends and themselves.
     pub friends: bool,
+    pub scoring: Scoring,
     /// Asked as this profile's account.
     pub profile: String,
     /// The song's title: easy levels of two songs can have the same steps.
@@ -100,6 +101,8 @@ pub struct Board {
     pub total: u32,
     /// How many of them are friends.
     pub friends: u32,
+    /// Which version of the level it is ([`lists::Level::version`]).
+    pub version: String,
     /// The song's levels, as far as the server knows them.
     pub levels: Vec<lists::Level>,
 }
@@ -108,6 +111,7 @@ pub struct Board {
 pub struct Entry {
     pub rank: u32,
     pub name: String,
+    /// By the ranking's scoring ([`score_text`]).
     pub score: u32,
     pub grade: String,
     pub full_combo: bool,
@@ -198,6 +202,13 @@ pub struct Online {
     /// A song to open on the wheel.
     pub go_to: Option<crate::song_link::Link>,
     places: places::Places,
+    /// What the leaderboards screen ranks by, until the game is closed.
+    pub scoring: Scoring,
+}
+
+/// An online score as text: a percent times 10,000, or DDR's points.
+pub fn score_text(scoring: Scoring, score: u32) -> String {
+    crate::scoring::text_by(scoring, f64::from(score) / 1e4)
 }
 
 /// "1.23%" between two scores.
@@ -253,6 +264,7 @@ impl Online {
             passed_card: None,
             go_to: None,
             places: Default::default(),
+            scoring: Scoring::Itg,
         }
     }
 
@@ -787,6 +799,7 @@ impl Online {
                 "speed": q.speed,
                 "slow": q.slow,
                 "who": if q.friends { "friends" } else { "all" },
+                "scoring": q.scoring.key(),
                 "title": q.title,
             }),
         );
@@ -1553,6 +1566,7 @@ fn board(v: &Value) -> Board {
         near: list("near"),
         total: number(&v["total"]),
         friends: number(&v["friends"]),
+        version: v["version"].as_str().unwrap_or_default().into(),
         levels: v["levels"]
             .as_array()
             .into_iter()

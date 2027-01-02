@@ -1847,6 +1847,8 @@ pub fn run(args: PlayArgs) -> Result<()> {
     let footer = footer_hint(store.bindings(), mode, input.devices());
 
     crate::theme::apply(&store.settings().theme);
+    crate::levels::show_on(store.settings().gameplay.level_scale);
+    crate::scoring::go_by(store.settings().gameplay.scoring);
     let mut ctx = Ctx::new(store, audio, library, fonts, args, session);
     ctx.scan = scan;
     ctx.pace = crate::pace::Pace::new(ctx.store.dir(), stepcraft_config::on_small_board());
@@ -2703,6 +2705,8 @@ pub fn run(args: PlayArgs) -> Result<()> {
         if crate::theme::apply(&ctx.store.settings().theme) {
             log::info!("theme colours updated");
         }
+        crate::levels::show_on(ctx.store.settings().gameplay.level_scale);
+        crate::scoring::go_by(ctx.store.settings().gameplay.scoring);
 
         // ---- draw -----------------------------------------------------------------
         if shot_pending.is_none() && shots.first().is_some_and(|(t, _)| elapsed >= *t) {

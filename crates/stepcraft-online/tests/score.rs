@@ -1,6 +1,8 @@
 //! A play judged in the game and the same one on the server.
 
 use stepcraft_chart::{parse_ssc, steps_text, HashedChart, NoteKind};
+use stepcraft_config::scorings::itg_grade;
+use stepcraft_config::Scoring;
 use stepcraft_gameplay::PlayerSession;
 use stepcraft_online::{presses, rules, score, Judged};
 
@@ -77,8 +79,20 @@ fn the_server_judges_as_the_game_does() {
         );
         assert_eq!((s.holds[0], s.mines_hit), (k.held, k.mines_hit));
         assert_eq!(s.max_combo, game.score.max_combo());
-        assert_eq!(s.grade, game.grade().label());
-        assert!((f64::from(s.score) / 1e6 - game.score.percent()).abs() < 2e-6);
+        let itg = game.score.by(Scoring::Itg);
+        assert_eq!(s.grade, itg_grade(itg, s.failed));
+        assert!((f64::from(s.score) / 1e4 - itg).abs() < 2e-4);
+        assert!((f64::from(s.ex) / 1e4 - game.score.by(Scoring::Ex)).abs() < 2e-4);
+        assert!((f64::from(s.ddr) / 1e4 - game.score.by(Scoring::Ddr)).abs() < 2e-3);
+        assert_eq!(s.inner, k.inner);
+        // In whole numbers, as the server worked out the plays from before.
+        let [m, p, g, o, b, x] = s.judgments.map(i64::from);
+        let (held, mines) = (i64::from(s.holds[0]), i64::from(s.mines_hit));
+        let n = m + p + g + o + b + x + held + i64::from(s.holds[1]);
+        let points = 5 * (m + held) + 4 * p + 2 * g - 6 * (b + mines) - 12 * x;
+        assert_eq!(i64::from(s.score), points.max(0) * 1_000_000 / (5 * n));
+        let tens = (m + p + held) * 100_000 + g * 60_000 + o * 20_000 - (p + g + o) * n;
+        assert_eq!(i64::from(s.ddr), tens / n * 10);
         assert!(k.miss > 0 && k.held > 0, "{k:?}");
         let json = stepcraft_online::score_json(
             text.as_bytes(),
@@ -115,7 +129,12 @@ fn nonsense_is_refused() {
             },
         )
     };
-    assert_eq!(play(1.0, vec![(50_000, 0, 1)]).unwrap().score, 1_000_000);
+    let best = play(1.0, vec![(50_000, 0, 1)]).unwrap();
+    assert_eq!(
+        (best.score, best.ddr, best.ex),
+        (1_000_000, 1_000_000, 1_000_000)
+    );
+    assert_eq!(best.grade, "★★★★");
     assert_eq!(play(1.0, vec![]).unwrap().score, 0);
     assert!(play(f64::NAN, vec![]).is_err());
     assert!(play(9.0, vec![]).is_err());

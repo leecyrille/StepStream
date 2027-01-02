@@ -3,11 +3,12 @@
 //! timing, life and combos on the right as one connected block sharing one
 //! time scale, so a miss line runs down through what it cost.
 
+use stepcraft_config::Scoring;
 use stepcraft_gameplay::{TapJudgment, TimingWindows};
 use stepcraft_render::{Align, Color, Fade, Frame, Rect};
 
 use super::pictures::Picture;
-use super::{money, windows_from, GameplayScreen, Player, BAR, LIFE_SAMPLE};
+use super::{windows_from, GameplayScreen, Player, BAR, LIFE_SAMPLE};
 use crate::app::Ctx;
 use crate::playlog::StepLog;
 use crate::theme::{self, judgment_color, pal, player_color, H, W};
@@ -604,7 +605,7 @@ impl GameplayScreen {
         // Difficulty, CALCULATED (StepStream's rating at this music rate)
         // and, dimmer, OFFICIAL (the pack's meter).
         let calculated = pl.calculated.map_or("\u{2014}".into(), |r| {
-            format!("{:.1}", crate::skill::at_rate((r, r, r), self.music_rate).0)
+            crate::levels::text(crate::skill::at_rate((r, r, r), self.music_rate).0)
         });
         let left = numbers(
             frame,
@@ -685,9 +686,9 @@ impl GameplayScreen {
         // (neither in traditional mode).
         if let Some(skill) = &pl.skill_before {
             let expected = pl.expected(self.music_rate);
-            let expected = expected.map_or("\u{2014}".into(), |e| format!("{e:.0}%"));
+            let expected = expected.map_or("\u{2014}".into(), crate::scoring::about);
             let items = [
-                ("SKILL", format!("{:.1}", skill.overall), pal().text),
+                ("SKILL", crate::levels::text(skill.overall), pal().text),
                 ("EXPECTED", expected, pal().text),
             ];
             numbers(frame, ctx, &items, 170.0, 36.0);
@@ -820,18 +821,19 @@ impl GameplayScreen {
     fn panel_foot(&self, ctx: &Ctx, frame: &mut Frame<'_>, pl: &Player) {
         let sc = &pl.session.score;
         let c = sc.counts();
-        let best = pl.best.map_or("\u{2014}".into(), |b| format!("{b:.2}%"));
+        let best = pl.best.map_or("\u{2014}".into(), crate::scoring::text);
         let holds = c.held + c.let_go + c.missed_hold;
+        let other = |by| crate::scoring::text_by(by, sc.by(by));
         let mut cells = vec![
             ("YOUR BEST", best, 190.0),
-            (
-                "STRICT SCORE (EX)",
-                format!("{:.2}%", sc.ex_percent() * 100.0),
-                232.0,
-            ),
+            // The EX score, or ITG's percent where that is on show already.
+            match crate::scoring::in_use() {
+                Scoring::Ex => ("ITG SCORE", other(Scoring::Itg), 232.0),
+                _ => ("STRICT SCORE (EX)", other(Scoring::Ex), 232.0),
+            },
             ("MAX COMBO", sc.max_combo().to_string(), 170.0),
             ("HOLDS", format!("{}/{holds}", c.held), 170.0),
-            ("SCORE", money(sc.percent()), 310.0),
+            ("SCORE", crate::scoring::counting(sc), 310.0),
         ];
         if pl.preset.guest() {
             // Nothing is saved, so there is no best: the others get its room.

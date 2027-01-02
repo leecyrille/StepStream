@@ -4,8 +4,8 @@ use stepcraft_render::{Align, Color, Frame, Rect};
 
 use super::*;
 use crate::online::places::ordinal;
+use crate::online::score_text;
 use crate::screens::menu::look;
-use crate::screens::online::percent;
 use crate::screens::profile::{soft, thousands};
 use crate::screens::wheel::menu::{draw_keys, KEYS_H};
 use crate::theme::{self, pal, H, W};
@@ -136,6 +136,12 @@ impl LeaderboardsScreen {
         if !self.search.is_empty() {
             narrow.push(format!("Search: {}", self.search));
         }
+        if self.speed > 0 {
+            narrow.push(SPEEDS[self.speed].1.to_string());
+        }
+        if self.slow {
+            narrow.push("Song below 100%".to_string());
+        }
         if !narrow.is_empty() {
             let x = MARGIN + 340.0;
             let s = narrow.join(", ");
@@ -233,8 +239,15 @@ impl LeaderboardsScreen {
             let level = format!("{} {}", l.name, l.meter);
             let ink = theme::difficulty_color(l.difficulty);
             text(frame, f.bold, &level, x, cy + 20.0, 23.0, ink, Align::Left);
-            let x = x + frame.measure_text(f.bold, &level, 23.0)[0] + 16.0;
-            let more = about(song, self.sort);
+            let mut x = x + frame.measure_text(f.bold, &level, 23.0)[0];
+            // Which version, before the name: a long name gets cut off, not this.
+            if !l.version.is_empty() {
+                let day = format!(" \u{b7} {}", l.version);
+                text(frame, f.medium, &day, x, cy + 20.0, 22.0, ink, Align::Left);
+                x += frame.measure_text(f.medium, &day, 22.0)[0];
+            }
+            let x = x + 16.0;
+            let more = about(song, self.sort, self.scoring);
             let more = theme::fit_text(frame, f.medium, &more, 22.0, room + r.x + 24.0 - x);
             text(
                 frame,
@@ -256,7 +269,9 @@ impl LeaderboardsScreen {
             ctx.online
                 .place(self.profile(), self.keyboard, &song.level.steps)
         };
-        song.rank.or_else(|| known().map(|p| p.rank))
+        let itg = self.scoring == Scoring::Itg;
+        song.rank
+            .or_else(|| known().filter(|_| itg).map(|p| p.rank))
     }
 
     fn draw_card(&self, ctx: &Ctx, frame: &mut Frame<'_>, spots: &mut Vec<(Rect, Spot)>) {
@@ -287,7 +302,13 @@ impl LeaderboardsScreen {
             text(frame, f.xbold, l, x, cy, px, WHITE, Align::Left);
             cy += 32.0;
         }
-        let artist = theme::fit_text(frame, f.medium, &song.artist, 23.0, room);
+        // The chosen level's, once the server told; the row's until then.
+        let version = match self.board(ctx) {
+            Some(Ok(b)) => &b.version,
+            _ => &song.level.version,
+        };
+        let artist = with_version(&song.artist, version);
+        let artist = theme::fit_text(frame, f.medium, &artist, 23.0, room);
         let cy = TOP + if two { 94.0 } else { 80.0 };
         text(frame, f.medium, &artist, x, cy, 23.0, soft(), Align::Left);
 
@@ -315,26 +336,21 @@ impl LeaderboardsScreen {
             spots.push((r, Spot::Everyone(!only)));
             tx += w + 10.0;
         }
-        // Filters that aren't as usual say so.
-        let mut only: Vec<&str> = Vec::new();
-        if self.speed > 0 {
-            only.push(SPEEDS[self.speed].1);
+        let mut right = x + w;
+        for s in Scoring::OFFERED.into_iter().rev() {
+            let w = frame.measure_text(f.bold, s.label(), 24.0)[0] + 32.0;
+            let r = Rect::new(right - w, TOP + 192.0, w, 42.0);
+            let back = if s == self.scoring {
+                PINK
+            } else {
+                Color::hex(0x242424)
+            };
+            frame.round_rect(r, 8.0, back);
+            let [cx, cy] = mid(r);
+            text(frame, f.bold, s.label(), cx, cy, 24.0, WHITE, Align::Center);
+            spots.push((r, Spot::Scoring(s)));
+            right -= w + 8.0;
         }
-        if self.slow {
-            only.push("Song below 100%");
-        }
-        let only = only.join(", ");
-        let cy = TOP + 213.0;
-        text(
-            frame,
-            f.medium,
-            &only,
-            x + w,
-            cy,
-            21.0,
-            look::YELLOW,
-            Align::Right,
-        );
 
         let list = Rect::new(CARD.x + 10.0, LIST_Y, CARD.w - 20.0, LINE_H * LINES as f32);
         spots.push((list, Spot::Scores));
@@ -358,7 +374,7 @@ impl LeaderboardsScreen {
         for (i, at) in layout(lines.len(), &kept, line) {
             let r = Rect::new(list.x, list.y + at as f32 * LINE_H, list.w, LINE_H);
             let on = self.scores && i == self.line;
-            draw_line(ctx, frame, r, lines[i], on);
+            draw_line(ctx, frame, r, lines[i], self.scoring, on);
             spots.push((r, Spot::Line(i)));
         }
     }
@@ -391,13 +407,24 @@ impl LeaderboardsScreen {
             };
             frame.round_rect(b, 8.0, back);
             let cx = b.x + w * 0.5;
+            // Two of the same name say which version they are, below the number.
+            let up = if l.version.is_empty() { 0.0 } else { 1.0 };
+            if up > 0.0 {
+                // "20270101_0527" on a narrow tile: the year goes first.
+                let wide = frame.measure_text(f.medium, &l.version, 15.0)[0] > w - 6.0;
+                let day = l.version.get(4..).filter(|_| wide);
+                let day = day.unwrap_or(&l.version);
+                let day = theme::fit_text(frame, f.medium, day, 15.0, w - 6.0);
+                let y = b.y + 55.0;
+                text(frame, f.medium, &day, cx, y, 15.0, ink, Align::Center);
+            }
             let name = theme::fit_text(frame, f.semi, &l.name, 19.0, w - 10.0);
             text(
                 frame,
                 f.semi,
                 &name,
                 cx,
-                b.y + 19.0,
+                b.y + 19.0 - 5.0 * up,
                 19.0,
                 ink,
                 Align::Center,
@@ -408,8 +435,8 @@ impl LeaderboardsScreen {
                 f.xbold,
                 &meter,
                 cx,
-                b.y + 45.0,
-                29.0,
+                b.y + 45.0 - 10.0 * up,
+                29.0 - 3.0 * up,
                 ink,
                 Align::Center,
             );
@@ -455,6 +482,7 @@ impl LeaderboardsScreen {
                 let v = if self.friends { "Friends" } else { "Everyone" };
                 ("Scores of", v.into(), true)
             }
+            Item::Scoring => ("Scoring", self.scoring.label().into(), true),
             Item::Input => {
                 let v = if self.keyboard {
                     "Keyboard/controller"
@@ -517,7 +545,7 @@ impl LeaderboardsScreen {
         let mut about = vec![format!(
             "{}, {}, {}. Arrow speed {}{}",
             ordinal(e.rank),
-            percent(e.score),
+            score_text(self.scoring, e.score),
             if e.full_combo {
                 format!("{} with a full combo", e.grade)
             } else {
@@ -600,7 +628,7 @@ impl LeaderboardsScreen {
                 (
                     Cap::Text("HOLD START"),
                     false,
-                    "My Scores, friends, search, play",
+                    "My Scores, scoring, search, play",
                 ),
                 (back, false, "Song menu"),
             ],
@@ -615,21 +643,31 @@ impl LeaderboardsScreen {
 }
 
 /// What a row says after its level.
-fn about(song: &Song, sort: Sort) -> String {
+fn about(song: &Song, sort: Sort, scoring: Scoring) -> String {
     let players = match song.players {
         0 => String::new(),
         1 => "1 player".into(),
         n => format!("{} players", thousands(n.into())),
     };
     match (sort, &song.by, song.mine) {
-        (Sort::Latest, Some((name, score)), _) => format!("{} by {name}", percent(*score)),
-        (Sort::Mine, _, Some(mine)) => format!("{}, {players}", percent(mine)),
+        (Sort::Latest, Some((name, score)), _) => {
+            format!("{} by {name}", score_text(scoring, *score))
+        }
+        (Sort::Mine, _, Some(mine)) => format!("{}, {players}", score_text(scoring, mine)),
         _ if song.players == 0 => song.artist.clone(),
         _ => players,
     }
 }
 
-fn draw_line(ctx: &Ctx, frame: &mut Frame<'_>, r: Rect, e: &Entry, on: bool) {
+/// A level that is there with other steps too says which version it is.
+fn with_version(words: &str, version: &str) -> String {
+    match version {
+        "" => words.into(),
+        v => format!("{words} \u{b7} version {v}"),
+    }
+}
+
+fn draw_line(ctx: &Ctx, frame: &mut Frame<'_>, r: Rect, e: &Entry, scoring: Scoring, on: bool) {
     let f = &ctx.fonts;
     let (back, ink) = match (e.me, e.friend) {
         (true, _) => (YOU_BACK, YOU),
@@ -651,25 +689,22 @@ fn draw_line(ctx: &Ctx, frame: &mut Frame<'_>, r: Rect, e: &Entry, on: bool) {
         person(frame, [r.x + 104.0, cy], FRIEND);
     }
     let right = r.x + r.w - 16.0;
-    let score = percent(e.score);
+    let score = score_text(scoring, e.score);
     text(frame, f.bold, &score, right, cy, 25.0, WHITE, Align::Right);
     let grade = right - 178.0;
-    let w = look::text_w(frame, f, &e.grade, 32.0);
+    // ITG's stars aren't in the display font.
+    let (font, px) = if e.grade.contains('\u{2605}') {
+        (f.heavy, 21.0)
+    } else {
+        (f.display, 32.0)
+    };
+    let w = frame.measure_text(font, &e.grade, px)[0];
     let colors = [
         (0.0, Color::hex(0xFF2BA6)),
         (0.5, Color::hex(0x9B5CFF)),
         (1.0, Color::hex(0x3FD4E8)),
     ];
-    ui::gradient_label(
-        frame,
-        f.display,
-        &e.grade,
-        grade - w * 0.5,
-        cy,
-        32.0,
-        0.0,
-        &colors,
-    );
+    ui::gradient_label(frame, font, &e.grade, grade - w * 0.5, cy, px, 0.0, &colors);
     let mut end = grade - 50.0;
     if e.full_combo {
         text(

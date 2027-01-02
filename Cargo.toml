@@ -4,7 +4,7 @@ members = ["crates/*"]
 exclude = ["vendor"]
 
 [workspace.package]
-version = "20270101.1731.0"
+version = "20270101.1830.0"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/leecyrille/StepStream"

@@ -334,6 +334,20 @@ pub(crate) const SHARED: &[Desc] = &[
         "How exact a step must be for each judgment: \"itg\" (In The Groove, default), \"ddr\" (strictest; players' measurements, Konami publishes none) or \"stepmania\". Every play is scored under all three, so best scores switch with it. The skill rating doesn't depend on it.",
     ),
     d(
+        "gameplay.scoring",
+        || ValueKind::Choice {
+            values: vec!["itg".into(), "ddr".into(), "ex".into()],
+        },
+        "How a play is scored: \"itg\" (In The Groove's percent and grades, default), \"ddr\" (out of 1,000,000 with DDR's grades) or \"ex\" (the EX score of ITG tournaments, strictest: only steps within 15 ms count in full). Every play is scored all three ways, so best scores switch with it. The judgments are `gameplay.timing`'s. Skill doesn't depend on it.",
+    ),
+    d(
+        "gameplay.level_scale",
+        || ValueKind::Choice {
+            values: vec!["itg".into(), "ddr".into()],
+        },
+        "The scale StepStream's own ratings, skills and level ranges are shown on: \"itg\" (default) or \"ddr\" (1 to 20, as DDR has used since DDR X; an estimate from official charts). Only what is shown: presets' min, nominal and max are ITG levels either way.",
+    ),
+    d(
         "gameplay.judge_windows.marvelous_ms",
         judge_k,
         "Marvelous window in ms (null = the chosen timing's own).",

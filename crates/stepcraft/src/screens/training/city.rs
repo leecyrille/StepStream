@@ -187,7 +187,7 @@ impl City {
             }
             if l.names {
                 let ink = Color::WHITE.with_alpha(if quiet { 0.5 } else { 0.95 } * l.alpha);
-                let level = t.level.map_or(String::new(), |v| format!("{v:.1}"));
+                let level = t.level.map_or(String::new(), crate::levels::text);
                 let up = if t.medal > 0 { 50.0 } else { 34.0 } * l.size;
                 let px = if on { 34.0 } else { 26.0 };
                 ui::Neon::new(px, ink, hue).draw(frame, f.heavy, &level, [x, roof - up]);

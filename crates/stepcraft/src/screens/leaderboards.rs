@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use stepcraft_config::bindings::Action;
+use stepcraft_config::Scoring;
 use stepcraft_gameplay::flow::FlowConfig;
 use stepcraft_gameplay::{ChartStyle, FlowCommand, FlowController, Screen as FlowScreen};
 use stepcraft_render::{Rect, Renderer};
@@ -66,6 +67,7 @@ enum Item {
     List,
     Only,
     Who,
+    Scoring,
     Input,
     Speed,
     SongSpeed,
@@ -113,6 +115,7 @@ enum Spot {
     Song(usize),
     Level(usize),
     Everyone(bool),
+    Scoring(Scoring),
     Line(usize),
     Sort(Sort),
     Input,
@@ -141,6 +144,9 @@ pub struct LeaderboardsScreen {
     speed: usize,
     slow: bool,
     friends: bool,
+    /// The rankings go by ITG's percent until another one is chosen here,
+    /// whatever the game shows (Lee, Jan 1 2027).
+    scoring: Scoring,
     sort: Sort,
     only: Only,
     search: String,
@@ -149,6 +155,9 @@ pub struct LeaderboardsScreen {
     songs: Vec<Song>,
     /// The state of the list `songs` was made from.
     songs_of: Option<u32>,
+    /// The same rows are on their way by another scoring: those here stay
+    /// until then, so that the chosen one stays chosen.
+    rows_stay: bool,
     sel: usize,
     /// The levels of the chosen song, and which one is shown.
     levels: Vec<Level>,
@@ -191,12 +200,14 @@ impl LeaderboardsScreen {
             speed: 0,
             slow: false,
             friends: false,
+            scoring: ctx.online.scoring,
             sort: Sort::default(),
             only: Only::default(),
             search: String::new(),
             pages: 1,
             songs: Vec::new(),
             songs_of: None,
+            rows_stay: false,
             sel: 0,
             levels: Vec::new(),
             level: 0,
@@ -265,6 +276,7 @@ impl LeaderboardsScreen {
             sort: self.sort,
             only: self.only,
             keyboard: self.keyboard,
+            scoring: self.scoring,
             search: self.search.clone(),
             page,
             profile: self.profile().to_string(),
@@ -281,6 +293,7 @@ impl LeaderboardsScreen {
         self.pages = 1;
         self.sel = 0;
         self.songs_of = None;
+        self.rows_stay = false;
         self.scores = false;
         if !self.needs_account(ctx) {
             ctx.online.list(&self.list_query(1), ctx.now);
@@ -296,7 +309,11 @@ impl LeaderboardsScreen {
             self.songs.clear();
             return;
         }
-        if self.songs_of != Some(ctx.online.lists_seen) {
+        self.rows_stay &= (1..=self.pages).any(|page| {
+            let q = self.list_query(page);
+            ctx.online.shown_list(&q).is_none()
+        });
+        if !self.rows_stay && self.songs_of != Some(ctx.online.lists_seen) {
             self.songs_of = Some(ctx.online.lists_seen);
             self.songs.clear();
             self.songs.extend(self.here.clone());
@@ -385,6 +402,7 @@ impl LeaderboardsScreen {
             speed: SPEEDS[self.speed].0,
             slow: self.slow,
             friends: self.friends,
+            scoring: self.scoring,
             profile: self.profile().to_string(),
             title: self.song()?.title.clone(),
         })
@@ -413,7 +431,13 @@ impl LeaderboardsScreen {
         if self.filters(ctx).len() > 1 {
             v.push(Item::Only);
         }
-        v.extend([Item::Who, Item::Input, Item::Speed, Item::SongSpeed]);
+        v.extend([
+            Item::Who,
+            Item::Scoring,
+            Item::Input,
+            Item::Speed,
+            Item::SongSpeed,
+        ]);
         if self.profiles.len() > 1 {
             v.push(Item::Player);
         }
@@ -463,6 +487,19 @@ impl LeaderboardsScreen {
         self.new_list(ctx);
     }
 
+    /// Ranks by another scoring: the same songs, from the same place.
+    fn set_scoring(&mut self, ctx: &mut Ctx, scoring: Scoring) {
+        self.scoring = scoring;
+        ctx.online.scoring = scoring;
+        self.songs_of = None;
+        self.rows_stay = true;
+        for s in &mut self.songs {
+            (s.by, s.mine) = (None, None);
+        }
+        self.fill(ctx);
+        self.new_level(ctx);
+    }
+
     fn change(&mut self, ctx: &mut Ctx, item: Item, by: isize) {
         let turn = |at: usize, n: usize| (at as isize + by).rem_euclid(n.max(1) as isize) as usize;
         match item {
@@ -478,6 +515,9 @@ impl LeaderboardsScreen {
             Item::Who => {
                 self.friends = !self.friends;
                 self.new_level(ctx);
+            }
+            Item::Scoring => {
+                self.set_scoring(ctx, step(&Scoring::OFFERED, self.scoring, by));
             }
             Item::Input => {
                 self.keyboard = !self.keyboard;
@@ -797,6 +837,7 @@ impl LeaderboardsScreen {
                 self.new_level(ctx);
             }
             Spot::Everyone(all) if self.friends == all => self.change(ctx, Item::Who, 1),
+            Spot::Scoring(s) if s != self.scoring => self.set_scoring(ctx, s),
             Spot::Line(i) => {
                 self.scores = true;
                 self.line = i;
@@ -815,7 +856,7 @@ impl LeaderboardsScreen {
                 return self.act(ctx, d);
             }
             Spot::Key(k) => self.press(ctx, k),
-            Spot::Everyone(_) | Spot::Songs | Spot::Scores => {}
+            Spot::Everyone(_) | Spot::Scoring(_) | Spot::Songs | Spot::Scores => {}
         }
         Next::Stay
     }
@@ -985,6 +1026,7 @@ fn levels_of(m: &SongMeta, style: &str) -> Vec<Level> {
         meter: c.meter.max(0) as u32,
         difficulty: c.difficulty,
         style: style.to_string(),
+        version: String::new(),
     };
     charts.iter().map(level).collect()
 }

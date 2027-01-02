@@ -4,6 +4,7 @@
 
 use serde_json::{json, Value};
 use stepcraft_chart::Difficulty;
+use stepcraft_config::Scoring;
 
 use super::{number, Key, Online, BOARD_KEEPS};
 
@@ -70,6 +71,7 @@ pub struct ListQuery {
     pub sort: Sort,
     pub only: Only,
     pub keyboard: bool,
+    pub scoring: Scoring,
     pub search: String,
     /// From 1.
     pub page: u32,
@@ -86,6 +88,8 @@ pub struct Level {
     pub difficulty: Difficulty,
     /// `dance-single` or `dance-double`.
     pub style: String,
+    /// "20270101" when the level is there with other steps too, else empty.
+    pub version: String,
 }
 
 /// A row of a list of songs.
@@ -118,6 +122,7 @@ pub(super) fn level(v: &Value) -> Level {
         meter: number(&v["meter"]),
         difficulty: Difficulty::parse(s("difficulty")).unwrap_or_default(),
         style: s("style").into(),
+        version: s("version").into(),
     }
 }
 
@@ -157,6 +162,7 @@ impl Online {
         self.lists.insert(q.clone(), (now, shown));
         let body = json!({
             "input": if q.keyboard { "keyboard" } else { "pad" },
+            "scoring": q.scoring.key(),
             "sort": q.sort.name(),
             "show": if q.only == Only::Mine { "have" } else { "all" },
             "fit": if q.only == Only::Reach { "reach" } else { "" },
@@ -200,15 +206,17 @@ mod tests {
         let p = page(&json!({ "more": true, "songs": [
             { "title": "Useful Engine", "artist": "PactoTech", "steps": "s1:ab", "name": "Expert+ 10",
               "difficulty": "Edit", "meter": 10, "style": "dance-single", "players": 3,
-              "mine": 721_000, "rank": 2, "by": { "name": "Zoe", "score": 912_300 } },
+              "mine": 721_000, "rank": 2, "version": "20270101", "by": { "name": "Zoe", "score": 912_300 } },
             { "title": "Other", "name": "Hard 9", "difficulty": "Hard", "meter": 9, "mine": null, "rank": null, "by": null },
         ] }));
         assert!(p.more);
         let s = &p.songs[0];
         assert_eq!((s.level.name.as_str(), s.level.meter), ("Expert+", 10));
         assert_eq!(s.level.difficulty, Difficulty::Edit);
+        assert_eq!(s.level.version, "20270101");
         assert_eq!((s.mine, s.rank), (Some(721_000), Some(2)));
         assert_eq!(s.by, Some(("Zoe".into(), 912_300)));
         assert_eq!((p.songs[1].mine, &p.songs[1].by), (None, &None));
+        assert_eq!(p.songs[1].level.version, "");
     }
 }

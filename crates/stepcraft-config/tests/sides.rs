@@ -158,7 +158,7 @@ fn old_bests_go_to_the_side_they_were_played_on() {
             .unwrap();
     }
     // As the version before sides wrote it.
-    for f in ["profile.toml", "timing-scores.json"] {
+    for f in ["profile.toml", "timing-scores.json", "scoring-scores.json"] {
         let path = dir.path().join(f);
         let text = std::fs::read_to_string(&path).unwrap();
         let text = text

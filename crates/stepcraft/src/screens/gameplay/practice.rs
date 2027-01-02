@@ -107,7 +107,7 @@ impl Section {
 /// How one player's passes went, since the section or speed last changed.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 struct Passes {
-    /// Percent (0-100) of the last one and of the best.
+    /// The score ([`crate::scoring`]) of the last one and of the best.
     last: Option<f64>,
     best: Option<f64>,
     /// The last one beat the ones before it.
@@ -115,10 +115,10 @@ struct Passes {
 }
 
 impl Passes {
-    fn add(&mut self, percent: f64) {
-        self.new_best = self.best.is_some_and(|b| percent > b);
-        self.best = Some(self.best.map_or(percent, |b| b.max(percent)));
-        self.last = Some(percent);
+    fn add(&mut self, score: f64) {
+        self.new_best = self.best.is_some_and(|b| score > b);
+        self.best = Some(self.best.map_or(score, |b| b.max(score)));
+        self.last = Some(score);
     }
 }
 
@@ -519,7 +519,7 @@ impl GameplayScreen {
         practice.count += 1;
         for (passes, pl) in practice.passes.iter_mut().zip(&self.players) {
             if pl.session.judge.totals().steps > 0 {
-                passes.add(pl.session.score.percent() * 100.0);
+                passes.add(crate::scoring::so_far(&pl.session.score));
             }
         }
         let span = practice.span();
@@ -625,13 +625,13 @@ impl GameplayScreen {
         let (top, big, below) = match (passes.last, passes.best) {
             (Some(last), Some(best)) => (
                 format!("PASS {}", practice.count),
-                format!("{last:.2}%"),
+                crate::scoring::text(last),
                 if passes.new_best {
                     "NEW BEST".to_string()
                 } else if practice.count < 2 {
                     String::new()
                 } else {
-                    format!("BEST {best:.2}%")
+                    format!("BEST {}", crate::scoring::text(best))
                 },
             ),
             _ => ("GET READY".to_string(), String::new(), String::new()),

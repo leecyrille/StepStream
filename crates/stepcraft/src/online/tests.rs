@@ -404,6 +404,7 @@ fn two_pcs_and_a_server() {
         speed: "any",
         slow: false,
         friends: false,
+        scoring: Scoring::Itg,
         profile: "1X".into(),
         title: String::new(),
     };

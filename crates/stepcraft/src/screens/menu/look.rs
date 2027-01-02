@@ -8,6 +8,7 @@ use stepcraft_gameplay::skill::{Skill, LEARNING_SONGS};
 use stepcraft_input::Kind;
 use stepcraft_render::{Align, Blend, Color, Frame, Rect, Shape, TextStyle};
 
+use crate::levels;
 use crate::theme::{self, Fonts};
 use crate::ui::{self, Dir};
 
@@ -785,7 +786,7 @@ pub fn levels(
             (cw, h, px, Color::WHITE, chip_ink)
         };
         // Two digits fill a narrow chip.
-        let px = if *m >= 10 && k < 0.9 {
+        let px = if levels::shown((*m).into()) >= 9.5 && k < 0.9 {
             px * k.max(0.7)
         } else {
             px
@@ -794,7 +795,7 @@ pub fn levels(
         text(
             frame,
             f,
-            &m.to_string(),
+            &levels::whole(*m),
             x + cw * 0.5,
             cy,
             px.round(),
@@ -815,7 +816,7 @@ pub fn levels(
 
 /// "9.4", or a dash when there's nothing to show yet.
 pub fn skill_text(v: Option<f64>) -> String {
-    v.map_or("\u{2013}".into(), |v| format!("{v:.1}"))
+    v.map_or("\u{2013}".into(), crate::levels::text)
 }
 
 /// Fitness and Technical as shown: dashes for a fixed profile without

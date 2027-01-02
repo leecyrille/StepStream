@@ -144,6 +144,7 @@ impl Held {
         }
         if self.timed {
             done = done.and(results.timed.save(dir));
+            done = done.and(results.by_scoring.save(dir));
         }
         if self.moments {
             done = done.and(crate::moments::save(dir, results));
@@ -472,15 +473,17 @@ impl ConfigStore {
                 p.training = crate::Training::load(&self.dir);
                 p.sides = crate::SideAnswers::load(&self.dir);
                 p.timed = crate::TimedScores::load(&self.dir);
+                p.by_scoring = crate::ScoringScores::load(&self.dir);
                 if p.sort_sides(&self.launchers) {
                     self.backup("sides")?;
                     p.timed.save(&self.dir)?;
+                    p.by_scoring.save(&self.dir)?;
                     dirty = true;
                 }
                 self.profile = p;
             }
         }
-        self.profile.timing = self.settings.gameplay.timing;
+        self.profile.goes_by(&self.settings.gameplay);
         self.stamps[file.index()] = st;
         if dirty {
             self.save(file)?;
@@ -626,7 +629,8 @@ impl ConfigStore {
             return Ok(());
         }
         let _ = self.settle();
-        self.profile.timed.save(&self.dir)
+        self.profile.timed.save(&self.dir)?;
+        self.profile.by_scoring.save(&self.dir)
     }
 
     fn save_moments(&mut self) -> Result<()> {
@@ -812,7 +816,7 @@ impl ConfigStore {
             self.settings = old;
             return Err(e);
         }
-        self.profile.timing = self.settings.gameplay.timing;
+        self.profile.goes_by(&self.settings.gameplay);
         self.notify(ConfigFile::Settings, Some(path.to_string()));
         self.get(path)
     }
@@ -1216,6 +1220,7 @@ impl ConfigStore {
     pub(crate) fn save_beside_profile(&mut self) -> Result<()> {
         let _ = self.settle();
         self.profile.timed.save(&self.dir)?;
+        self.profile.by_scoring.save(&self.dir)?;
         self.profile.training.save(&self.dir)?;
         crate::moments::save(&self.dir, &self.profile)
     }
@@ -1328,12 +1333,13 @@ impl ConfigStore {
         Ok(tiers)
     }
 
-    /// Changes the bests under the timings `profile.toml` doesn't hold, and
-    /// saves them.
+    /// Changes the bests `profile.toml` doesn't hold (under the other timings
+    /// and by DDR's points), and saves them.
     pub fn update_timed_scores(&mut self, f: impl FnOnce(&mut Profile)) -> Result<()> {
         let mut new = self.profile.clone();
         f(&mut new);
         self.profile.timed = new.timed;
+        self.profile.by_scoring = new.by_scoring;
         self.save_timed()
     }
 
@@ -1409,7 +1415,7 @@ impl ConfigStore {
             self.settings = old;
             return Err(e);
         }
-        self.profile.timing = self.settings.gameplay.timing;
+        self.profile.goes_by(&self.settings.gameplay);
         self.notify(ConfigFile::Settings, None);
         self.update_profile("profile", |p| {
             if let Ok(f) = serde_json::from_value(v["favorites"].clone()) {
@@ -1452,7 +1458,7 @@ impl ConfigStore {
         self.launchers.ensure_not_empty();
         self.bindings = bindings;
         self.profile = profile;
-        self.profile.timing = self.settings.gameplay.timing;
+        self.profile.goes_by(&self.settings.gameplay);
         self.save_all()?;
         self.save_beside_profile()?;
         for f in ConfigFile::ALL {

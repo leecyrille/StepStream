@@ -39,6 +39,7 @@ use stepcraft_gameplay::{Collection, Library, SongSummary};
 
 use crate::net::{self, Fail};
 use crate::songart::{self, StepStats};
+use crate::versions::{self, Version};
 
 /// Bump when [`SongMeta`] changes shape.
 const CACHE_VERSION: u32 = 7;
@@ -100,6 +101,10 @@ pub struct SongMeta {
     /// (the wheel keeps the old ratings until then).
     #[serde(default)]
     pub rating_version: u32,
+    /// Which one of several songs with its name it is (docs/SPEC.md
+    /// "Versions of a song"). Worked out after every scan.
+    #[serde(skip)]
+    pub version: Version,
 }
 
 /// Which songs the game may play in the menus when it picks one itself
@@ -199,6 +204,7 @@ impl SongMeta {
                 .collect(),
             hash: simfile_hash(file).unwrap_or_default(),
             rating_version: stepcraft_chart::rating::ALGORITHM_VERSION,
+            version: Version::default(),
         }
     }
 
@@ -800,6 +806,7 @@ fn assemble(
     let mut hashes = std::collections::HashSet::new();
     let mut prints = std::collections::HashSet::new();
     let mut songs = Vec::with_capacity(entries.len());
+    let mut dates = Vec::with_capacity(entries.len());
     let mut no_audio = Vec::new();
     for (mut e, ri) in entries {
         retitle(&mut e.meta.summary);
@@ -830,6 +837,7 @@ fn assemble(
         if new_hash && new_print {
             infos[ri].songs += 1;
             songs.push(e.meta);
+            dates.push((e.mtime_ns / 1_000_000_000) as u64);
         } else {
             if !quiet {
                 log::debug!("duplicate song hidden: {}", e.meta.file.display());
@@ -838,6 +846,7 @@ fn assemble(
             infos[ri].duplicates += 1;
         }
     }
+    versions::tell_apart(&mut songs, &dates, crate::localtime::utc_offset_secs());
     SongLibrary {
         songs,
         stats,
@@ -1646,6 +1655,47 @@ mod tests {
 
     /// A song that got a new title is still one song beside an older copy,
     /// but another song in a folder of the same name is not hidden.
+    #[test]
+    fn two_versions_of_a_song_say_which_is_which() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Songs");
+        let mk = |pack: &str, title: &str, steps: &str, day: u64| {
+            let p = root.join(pack).join(title);
+            fs::create_dir_all(&p).unwrap();
+            let file = p.join("song.sm");
+            let text =
+                format!("#TITLE:{title};\n#ARTIST:Someone;\n#NOTES:dance-single::Hard:9::{steps};");
+            fs::write(&file, text).unwrap();
+            // Noon, so that the day is the same in most time zones.
+            let at = std::time::Duration::from_secs(day * 86_400 + 43_200);
+            let file = fs::File::options().write(true).open(&file).unwrap();
+            file.set_modified(std::time::UNIX_EPOCH + at).unwrap();
+        };
+        mk("New", "Alpha", "1000", 20_820);
+        mk("Old", "Alpha", "0001", 20_815);
+        mk("Old", "Beta", "1000", 20_815);
+        let cache = dir.path().join(CACHE_FILE);
+        let roots = [root.clone()];
+        // The same from the cache as from the files.
+        for _ in 0..2 {
+            let lib = SongLibrary::scan(&roots, Some(&cache));
+            let label = |id: &str| {
+                let m = lib.songs.iter().find(|m| m.summary.id == id).unwrap();
+                (m.version.set, m.version.label())
+            };
+            let offset = crate::localtime::utc_offset_secs();
+            let day = |d: u64| {
+                let day = crate::localtime::compact_day(d * 86_400 + 43_200, offset);
+                format!("version {day}")
+            };
+            let (new, old) = (label("New/Alpha"), label("Old/Alpha"));
+            assert_eq!(new.1, day(20_820));
+            assert_eq!(old.1, day(20_815));
+            assert!(new.0 > 0 && new.0 == old.0);
+            assert_eq!(label("Old/Beta"), (0, String::new()));
+        }
+    }
+
     #[test]
     fn renamed_song_is_shown_once() {
         let dir = tempfile::tempdir().unwrap();

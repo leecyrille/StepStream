@@ -19,6 +19,7 @@ use stepcraft_render::{Align, Color, FontId, Frame, Rect, Renderer};
 use super::menu::look::{self, YELLOW};
 use super::Next;
 use crate::app::{Ctx, Input};
+use crate::levels;
 use crate::theme::{self, pal, H, W};
 use crate::ui::{self, hit, Cap, Dir};
 
@@ -362,24 +363,26 @@ impl ProfileScreen {
         let known = s.songs > 0;
         let none = WHITE.with_alpha(0.4);
         let (big, c) = if known {
-            (format!("{:.1}", s.overall), WHITE)
+            (levels::text(s.overall), WHITE)
         } else {
             ("\u{2014}".into(), none)
         };
+        // "12.5" is smaller than "9.4", clear of the names beside it.
+        let px = 176.0 * (212.0 / look::text_w(frame, f, &big, 176.0)).min(1.0);
         look::text(
             frame,
             f,
             &big,
             r.x + PAD - 6.0,
             y + 74.0,
-            176.0,
+            px,
             c,
             Align::Left,
         );
         let fitness = (known && !self.view.keyboard).then_some(s.fitness);
         let rows = [
-            ("TECHNICAL", known.then(|| format!("{:.1}", s.technical))),
-            ("FITNESS", fitness.map(|v| format!("{v:.1}"))),
+            ("TECHNICAL", known.then(|| levels::text(s.technical))),
+            ("FITNESS", fitness.map(levels::text)),
             // What their strong moments reach where nothing is hard.
             ("TOP SCORE", known.then(|| format!("{:.0}%", s.top * 100.0))),
         ];
@@ -441,10 +444,11 @@ impl ProfileScreen {
                 Align::Left,
             );
             if let Some(m) = middle.filter(|_| s.songs > 0) {
-                let score = format!(
-                    "{:.0}%",
-                    crate::skill::under(s.expected(m), &windows) * 100.0
-                );
+                let score = crate::scoring::about(crate::skill::score(
+                    s.expected(m),
+                    &windows,
+                    crate::scoring::in_use(),
+                ));
                 let right = r.x + r.w - PAD;
                 text(frame, f.semi, &score, right, cy, 22.0, WHITE, Align::Right);
             }
@@ -513,9 +517,13 @@ impl ProfileScreen {
         let mid = 0.5 * (a + b);
         text(frame, f.semi, "Solid", mid, low, 17.0, solid, Align::Center);
         let soft = soft();
-        let every = if hi - lo > 14.0 { 2 } else { 1 };
-        for level in (lo as i32..=hi as i32).filter(|l| l % every == 0) {
-            let (x, y) = (x_of(level as f32), g.y + g.h + 18.0);
+        // Whole numbers of the scale levels are shown on.
+        let first = levels::shown(lo.into()).ceil() as i32;
+        let last = levels::shown(hi.into()).floor() as i32;
+        let every = if last - first > 14 { 2 } else { 1 };
+        for level in (first..=last).filter(|l| l % every == 0) {
+            let at = levels::that_shows(level.into()) as f32;
+            let (x, y) = (x_of(at), g.y + g.h + 18.0);
             text(
                 frame,
                 f.medium,
@@ -580,6 +588,8 @@ impl ProfileScreen {
             r.w - 2.0 * PAD - 46.0,
             r.y + r.h - y - 36.0,
         );
+        // As shown, so the lines are at whole numbers of that scale.
+        let h: Vec<f64> = h.iter().map(|v| levels::shown(*v)).collect();
         let lo = h.iter().copied().fold(f64::MAX, f64::min).floor();
         let hi = h.iter().copied().fold(f64::MIN, f64::max).ceil();
         let hi = hi.max(lo + 1.0);
@@ -681,7 +691,7 @@ impl ProfileScreen {
 
     fn draw_recent(&self, ctx: &Ctx, frame: &mut Frame<'_>, r: Rect) {
         let f = &ctx.fonts;
-        let y = panel(ctx, frame, r, "LAST SONGS", "Rating and score");
+        let y = panel(ctx, frame, r, "LAST SONGS", "Rating and percent");
         let whole = Rect::new(r.x, y, r.w, r.y + r.h - y);
         if self.view.recent.is_empty() {
             return empty(ctx, frame, whole, "No songs yet.");
@@ -696,7 +706,7 @@ impl ProfileScreen {
             ui::fit_face(frame, &ctx.fit_faces, s.fit, x + 14.0, cy, 28.0, a);
             let title = theme::fit_text(frame, f.semi, &s.title, 20.0, r.w - 330.0);
             text(frame, f.semi, &title, x + 42.0, cy, 20.0, c, Align::Left);
-            let level = format!("{:.1}", s.level);
+            let level = levels::text(s.level);
             let lx = right - 140.0;
             text(frame, f.semi, &level, lx, cy, 20.0, c, Align::Right);
             let (score, c) = if s.out {
@@ -807,11 +817,14 @@ fn fit_range(lo: f64, hi: f64) -> (String, Option<f64>) {
     if hi <= 1.0 {
         ("none".to_string(), None)
     } else if lo <= 1.0 {
-        (format!("under {hi:.1}"), None)
+        (format!("under {}", levels::text(hi)), None)
     } else if hi.is_infinite() {
-        (format!("over {lo:.1}"), None)
+        (format!("over {}", levels::text(lo)), None)
     } else {
-        (format!("{lo:.1} to {hi:.1}"), Some(0.5 * (lo + hi)))
+        (
+            format!("{} to {}", levels::text(lo), levels::text(hi)),
+            Some(0.5 * (lo + hi)),
+        )
     }
 }
 
