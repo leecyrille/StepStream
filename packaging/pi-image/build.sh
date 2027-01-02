@@ -207,9 +207,11 @@ if [ "${TEST_KERNEL:-1}" = 1 ]; then
   done < <(grep -v '^#' "$copy/etc/initramfs-tools/modules" | grep .)
   mkdir -p "$out/test"
   cp "$copy/opt/initrd" "$out/test/initrd"
-  # Makes pretend Bluetooth controllers. Debian leaves the driver for them out.
+  # Makes pretend Bluetooth controllers. Debian leaves the driver for them out. The source is
+  # Raspberry Pi's, a little newer than this kernel.
   chroot "$copy" apt-get install -qy --no-install-recommends "linux-headers-$generic" linux-source make binutils >/dev/null
   chroot "$copy" sh -c "mkdir /opt/vhci && cd /opt/vhci && tar xf /usr/src/linux-source-*.tar.xz --strip-components=3 --wildcards '*/drivers/bluetooth/hci_vhci.c' &&
+    sed -i -E 's/hci_set_quirk\\(hdev, (\w+)\\)/set_bit(\1, \&hdev->quirks)/' hci_vhci.c &&
     echo 'obj-m := hci_vhci.o' >Makefile && make -s -C /lib/modules/$generic/build M=/opt/vhci modules"
   cp "$copy/opt/vhci/hci_vhci.ko" "$out/test/"
   chroot "$copy" sh -c 'cd /opt && apt-get -q download bluez-test-tools && dpkg-deb -x bluez-test-tools*.deb bt'
