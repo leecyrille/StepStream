@@ -1,0 +1,23 @@
+#!/bin/bash
+# A USB stick went in (usb-songs add sdb1) or out (usb-songs remove sdb1): its songs
+# appear in the game, or leave it. Read only, so it can be pulled out any time.
+set -u
+dev="/dev/${2:?}"
+case "$1" in
+    add)
+        # Not the card the system runs from, should that be a USB stick too.
+        case "$(blkid -s LABEL -o value "$dev")" in STEPSTREAM | STEPDATA) exit 0 ;; esac
+        for slot in /media/usb1 /media/usb2; do
+            mountpoint -q "$slot" && continue
+            mount -o ro,nodev,nosuid,noexec "$dev" "$slot" && echo "songs on $dev: $slot"
+            break
+        done
+        ;;
+    remove)
+        for slot in /media/usb1 /media/usb2; do
+            [ "$(findmnt -no SOURCE "$slot")" = "$dev" ] && umount -l "$slot"
+        done
+        ;;
+esac
+# The running game looks at its song folders again.
+date +%s >/data/stepstream/rescan.request

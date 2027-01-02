@@ -1,0 +1,73 @@
+# The card image for a Raspberry Pi 4 (docs/PI-IMAGE.md): builds it from the newest
+# release's .deb, tries it in QEMU and keeps it as an artifact for two weeks. Nothing is published.
+name: Raspberry Pi image
+
+on:
+  push:
+    branches: ["claude/**"]
+    paths: ["packaging/pi-image/**", ".github/workflows/pi-image.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pi-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: The newest release's .deb
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --pattern StepStream-linux-arm64.deb --pattern SHA256SUMS.txt
+          sha256sum --check --ignore-missing SHA256SUMS.txt
+          ls -l ./*.deb
+      - name: Build
+        run: |
+          docker run --rm --privileged -v "$PWD:/w" -w /w debian:trixie \
+            packaging/pi-image/build.sh StepStream-linux-arm64.deb out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StepStream-pi4-image
+          path: |
+            out/StepStream-pi4.img.xz
+            out/StepStream-pi4.img.xz.sha256
+            out/packages.txt
+          compression-level: 0
+          retention-days: 14
+      - name: Start it on QEMU's Raspberry Pi 4
+        run: |
+          docker run --rm --privileged -v "$PWD:/w" -w /w debian:trixie \
+            sh -c 'apt-get update -q >/dev/null && packaging/pi-image/test/boot.sh out pi'
+      - name: Start it up to the game
+        run: |
+          docker run --rm --privileged -v "$PWD:/w" -w /w debian:trixie \
+            sh -c 'apt-get update -q >/dev/null && packaging/pi-image/test/boot.sh out game'
+      - name: What happened
+        if: always()
+        run: |
+          cd out/test || exit 0
+          sudo chown -R "$USER" .
+          for f in pi.log first.log second.log game.log; do
+            echo "::group::$f"; tail -c 60000 "$f" | tr -d '\r' || true; echo "::endgroup::"
+          done
+          # Small pictures, for reading this log without the artifact.
+          sudo apt-get install -qy imagemagick >/dev/null
+          for f in $(ls first-*.jpg | tail -n 1) $(ls second-*.jpg | tail -n 1); do
+            convert "$f" -resize 800x -quality 60 small.jpg
+            echo "::group::picture $f"; base64 -w 200 small.jpg; echo "::endgroup::"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pi-image-test
+          path: |
+            out/test/*.log
+            out/test/*.jpg
+          retention-days: 14

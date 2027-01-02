@@ -1,0 +1,16 @@
+[Unit]
+Description=Settings from stepstream.txt
+DefaultDependencies=no
+RequiresMountsFor=/data
+After=systemd-remount-fs.service systemd-tmpfiles-setup.service systemd-udev-settle.service systemd-modules-load.service
+Wants=systemd-udev-settle.service
+Before=network-pre.target stepstream.service sysinit.target
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/stepstream/setup
+
+[Install]
+WantedBy=sysinit.target

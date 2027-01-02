@@ -1,0 +1,10 @@
+[Unit]
+Description=Songs on the USB stick %i
+BindsTo=dev-%i.device
+After=dev-%i.device stepstream-setup.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/stepstream/usb-songs add %i
+ExecStop=/usr/lib/stepstream/usb-songs remove %i

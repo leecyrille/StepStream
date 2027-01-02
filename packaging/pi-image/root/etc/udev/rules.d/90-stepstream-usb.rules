@@ -1,0 +1,2 @@
+# Songs on a USB stick. The service stops, and lets go of the stick, when it is pulled out.
+ACTION=="add|change", SUBSYSTEM=="block", ENV{ID_BUS}=="usb", ENV{ID_FS_USAGE}=="filesystem", TAG+="systemd", ENV{SYSTEMD_WANTS}+="stepstream-usb@%k.service"

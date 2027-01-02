@@ -1,0 +1,178 @@
+#!/usr/bin/env bash
+# Builds the card image for a Raspberry Pi 4: flash it, switch on, StepStream
+# (docs/PI-IMAGE.md).
+#
+#   packaging/pi-image/build.sh StepStream-linux-arm64.deb out/
+#
+# Needs root on an arm64 Debian 13, or a container of it with --privileged:
+#   docker run --rm --privileged -v "$PWD:/w" -w /w debian:trixie packaging/pi-image/build.sh ...
+# Writes out/StepStream-pi4.img.xz, packages.txt with what is in it, and test/ with a
+# kernel for trying the image in QEMU.
+set -euo pipefail
+umask 022
+deb=$(realpath "${1:?the arm64 .deb}")
+mkdir -p "${2:?output folder}"
+out=$(realpath "$2")
+here=$(cd "$(dirname "$0")" && pwd)
+# The same number on every card, so the start file knows its partitions.
+disk_id=53545031
+label=${LABEL:-$(date -u +%Y%m%d)}
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -q
+apt-get install -qy --no-install-recommends mmdebstrap squashfs-tools mtools dosfstools fdisk \
+  xz-utils curl ca-certificates gpg gpgv file
+
+# A new empty folder each time, so nothing old has to be cleared away first.
+work=$(mktemp -d /var/tmp/pi-image.XXXXXX)
+chmod 755 "$work"
+root="$work/root"
+
+# ---- Raspberry Pi's own packages: the kernel, the firmware and their Mesa ----
+key="$work/raspberrypi.gpg"
+curl -fsSL https://archive.raspberrypi.com/debian/raspberrypi.gpg.key | gpg --dearmor >"$key"
+gpg --show-keys --with-colons "$key" | grep -q '^fpr:::::::::CF8A1AF502A2AA2D763BAE7E82B129927FA3303E:' ||
+  { echo "that isn't Raspberry Pi's key" >&2; exit 1; }
+cat >"$work/sources.list" <<S
+deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] http://deb.debian.org/debian trixie main non-free-firmware
+deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] http://deb.debian.org/debian trixie-updates main non-free-firmware
+deb [signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] http://deb.debian.org/debian-security trixie-security main non-free-firmware
+deb [signed-by=$key] http://archive.raspberrypi.com/debian trixie main
+S
+
+packages=(
+  # the system
+  systemd systemd-sysv systemd-resolved systemd-timesyncd libpam-systemd udev dbus kmod
+  initramfs-tools zstd util-linux fdisk e2fsprogs dosfstools procps
+  linux-image-rpi-v8 raspi-firmware
+  # network
+  iproute2 wpasupplicant iw rfkill wireless-regdb firmware-brcm80211 ca-certificates curl
+  cifs-utils ksmbd-tools dropbear-bin libnss-resolve
+  # picture and sound
+  cage wlr-randr mesa-vulkan-drivers libvulkan1 libgl1-mesa-dri libegl1 libegl-mesa0 libgles2 libgl1
+  libgbm1 xkb-data libasound2t64 alsa-utils ffmpeg
+)
+list=$(IFS=,; echo "${packages[*]}")
+# The licences stay (doc/*/copyright); manuals and translations don't.
+mmdebstrap --mode=root --variant=minbase --include="$list" \
+  --dpkgopt='path-exclude=/usr/share/man/*' --dpkgopt='path-exclude=/usr/share/locale/*' \
+  --dpkgopt='path-exclude=/usr/share/doc/*' --dpkgopt='path-include=/usr/share/doc/*/copyright' \
+  --dpkgopt='path-exclude=/usr/share/info/*' --dpkgopt='path-exclude=/usr/share/lintian/*' \
+  --aptopt='Acquire::Retries "5"' \
+  trixie "$root" "$work/sources.list"
+
+run() { chroot "$root" /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root DEBIAN_FRONTEND=noninteractive "$@"; }
+mounted=()
+mount_in() { mount --bind "/$2" "$1/$2"; mounted=("$1/$2" "${mounted[@]}"); }
+let_go() { for m in "${mounted[@]}"; do umount -l "$m" || true; done; mounted=(); }
+trap let_go EXIT
+for d in proc dev sys; do mount_in "$root" $d; done
+
+# ---- StepStream, and how the system starts it ----------------------------------
+cp "$deb" "$root/opt/stepstream.deb"
+run dpkg -i /opt/stepstream.deb
+rm "$root/opt/stepstream.deb"
+cp -R "$here/root/." "$root/"
+install -m 755 "$here/initramfs/hooks/stepstream" "$root/etc/initramfs-tools/hooks/"
+install -m 644 "$here/initramfs/scripts/stepstream" "$root/etc/initramfs-tools/scripts/"
+mkdir -p "$root/data" "$root/media/usb1" "$root/media/usb2"
+echo stepstream >"$root/etc/hostname"
+printf '127.0.0.1 localhost stepstream\n::1 localhost\n' >"$root/etc/hosts"
+: >"$root/etc/machine-id"
+: >"$root/etc/fstab"
+ln -sf /usr/share/zoneinfo/UTC "$root/etc/localtime"
+ln -sf ../run/systemd/resolve/stub-resolv.conf "$root/etc/resolv.conf"
+# SSH's own keys, made when somebody first logs in, belong to this card.
+rm -rf "${root:?}/etc/dropbear"
+ln -s /data/system/dropbear "$root/etc/dropbear"
+run passwd -q -l root
+run systemctl -q enable stepstream stepstream-setup stepstream-zram stepstream-wifi stepstream-share \
+  stepstream-ssh systemd-networkd systemd-resolved systemd-timesyncd
+run systemctl -q set-default multi-user.target
+# Nothing that only costs time, memory or the card.
+for unit in getty@tty1.service wpa_supplicant.service ksmbd.service systemd-networkd-wait-online.service \
+  apt-daily.timer apt-daily-upgrade.timer dpkg-db-backup.timer e2scrub_all.timer e2scrub_reap.service \
+  systemd-random-seed.service systemd-pcrlock-make-policy.service ldconfig.service alsa-restore.service alsa-state.service; do
+  ln -sf /dev/null "$root/etc/systemd/system/$unit"
+done
+
+# ---- the start files -------------------------------------------------------------
+kernel=$(basename "$(ls -d "$root"/lib/modules/*-v8)")
+echo "kernel $kernel"
+grep -E 'CONFIG_(SQUASHFS|SQUASHFS_ZSTD|OVERLAY_FS|BLK_DEV_LOOP|VFAT_FS|EXT4_FS|SMB_SERVER|ZRAM|EXFAT_FS|NTFS3_FS|CIFS|DRM_VKMS|VIRTIO_BLK|DRM_VIRTIO_GPU)=' \
+  "$root/boot/config-$kernel" || true
+sed -i 's/^MODULES=.*/MODULES=list/; s/^COMPRESS=.*/COMPRESS=zstd/' "$root/etc/initramfs-tools/initramfs.conf"
+run mkinitramfs -o /opt/initramfs "$kernel"
+card="$work/card"
+system="systems/$label"
+mkdir -p "$card/$system/overlays" "$card/licences"
+mv "$root/opt/initramfs" "$card/$system/initramfs8"
+cp "$root/boot/vmlinuz-$kernel" "$card/$system/kernel8.img"
+dtbs="$root/usr/lib/linux-image-$kernel"
+cp "$dtbs"/broadcom/bcm2711-*.dtb "$card/$system/"
+# The README tells the firmware that the overlays belong to this system.
+cp "$dtbs"/overlays/README "$dtbs"/overlays/overlay_map.dtb "$dtbs"/overlays/vc4-kms-v3d*.dtbo \
+  "$dtbs"/overlays/dwc2.dtbo "$dtbs"/overlays/disable-*.dtbo "$dtbs"/overlays/gpio-*.dtbo "$card/$system/overlays/"
+fw="$root/usr/lib/raspi-firmware"
+cp "$fw"/start4.elf "$fw"/start4cd.elf "$fw"/fixup4.dat "$fw"/fixup4cd.dat "$card/"
+cp "$root/usr/share/doc/raspi-firmware/copyright" "$card/licences/raspberry-pi-firmware.txt"
+sed "s#@PREFIX@#$system/#" "$here/card/config.txt" >"$card/config.txt"
+echo "boot=stepstream root=PARTUUID=$disk_id-01 stepstream.system=$system quiet loglevel=3 logo.nologo vt.global_cursor_default=0 consoleblank=0 panic=10" \
+  >"$card/$system/cmdline.txt"
+sed 's/$/\r/' "$here/card/stepstream.txt" >"$card/stepstream.txt"
+
+# ---- a kernel for QEMU, whose screen and disks the Pi's kernel doesn't know -----------
+if [ "${TEST_KERNEL:-1}" = 1 ]; then
+  let_go
+  copy="$work/test"
+  cp -a "$root" "$copy"
+  for d in proc dev sys; do mount_in "$copy" $d; done
+  rm "$copy/etc/resolv.conf"
+  cp /etc/resolv.conf "$copy/etc/"
+  printf '%s\n' virtio_blk virtio_pci virtio_mmio virtio_net virtio_gpu virtio_input hid_generic usbhid \
+    xhci_pci usb_storage uas evdev snd_hda_intel snd_hda_codec_generic zram exfat ksmbd \
+    >>"$copy/etc/initramfs-tools/modules"
+  chroot "$copy" apt-get update -q
+  chroot "$copy" apt-get install -qy --no-install-recommends linux-image-arm64
+  generic=$(basename "$(ls -d "$copy"/lib/modules/*-arm64)")
+  chroot "$copy" mkinitramfs -o /opt/initrd "$generic"
+  mkdir -p "$out/test"
+  cp "$copy/opt/initrd" "$out/test/initrd"
+  cp "$copy/boot/vmlinuz-$generic" "$out/test/vmlinuz"
+fi
+let_go
+
+# ---- what is in it ---------------------------------------------------------------
+# For the licences: every package with its source, which Debian and Raspberry Pi keep.
+run dpkg-query -W -f '${Package} ${Version} ${source:Package} ${source:Version} ${Installed-Size}\n' | sort >"$out/packages.txt"
+cp "$out/packages.txt" "$here/card/LICENCES.txt" "$card/licences/"
+echo "== biggest parts, MB"
+du -xm --max-depth=4 "$root" | sort -rn | head -40
+# Left out: the start files that are on the card already, and what apt and the install leave behind.
+mksquashfs "$root" "$card/$system/system.img" -comp zstd -Xcompression-level 19 -b 128K \
+  -noappend -quiet -no-progress -wildcards \
+  -e 'boot/*' 'usr/lib/linux-image-*' usr/lib/raspi-firmware 'var/cache/apt/*' 'var/lib/apt/lists/*' \
+  'var/log/*' 'tmp/*' 'var/cache/debconf/*-old'
+du -sm "$card/$system"/* "$card"/*
+
+# ---- the card ----------------------------------------------------------------------
+# Room for a second system beside the first, for updates.
+mb=$(du -sm "$card/$system" | cut -f1)
+part=$(((mb * 2 + 128 + 63) / 64 * 64))
+img="$out/StepStream-pi4.img"
+fat="$work/fat.img"
+truncate -s 0 "$img"
+truncate -s "$((part + 4))M" "$img"
+sfdisk -q "$img" <<P
+label: dos
+label-id: 0x$disk_id
+start=8192, size=$((part * 2048)), type=c, bootable
+P
+truncate -s "${part}M" "$fat"
+mkfs.vfat -F 32 -n STEPSTREAM "$fat" >/dev/null
+MTOOLS_SKIP_CHECK=1 mcopy -s -i "$fat" "$card"/* ::/
+dd if="$fat" of="$img" bs=4M seek=1 conv=notrunc,sparse status=none
+xz -T0 -5 -k -f "$img"
+(cd "$out" && sha256sum StepStream-pi4.img.xz >StepStream-pi4.img.xz.sha256)
+ls -l "$out"
+echo "left behind: $work"
