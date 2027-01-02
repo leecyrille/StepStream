@@ -1,5 +1,6 @@
 """Draws the README's Raspberry Pi 4 comparison: docs/charts/pi4-compare-{light,dark}.svg for
-1920x1080 and pi4-compare-720p-{light,dark}.svg for 1280x720 with 1 GB of RAM, and pi4-4gb-... for the same and 4K with 4 GB
+1920x1080 and pi4-compare-720p-{light,dark}.svg for 1280x720 with 1 GB of RAM, and pi4-2gb-... for the same and 4K with 2 GB.
+The README has a table for 4 GB but no chart, because 2 GB is as fast (Lee, January 2, 2027).
 
 Run from the repository root: python tools/readme-charts/pi_compare.py
 The same numbers and style as stepstreamgame.com/benchmarks (src/benchmarks.js of the website): change both.
@@ -11,10 +12,10 @@ draws without it aren't worth a result (Lee, Jan 2027).
 from pathlib import Path
 
 NO_MEMORY = "N/A, ran out of memory"
-TOO_BIG = "N/A, test video didn't fit in memory"
 NO_SONG = "N/A, ran out of memory before a song"
 NOT_TRIED = "N/A, not tried, picture didn't run"
 NO_VISUALIZER = "N/A, has no visualizer"
+TOO_MUCH = "N/A, not tried, didn't fit at 1080p"
 NO_ROOM = "N/A, not enough memory"
 # game: [(what is behind the arrows, (average fps, 1% low, MB of RAM) or why there is no result), ...], no frame limit, each game at its best
 ONE_GB = {
@@ -31,30 +32,30 @@ ONE_GB = {
         "StepMania": [("Picture", (93.1, 51.0, 128)), ("Video", NO_MEMORY), ("Visualizer", NO_VISUALIZER)],
     },
 }
-FOUR_GB = {
+TWO_GB = {
     "1080p": {
-        "StepStream": [("Picture", (160.1, 61.7, 192)), ("Video", (123.9, 43.5, 327)), ("Visualizer", (100.7, 30.9, 264))],
-        "OutFox": [("Picture", (50.3, 27.5, 1212)), ("Video", (39.4, 19.6, 1235)), ("Visualizer", "N/A, none during songs")],
-        "ITGmania": [("Picture", (64.0, 40.0, 180)), ("Video", (29.1, 20.5, 277)), ("Visualizer", NO_VISUALIZER)],
-        "StepMania": [("Picture", (60.5, 37.6, 217)), ("Video", TOO_BIG), ("Visualizer", NO_VISUALIZER)],
+        "StepStream": [("Picture", (159.5, 65.7, 235)), ("Video", (120.2, 42.2, 366)), ("Visualizer", (99.4, 34.5, 266))],
+        "OutFox": [("Picture", NO_SONG), ("Video", NO_SONG), ("Visualizer", "N/A, none during songs")],
+        "ITGmania": [("Picture", (62.9, 40.6, 187)), ("Video", (28.1, 19.7, 272)), ("Visualizer", NO_VISUALIZER)],
+        "StepMania": [("Picture", (59.5, 36.8, 221)), ("Video", NO_MEMORY), ("Visualizer", NO_VISUALIZER)],
     },
     "720p": {
-        "StepStream": [("Picture", (295.1, 101.7, 147)), ("Video", (221.5, 60.3, 275)), ("Visualizer", (149.5, 44.1, 230))],
-        "OutFox": [("Picture", (99.4, 52.5, 490)), ("Video", (75.0, 32.7, 517)), ("Visualizer", "N/A, none during songs")],
-        "ITGmania": [("Picture", (110.3, 63.9, 118)), ("Video", (49.4, 26.7, 231)), ("Visualizer", NO_VISUALIZER)],
-        "StepMania": [("Picture", (94.1, 54.5, 125)), ("Video", TOO_BIG), ("Visualizer", NO_VISUALIZER)],
+        "StepStream": [("Picture", (292.5, 97.6, 193)), ("Video", (213.5, 57.5, 316)), ("Visualizer", (150.2, 38.2, 215))],
+        "OutFox": [("Picture", (94.9, 49.9, 491)), ("Video", (70.3, 35.0, 503)), ("Visualizer", "N/A, none during songs")],
+        "ITGmania": [("Picture", (109.0, 64.6, 126)), ("Video", (45.9, 24.2, 223)), ("Visualizer", NO_VISUALIZER)],
+        "StepMania": [("Picture", (92.8, 52.5, 145)), ("Video", NO_MEMORY), ("Visualizer", NO_VISUALIZER)],
     },
     "4K": {
-        "StepStream": [("Picture", (43.3, 18.5, 450)), ("Video", (33.9, 15.4, 592)), ("Visualizer", (39.7, 15.5, 525))],
-        "OutFox": [("Picture", (12.5, 10.2, 1511)), ("Video", (10.2, 8.1, 1501)), ("Visualizer", "N/A, none during songs")],
-        "ITGmania": [("Picture", (19.2, 17.4, 358)), ("Video", (14.1, 12.1, 431)), ("Visualizer", NO_VISUALIZER)],
-        "StepMania": [("Picture", (20.6, 18.3, 372)), ("Video", TOO_BIG), ("Visualizer", NO_VISUALIZER)],
+        "StepStream": [("Picture", (43.1, 18.5, 563)), ("Video", (32.7, 14.6, 675)), ("Visualizer", (40.2, 15.8, 502))],
+        "OutFox": [("Picture", TOO_MUCH), ("Video", TOO_MUCH), ("Visualizer", "N/A, none during songs")],
+        "ITGmania": [("Picture", (18.9, 16.1, 360)), ("Video", (13.5, 11.3, 415)), ("Visualizer", NO_VISUALIZER)],
+        "StepMania": [("Picture", (20.3, 17.2, 363)), ("Video", TOO_MUCH), ("Visualizer", NO_VISUALIZER)],
     },
 }
 # file name: (heading, the line under it, the results)
 SETS = {
     "pi4-compare": ("Raspberry Pi 4 (1 GB)", "Limited to 1 GB of RAM", ONE_GB),
-    "pi4-4gb": ("Raspberry Pi 4 (4 GB)", "4 GB of RAM", FOUR_GB),
+    "pi4-2gb": ("Raspberry Pi 4 (2 GB)", "Limited to 2 GB of RAM", TWO_GB),
 }
 # per game: (1% low, the rest up to the average). The rest is dark on both pages, for light numbers.
 COLORS = dict(StepStream=("#ec008c", "#63003b"), OutFox=("#3f97f5", "#1a3f67"), ITGmania=("#ef6322", "#642a0e"), StepMania=("#e6b800", "#614d00"))
