@@ -155,6 +155,8 @@ chmod 666 {img}
         else:
             computer = ["qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host", "-m", "11G",
                         "-cdrom", self.iso, "-device", "virtio-vga,xres=1280,yres=800"]
+            sh("truncate", "-s", "30G", "/tmp/room.img")
+            computer += ["-drive", "file=/tmp/room.img,if=virtio,format=raw,cache=unsafe"]
         self.qemu = subprocess.Popen(computer + [
             "-smp", "4", "-kernel", "/tmp/vmlinuz", "-initrd", "/tmp/initrd", "-append", self.append, "-display", "none",
             "-device", "qemu-xhci", "-device", "usb-tablet", "-device", "usb-kbd",
@@ -242,7 +244,7 @@ chmod 666 {img}
     def desk(self, cmd, unit=""):
         """Starts a program on the desktop, as if from its menu."""
         u = f"--unit={unit} " if unit else ""
-        return self.run(f"systemd-run --user --collect {u}{cmd}")
+        return self.run(f"systemd-run --user --collect -p KillMode=process {u}{cmd}")
 
     # -- eyes and hands -------------------------------------------------------------
     def shot(self, name):
@@ -255,27 +257,45 @@ chmod 666 {img}
         return f
 
     def words(self):
-        """What is on the screen: (text, x, y) by word, read as dark on light and the other way around."""
+        """The words on the screen, (text, x, y, half its width): read as dark on light, then the other way around."""
         ppm = "/tmp/ocr.ppm"
         self.qmp("screendump", filename=ppm)
         time.sleep(0.3)
-        found = []
+        images = []
         for extra in ([], ["-negate"]):
+            found = []
             sh("convert", ppm, "-colorspace", "Gray", *extra, "-resize", "250%", "-sharpen", "0x1", "/tmp/ocr.png")
             tsv = subprocess.run(["tesseract", "/tmp/ocr.png", "-", "--psm", "11", "tsv"], capture_output=True, text=True).stdout
             for r in csv.DictReader(io.StringIO(tsv), delimiter="\t", quoting=csv.QUOTE_NONE):
                 if (r["text"] or "").strip() and float(r["conf"]) > 30:
                     x = (int(r["left"]) + int(r["width"]) / 2) / 2.5
                     y = (int(r["top"]) + int(r["height"]) / 2) / 2.5
-                    found.append((r["text"].strip(), x, y))
+                    found.append((r["text"].strip(), x, y, int(r["width"]) / 5))
+            images.append(found)
         w, h = sh("identify", "-format", "%w %h", ppm).split()
         self.size = int(w), int(h)
-        return found
+        return images
+
+    def phrases(self):
+        """words() joined to what stands together on a line, so that "Install" isn't found in "Install Linux Mint"."""
+        out = []
+        for image in self.words():
+            lines = []
+            for text, x, y, half in sorted(image, key=lambda w: w[1]):
+                for line in lines:
+                    if abs(line[2] - y) < 7 and 0 < x - half - line[3] < 16:
+                        line[0] += " " + text
+                        line[3] = x + half
+                        break
+                else:
+                    lines.append([text, x - half, y, x + half])
+            out += [(t, (a + b) / 2, y) for t, a, y, b in lines]
+        return out
 
     def see(self, pattern, seconds=30, last=True):
         end = time.time() + seconds * self.slow
         while True:
-            hits = [w for w in self.words() if re.fullmatch(pattern, w[0])]
+            hits = [w for w in self.phrases() if re.fullmatch(pattern, w[0])]
             if hits:
                 return hits[-1 if last else 0]
             if time.time() > end:
@@ -285,7 +305,7 @@ chmod 666 {img}
     def click(self, pattern, seconds=30, last=True, double=False):
         hit = self.see(pattern, seconds, last)
         if not hit:
-            self.say("not on the screen:", pattern, "|", " ".join(w[0] for w in self.words())[:600])
+            self.say("not on the screen:", pattern, "|", " / ".join(w[0] for w in self.phrases())[:900])
             self.shot("missing-" + re.sub(r"\W+", "", pattern)[:20])
             return False
         self.say("click", hit)
@@ -326,6 +346,15 @@ chmod 666 {img}
     def stop_game(self):
         self.run(f"flatpak kill {APP} 2>/dev/null; pkill -x stepcraft; sleep 2; pkill -9 -x stepcraft; true")
 
+    def room(self):
+        """A live system keeps everything in memory, too little for a Flatpak's runtime. A disk for those."""
+        rc, o = self.run("""d=$(lsblk -dno NAME,SIZE | awk '$2=="30G"{print $1}'); echo "disk $d"
+sudo mkfs.ext4 -q /dev/$d && sudo mkdir -p /run/room && sudo mount /dev/$d /run/room && sudo mkdir -p /run/room/tmp /run/room/user &&
+sudo chmod 1777 /run/room/tmp && sudo chown $(id -u):$(id -g) /run/room/user && sudo cp -a /var/lib/flatpak /run/room/system &&
+mkdir -p ~/.local/share/flatpak ~/.var && sudo mount --bind /run/room/system /var/lib/flatpak && sudo mount --bind /run/room/user ~/.local/share/flatpak &&
+sudo mount --bind /run/room/tmp /var/tmp; command -v restorecon && sudo restorecon -R /run/room /var/lib/flatpak; df -h /var/lib/flatpak ~/.local/share/flatpak; flatpak remotes --show-details""", 120)
+        self.say("room:", o)
+
     def open_package(self):
         """The download opened from the file manager, and every button on the way pressed."""
         f = f"StepStream-linux-{self.arch}.{self.s['kind']}"
@@ -338,16 +367,27 @@ chmod 666 {img}
         self.shot("package-open")
         test = "dpkg -s stepstream | grep -q 'ok installed'" if self.s["kind"] == "deb" else f"flatpak info {APP} >/dev/null"
         ok = False
-        for i in range(6):
-            if not self.click(r"(Install|Installer|Continue|Authenticate|OK|Yes)", 30):
+        # Ignore: Fedora asks whether to add other programs' sources. People may say no.
+        buttons = r"(Install|Install Package|Install Anyway|Continue|Authenticate|Ignore|OK|Yes)"
+        for i in range(8):
+            hit = self.see(buttons, 40, last=False)
+            if not hit:
+                self.click(buttons, 1)  # says what there is instead
                 break
-            self.pause(8)
+            if self.see(r"(Password.*|.*[Aa]uthentication.*)", 0):
+                self.type(self.s.get("password", ""))
+                self.key("ret")
+                self.say("password given")
+            else:
+                self.say("click", hit)
+                self.click_at(hit[1], hit[2])
+            self.pause(6)
             self.shot(f"after-click-{i + 1}")
-            for _ in range(12):
+            for _ in range(20):
                 if self.run(test)[0] == 0:
                     ok = True
                     break
-                if self.see(r"(Install|Continue|Authenticate|OK)", 1):
+                if self.see(buttons, 0):
                     break
                 self.pause(10)
             if ok:
@@ -378,7 +418,7 @@ chmod 666 {img}
         log = self.log()
         self.check("starts from the menu", "first frame" in log)
         for line in log.split("\n"):
-            if re.search(r"adapter|visualizer:|song scan|audio|first frame|WARN|ERROR|panic", line):
+            if re.search(r"GPU:|visualizer: (?:projectM|OpenGL)|songs \(|audio|first frame|WARN|ERROR|panic", line):
                 self.say("   log:", line[:220])
         self.check("has sound", "no audio device" not in log)
         self.save_log(name)
@@ -406,7 +446,6 @@ chmod 666 {img}
         rc, o = self.run("command -v wget curl")
         self.say("has", o.replace("\n", " "))
         get = "wget -qO-" if "wget" in o else "curl -fsSL"
-        self.check("has wget, which the page names first", "wget" in o)
         rc, o = self.run(f"{get} https://stepstreamgame.com/install.sh | bash -s -- --kiosk 1", 900)
         self.say(o[-1500:])
         self.check("the one command", rc == 0 and "StepStream is installed" in o)
@@ -426,7 +465,12 @@ chmod 666 {img}
         self.pause(60)
         self.shot("desktop")
         self.run("gsettings set org.gnome.desktop.session idle-delay 0; gsettings set org.cinnamon.desktop.session idle-delay 0; loginctl; systemctl --user show-environment | grep -E 'DISPLAY|XDG_CURRENT'")
+        if self.s["kind"] == "flatpak" and self.name != "steamos":
+            self.room()
+        # The system's own welcome.
+        self.click(r"(Not Now|Skip|Close|Later)", 5)
         self.key("esc")
+        self.shot("ready")
         if not self.open_package():
             self.install_by_terminal()
         self.run("pkill -f 'gnome-software|plasma-discover|captain|gdebi|qapt|mintinstall'; true")

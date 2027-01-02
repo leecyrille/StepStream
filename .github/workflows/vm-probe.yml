@@ -10,6 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - run: |
+          set +e
           curl -fsSL https://steamdeck-images.steamos.cloud/recovery/steamdeck-repair-latest.img.bz2 | bunzip2 | cp --sparse=always /dev/stdin /tmp/s.img
           ls -ls /tmp/s.img; L=$(sudo losetup -fP --show /tmp/s.img); sudo lsblk -o NAME,SIZE,FSTYPE,PARTLABEL,LABEL,PARTUUID $L
           mkdir -p /tmp/m
@@ -21,13 +22,3 @@ jobs:
             sudo umount /tmp/m
           done
           for p in ${L}p*; do sudo mount -o ro $p /tmp/m 2>/dev/null || continue; f=$(sudo find /tmp/m -name grub.cfg 2>/dev/null | head -1); [ -n "$f" ] && { echo "== $p $f"; sudo cat $f | head -150; }; sudo umount /tmp/m; done
-  pi:
-    runs-on: ubuntu-24.04-arm
-    steps:
-      - run: |
-          ls -l /dev/kvm || true; nproc; free -g | head -2; df -h / | tail -1; lscpu | head -20
-          curl -fsSL -o /tmp/p.xz "$(curl -sI https://downloads.raspberrypi.com/raspios_arm64_latest | tr -d '\r' | sed -n 's/^location: //pI')"
-          xz -dc /tmp/p.xz | cp --sparse=always /dev/stdin /tmp/p.img; ls -ls /tmp/p.img
-          L=$(sudo losetup -fP --show /tmp/p.img); sudo lsblk -o NAME,SIZE,FSTYPE,LABEL,PARTUUID $L
-          mkdir -p /tmp/b /tmp/m; sudo mount -o ro ${L}p1 /tmp/b; sudo mount -o ro ${L}p2 /tmp/m
-          ls /tmp/b; cat /tmp/b/cmdline.txt /tmp/b/config.txt; cat /tmp/m/etc/os-release; cat /tmp/m/etc/passwd | tail -4; ls /tmp/m/boot /tmp/m/lib/modules; cat /tmp/m/etc/lightdm/lightdm.conf | grep -v '^#'; cat /tmp/m/etc/apt/sources.list.d/*; for p in curl wget chromium pcmanfm flatpak gdebi pi-packages packagekit unzip; do ls /tmp/m/usr/bin/$p 2>/dev/null; done; grep -rl 'debian.package' /tmp/m/usr/share/applications
