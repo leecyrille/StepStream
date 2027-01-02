@@ -1,0 +1,25 @@
+name: Linux in virtual machines
+on:
+  push:
+    branches: ["claude/**"]
+    paths: ["packaging/linux/test/**", ".github/workflows/linux-vms.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          ls -l /dev/kvm; nproc; free -g; df -h / /mnt
+          l() { echo "== $1"; curl -fsSL -m 30 "$1" | grep -oE 'href="[^"?]+"' | sort -u | head -${2:-60}; }
+          l https://mirrors.edge.kernel.org/linuxmint/stable/
+          l https://mirrors.edge.kernel.org/linuxmint/stable/22.3/
+          l https://cdimage.debian.org/debian-cd/current-live/amd64/iso-hybrid/
+          l https://dl.fedoraproject.org/pub/fedora/linux/releases/ 80
+          for v in 43 44; do l https://dl.fedoraproject.org/pub/fedora/linux/releases/$v/Workstation/x86_64/iso/; l https://dl.fedoraproject.org/pub/fedora/linux/releases/$v/KDE/x86_64/iso/; done
+          l https://downloads.raspberrypi.com/raspios_arm64/images/
+          curl -sIL https://downloads.raspberrypi.com/raspios_arm64_latest | grep -iE 'location|length|HTTP'
+          for u in https://download.bazzite.gg/bazzite-stable-live-amd64.iso https://download.bazzite.gg/bazzite-stable-amd64.iso https://download.bazzite.gg/bazzite-deck-stable-live-amd64.iso https://download.bazzite.gg/bazzite-deck-stable-amd64.iso https://steamdeck-images.steamos.cloud/recovery/steamdeck-repair-latest.img.bz2 https://steamdeck-images.steamos.cloud/recovery/steamdeck-recovery-4.img.bz2; do echo "== $u"; curl -sIL -m 20 $u | grep -iE 'location|length|HTTP|modified'; done
+          l https://steamdeck-images.steamos.cloud/recovery/
+          l https://updates.batocera.org/x86_64/stable/last/
