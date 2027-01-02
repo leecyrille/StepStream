@@ -1,36 +1,36 @@
 """Draws the README's Raspberry Pi 4 comparison: docs/charts/pi4-compare-{light,dark}.svg for
-1920x1080 and pi4-compare-720p-{light,dark}.svg for 1280x720 with 1 GB of RAM, and pi4-2gb-... for the same and 4K with 2 GB.
-The README has a table for 4 GB but no chart, because 2 GB is as fast (Lee, January 2, 2027).
+1920x1080 and pi4-compare-720p-{light,dark}.svg for 1280x720, both with 1 GB of RAM (Lee, January 2, 2027: "Just put 1gb on
+site then"). OutFox doesn't run with 1 GB, so its rows are with 2 GB ("You can show outfox with 2gb").
 
 Run from the repository root: python tools/readme-charts/pi_compare.py
 The same numbers and style as stepstreamgame.com/benchmarks (src/benchmarks.js of the website): change both.
 Each game has a row for every kind of background. The whole bar is the average and the strong part is the 1% low.
 At the right is the RAM: how much less memory was free in the song than before the game started.
-The visualizer is projectM with presets installed (January 2, 2027), which doesn't fit in 1 GB beside a song. The few dark lines the game
-draws without it aren't worth a result (Lee, Jan 2027).
+The visualizer is projectM with presets installed (January 2, 2027). With 1 GB it fits because StepStream closes Batocera's menu. The
+few dark lines the game draws without presets aren't worth a result (Lee, Jan 2027).
 """
 from pathlib import Path
 
 NO_MEMORY = "N/A, ran out of memory"
 NO_SONG = "N/A, ran out of memory before a song"
-NOT_TRIED = "N/A, not tried, picture didn't run"
 NO_VISUALIZER = "N/A, has no visualizer"
 TOO_MUCH = "N/A, not tried, didn't fit at 1080p"
 # game: [(what is behind the arrows, (average fps, 1% low, MB of RAM) or why there is no result), ...], no frame limit, each game at its best
 ONE_GB = {
     "1080p": {
         "StepStream": [("Picture", (159.8, 69.1, 190)), ("Video", (121.5, 43.0, 297)), ("Visualizer", (102.7, 32.3, 276))],
-        "OutFox": [("Picture", NO_SONG), ("Video", NOT_TRIED), ("Visualizer", "N/A, none during songs")],
+        "OutFox": [("Picture", NO_SONG), ("Video", NO_SONG), ("Visualizer", "N/A, none during songs")],
         "ITGmania": [("Picture", (63.6, 42.5, 202)), ("Video", (28.4, 21.3, 266)), ("Visualizer", NO_VISUALIZER)],
         "StepMania": [("Picture", (60.3, 41.2, 216)), ("Video", NO_MEMORY), ("Visualizer", NO_VISUALIZER)],
     },
     "720p": {
         "StepStream": [("Picture", (296.3, 128.2, 153)), ("Video", (214.9, 56.1, 253)), ("Visualizer", (145.5, 41.0, 242))],
-        "OutFox": [("Picture", NO_SONG), ("Video", NOT_TRIED), ("Visualizer", "N/A, none during songs")],
+        "OutFox": [("Picture", (94.9, 49.9, 491)), ("Video", (70.3, 35.0, 503)), ("Visualizer", "N/A, none during songs")],
         "ITGmania": [("Picture", (109.8, 67.2, 130)), ("Video", (47.2, 26.7, 235)), ("Visualizer", NO_VISUALIZER)],
         "StepMania": [("Picture", (93.1, 51.0, 128)), ("Video", NO_MEMORY), ("Visualizer", NO_VISUALIZER)],
     },
 }
+# No picture shows these now. OutFox's are in both.
 TWO_GB = {
     "1080p": {
         "StepStream": [("Picture", (159.5, 65.7, 235)), ("Video", (120.2, 42.2, 366)), ("Visualizer", (99.4, 34.5, 266))],
@@ -54,15 +54,15 @@ TWO_GB = {
 # file name: (heading, the line under it, the results)
 SETS = {
     "pi4-compare": ("Raspberry Pi 4 (1 GB)", "Limited to 1 GB of RAM", ONE_GB),
-    "pi4-2gb": ("Raspberry Pi 4 (2 GB)", "Limited to 2 GB of RAM", TWO_GB),
 }
+NAMES = {"OutFox": "OutFox (2 GB)"}  # a game that is shown with more memory than the heading says
 # per game: (1% low, the rest up to the average). The rest is dark on both pages, for light numbers.
 COLORS = dict(StepStream=("#ec008c", "#63003b"), OutFox=("#3f97f5", "#1a3f67"), ITGmania=("#ef6322", "#642a0e"), StepMania=("#e6b800", "#614d00"))
 THEMES = {
     "light": dict(bg="#ffffff", edge="#e7e7e7", ink="#191919", soft="#666666"),
     "dark": dict(bg="#191919", edge="#303030", ink="#efefef", soft="#a8a8a8"),
 }
-W, BAR, ROW, GROUP, LEFT, X0, TOP = 960, 20, 25, 10, 32, 226, 104
+W, BAR, ROW, GROUP, LEFT, X0, TOP = 960, 20, 25, 10, 32, 250, 104
 RAM = 88  # the column at the right
 
 
@@ -82,11 +82,11 @@ def number(x, y, before, value, after, fill, anchor="start"):
 def draw(file, heading, ram, size, games, name, t):
     title = f"{heading} - {size}"
     px = (W - LEFT - RAM - X0) / max(r[0] for rows in games.values() for _, r in rows if isinstance(r, tuple))  # pixels per fps
-    said = ". ".join(f"{g}: " + "; ".join(f"{k.lower()} " + (f"{whole(r[0])}, 1% low {whole(r[1])}, {r[2]} MB of RAM" if isinstance(r, tuple) else r)
+    said = ". ".join(f"{NAMES.get(g, g)}: " + "; ".join(f"{k.lower()} " + (f"{whole(r[0])}, 1% low {whole(r[1])}, {r[2]} MB of RAM" if isinstance(r, tuple) else r)
                                           for k, r in rows) for g, rows in games.items())
     y, bars = TOP, [text(W - LEFT, TOP - 8, "RAM", t["soft"], 14, 400, "end")]
     for game, rows in games.items():
-        bars.append(text(LEFT, y + 15, game, t["ink"], 16, 800 if game == "StepStream" else 600))
+        bars.append(text(LEFT, y + 15, NAMES.get(game, game), t["ink"], 16, 800 if game == "StepStream" else 600))
         for kind, result in rows:
             bars.append(text(X0 - 92, y + 15, kind, t["soft"], 15))
             if isinstance(result, tuple):
