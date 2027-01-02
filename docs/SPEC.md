@@ -2139,7 +2139,8 @@ Lee, Dec 28, 2026: "we can suggest setting it to visualizer only automatically i
   video, menus the built-in lines, and presets aren't downloaded. Settings > Display "Visualizer" says so. Measured on a
   Raspberry Pi 4 limited to 1 GB, from Batocera's menu (Jan 2027): at 1080p all five songs ran out of memory, and
   one with a picture, behind which projectM sleeps. Linux ended Batocera's menu three times. At 720p two songs averaged 156
-  and three ran out. Starting it only for the menus wouldn't help, because its memory doesn't come back. The
+  and three ran out. Limited to 2 GB (Jan 2, 2027, three runs each) it fits with 1 GB to spare and is as fast as with 4 GB.
+  Starting it only for the menus wouldn't help, because its memory doesn't come back. The
   standalone visualizer and the benchmark may still use it. `STEPCRAFT_MEMORY_MB=2048` in the game's environment lifts it.
 - On a computer with under 1.5 GB, parts of the program that are used after its start stay in memory
   (`memory::keep_program`, Linux only). Linux drops them when memory gets short, because it can read them again; from

@@ -271,8 +271,9 @@ dropped 0, 0 and 1 in three tries. For those we stopped the game from turning a 
 #### Next to OutFox, ITGmania and StepMania on the same Pi
 
 StepStream is on its default settings. For StepMania, ITGmania and OutFox we picked the fastest settings and set the Pi's CPU to
-full performance, because that makes them faster. The 1 GB Pi is a 4 GB one
-limited to 1 GB, with Batocera's menu open and no swap.
+full performance, because that makes them faster. It is a Pi with 4 GB,
+limited to 1 or 2 GB, with Batocera's menu open and no swap. The visualizer needs 2 GB. The games that run with 2 GB are about
+as fast as with 4 GB. OutFox needs more than 2 GB at 1920x1080.
 
 [stepstreamgame.com/benchmarks](https://stepstreamgame.com/benchmarks) has the settings we used and results from two PCs.
 
@@ -285,19 +286,19 @@ limited to 1 GB, with Batocera's menu open and no swap.
   <img src="docs/charts/pi4-compare-720p-light.svg" alt="The same bar chart at 1280x720. The same numbers are in the table below." width="100%">
 </picture>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/pi4-4gb-dark.svg">
-  <img src="docs/charts/pi4-4gb-light.svg" alt="The same bar chart with 4 GB of RAM at 1920x1080. The same numbers are in the table below." width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/pi4-2gb-dark.svg">
+  <img src="docs/charts/pi4-2gb-light.svg" alt="The same bar chart limited to 2 GB at 1920x1080. The same numbers are in the table below." width="100%">
 </picture>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/pi4-4gb-720p-dark.svg">
-  <img src="docs/charts/pi4-4gb-720p-light.svg" alt="The same bar chart with 4 GB of RAM at 1280x720. The same numbers are in the table below." width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/pi4-2gb-720p-dark.svg">
+  <img src="docs/charts/pi4-2gb-720p-light.svg" alt="The same bar chart limited to 2 GB at 1280x720. The same numbers are in the table below." width="100%">
 </picture>
 
 4K is too much for smooth play on a Pi. We recommend 1920x1080.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/pi4-4gb-4K-dark.svg">
-  <img src="docs/charts/pi4-4gb-4K-light.svg" alt="The same bar chart with 4 GB of RAM at 4K. The same numbers are in the table below." width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/charts/pi4-2gb-4K-dark.svg">
+  <img src="docs/charts/pi4-2gb-4K-light.svg" alt="The same bar chart limited to 2 GB at 4K. The same numbers are in the table below." width="100%">
 </picture>
 
 <details>
@@ -317,6 +318,27 @@ Average fps with no frame limit, and the 1% low (the average over the slowest 1%
 | RAM at 1920x1080, video | 297 MB | | 266 MB | out of memory |
 | RAM at 1280x720, still picture | 153 MB | | 130 MB | 128 MB |
 | RAM at 1280x720, video | 253 MB | | 235 MB | out of memory |
+
+| Pi 4 limited to 2 GB, each game at its best | StepStream | OutFox | ITGmania | StepMania |
+|---|---|---|---|---|
+| 1920x1080, still picture | 160 / 66 | out of memory | 63 / 41 | 60 / 37 |
+| 1920x1080, video | 120 / 42 | out of memory | 28 / 20 | out of memory |
+| 1920x1080, visualizer | 99 / 35 | | | |
+| 1280x720, still picture | 293 / 98 | 95 / 50 | 109 / 65 | 93 / 53 |
+| 1280x720, video | 214 / 58 | 70 / 35 | 46 / 24 | out of memory |
+| 1280x720, visualizer | 150 / 38 | | | |
+| 4K, still picture | 43 / 19 | not tried | 19 / 16 | 20 / 17 |
+| 4K, video | 33 / 15 | not tried | 14 / 11 | not tried |
+| 4K, visualizer | 40 / 16 | | | |
+| RAM at 1920x1080, still picture | 235 MB | | 187 MB | 221 MB |
+| RAM at 1920x1080, video | 366 MB | | 272 MB | out of memory |
+| RAM at 1920x1080, visualizer | 266 MB | | | |
+| RAM at 1280x720, still picture | 193 MB | 491 MB | 126 MB | 145 MB |
+| RAM at 1280x720, video | 316 MB | 503 MB | 223 MB | out of memory |
+| RAM at 1280x720, visualizer | 215 MB | | | |
+| RAM at 4K, still picture | 563 MB | | 360 MB | 363 MB |
+| RAM at 4K, video | 675 MB | | 415 MB | not tried |
+| RAM at 4K, visualizer | 502 MB | | | |
 
 | Pi 4 with 4 GB, each game at its best | StepStream | OutFox | ITGmania | StepMania |
 |---|---|---|---|---|
@@ -347,18 +369,17 @@ Average fps with no frame limit, and the 1% low (the average over the slowest 1%
 On December 29 and 30, 2026:
 
 - **Same song for all:** Useful Engine on autoplay for 30 seconds, three times, at the same arrow speed.
-- **Visualizer:** projectM (MilkDrop) with the Cream of the Crop presets, on January 2, 2027, with 4 GB: five runs, three at
-  4K. The game draws it at 640x360 on a Pi and stretches it, so that the arrows stay fast. With 1 GB there isn't
+- **Visualizer:** projectM (MilkDrop) with the Cream of the Crop presets, on January 2, 2027: three runs with 2 GB, five with
+  4 GB and three at 4K. The game draws it at 640x360 on a Pi and stretches it, so that the arrows stay fast. With 1 GB there isn't
   enough memory for it (all five runs at 1920x1080 and three of five at 1280x720 ran out), so songs show their own picture or video.
-  With the presets installed, StepStream also takes more RAM with a picture: 245 MB at 1920x1080.
+  With the presets installed, StepStream also takes more RAM with a picture: 245 MB at 1920x1080 with 4 GB. The 2 GB results include them.
 - **RAM:** how much less memory was free during the song than before the game started, with graphics and everything the game
   starts to play a video.
 - **StepMania with a video:** StepMania 5.1 loads the whole video into memory. Ours is 1280x720 and doesn't fit on a Pi with
   4 GB. Smaller videos play: with a 320x240 one, StepMania averaged 59 fps at 1920x1080 and 91 at 1280x720.
   With 1 GB, not even that one got through a test, but a shorter one might.
-- **2 GB:** we ran each test once, only to see what plays. StepStream and ITGmania played a picture and a video at 1920x1080.
-  StepMania played a picture and a 320x240 video, but ran out of memory with bigger ones. OutFox played both at 1280x720, but
-  didn't reach a song at 1920x1080.
+- **2 GB:** measured on January 2, 2027, three runs each. The games that ran were about as fast as with 4 GB. At 1920x1080, OutFox
+  ran out of memory before a song in all our tries. StepMania played a 320x240 video, but ran out of memory with bigger ones.
 - **1 GB:** we haven't tried a real 1 GB board, or 1 GB with Raspberry Pi OS, which might leave more room for a game. OutFox with a
   picture didn't get to playing a song in any of our tries, with its default and with its fastest settings.
   With compressed memory (zram, 512 MB), StepMania did play that small video, at 58 fps at 1920x1080. OutFox still didn't reach a song.
