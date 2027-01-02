@@ -64,6 +64,13 @@
 //!   first run and again when the GPU or display changes), and the reference
 //!   table as it is. A preset nobody has measured is shown normally until it
 //!   has been.
+//! - **A Raspberry Pi 4 has rules of its own** ([`Machine::SmallBoard`],
+//!   measured in January 2027, see docs/SPEC.md "MilkDrop on a Raspberry Pi
+//!   4"). Its sizes go on down to 270p, its times come from a column of their
+//!   own in the reference table, because what is slow on a graphics card says
+//!   little about what is slow there, and projectM may use half a frame: the
+//!   game needs a third of it at most, and the chip takes turns between the
+//!   two in small steps.
 //! - **Manual overrides stay.** Settings > Display can pin the resolution
 //!   or keep every preset; the low frame rate warning in songs works either
 //!   way, so a choice that's too heavy shows itself.
@@ -76,6 +83,8 @@ use stepcraft_config::{HeavyPresets, VisualizerResolution};
 
 /// Share of one frame period a projectM frame may take.
 pub const BUDGET_SHARE: f32 = 1.0 / 3.0;
+/// The same on a [`Machine::SmallBoard`].
+const SMALL_BOARD_SHARE: f32 = 1.0 / 2.0;
 /// Which measurement of the presets the shipped reference table is. Bump it
 /// whenever the table is measured again for another projectM: costs and
 /// factors measured with the old one no longer fit and start over.
@@ -84,7 +93,92 @@ pub const COST_TABLE: u32 = 2;
 /// More presets than this too heavy at a size: use a smaller size.
 pub const MAX_HEAVY_SHARE: f32 = 0.30;
 
-/// Render sizes, largest first. `P360` is only used for lite presets at 540p.
+/// What kind of machine the rules are for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Machine {
+    #[default]
+    Pc,
+    /// An arm64 computer with Linux: a Raspberry Pi 4, or something faster
+    /// that starts from its numbers and learns its own.
+    SmallBoard,
+}
+
+impl Machine {
+    pub fn this() -> Self {
+        if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
+            Machine::SmallBoard
+        } else {
+            Machine::Pc
+        }
+    }
+
+    /// Share of one frame period a projectM frame may take in the game.
+    pub fn budget_share(self) -> f32 {
+        match self {
+            Machine::Pc => BUDGET_SHARE,
+            Machine::SmallBoard => SMALL_BOARD_SHARE,
+        }
+    }
+
+    /// The smallest size a full preset is drawn at.
+    fn smallest(self) -> Res {
+        match self {
+            Machine::Pc => Res::P540,
+            Machine::SmallBoard => Res::P270,
+        }
+    }
+
+    /// The sizes a full preset may be drawn at, from `largest` down.
+    pub fn sizes(self, largest: Res) -> impl Iterator<Item = Res> {
+        Res::ALL
+            .into_iter()
+            .filter(move |r| *r >= largest && *r <= self.smallest())
+    }
+
+    /// Points projectM bends the picture at. The processor works them out:
+    /// 32x24, which MilkDrop 1 had, takes a Pi a tenth less time than 48x32.
+    pub fn mesh(self) -> [u32; 2] {
+        match self {
+            Machine::Pc => [48, 32],
+            Machine::SmallBoard => [32, 24],
+        }
+    }
+
+    /// The size the reference table's times are for.
+    fn reference_size(self) -> Res {
+        match self {
+            Machine::Pc => Res::P540,
+            Machine::SmallBoard => Res::P270,
+        }
+    }
+
+    /// The reference table's column for it.
+    fn column(self) -> usize {
+        match self {
+            Machine::Pc => 1,
+            Machine::SmallBoard => 2,
+        }
+    }
+
+    /// How much longer a preset takes at `res` than at the table's size.
+    fn grows(self, res: Res) -> f32 {
+        match (self, res) {
+            (Machine::SmallBoard, Res::P360) => PI_360,
+            (Machine::SmallBoard, Res::P540) => PI_540,
+            _ => {
+                let base = self.reference_size().pixels_vs_540();
+                (res.pixels_vs_540() / base).powf(PIXEL_EXPONENT)
+            }
+        }
+    }
+}
+
+/// Medians of 400 presets on a Raspberry Pi 4, against 270p (Jan 2027).
+const PI_360: f32 = 1.8;
+const PI_540: f32 = 4.8;
+
+/// Render sizes, largest first. On a PC `P360` is only used for lite presets
+/// at 540p; see [`Machine::sizes`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Res {
     #[serde(rename = "2160p")]
@@ -99,16 +193,19 @@ pub enum Res {
     P540,
     #[serde(rename = "360p")]
     P360,
+    #[serde(rename = "270p")]
+    P270,
 }
 
 impl Res {
-    pub const ALL: [Res; 6] = [
+    pub const ALL: [Res; 7] = [
         Res::P2160,
         Res::P1440,
         Res::P1080,
         Res::P720,
         Res::P540,
         Res::P360,
+        Res::P270,
     ];
 
     pub fn size(self) -> [u32; 2] {
@@ -119,6 +216,7 @@ impl Res {
             Res::P720 => [1280, 720],
             Res::P540 => [960, 540],
             Res::P360 => [640, 360],
+            Res::P270 => [480, 270],
         }
     }
 
@@ -129,13 +227,6 @@ impl Res {
             .into_iter()
             .find(|r| r.size()[1] <= height)
             .unwrap_or(Res::P540)
-    }
-
-    /// The sizes a full preset may be drawn at, from `self` down.
-    pub fn and_smaller(self) -> impl Iterator<Item = Res> {
-        Res::ALL
-            .into_iter()
-            .filter(move |r| *r >= self && *r != Res::P360)
     }
 
     /// The size a setting pins, if it does.
@@ -157,7 +248,9 @@ impl Res {
             Res::P1440 => Res::P1080,
             Res::P1080 => Res::P720,
             Res::P720 => Res::P540,
-            Res::P540 | Res::P360 => Res::P360,
+            Res::P540 => Res::P360,
+            // Smaller than that is only for small boards.
+            Res::P360 | Res::P270 => self,
         }
     }
 
@@ -175,6 +268,7 @@ impl Res {
             Res::P720 => "720p",
             Res::P540 => "540p",
             Res::P360 => "360p",
+            Res::P270 => "270p",
         }
     }
 }
@@ -191,7 +285,9 @@ pub enum Treatment {
 /// Where the costs come from.
 #[derive(Debug, Clone, Default)]
 pub struct CostModel {
-    /// Reference GPU ms per frame at 540p, by preset path below the preset
+    pub machine: Machine,
+    /// Reference GPU ms per frame at the machine's
+    /// [`Machine::reference_size`], by preset path below the preset
     /// folder (lowercase, `/`-separated).
     pub reference: HashMap<String, f32>,
     /// This machine's ms divided by the reference ms, per size (from the
@@ -217,16 +313,16 @@ impl CostModel {
         if let Some(ms) = self.live.get(&(key.clone(), res)) {
             return Some(*ms);
         }
-        // Measured live at another size: scale by pixels.
+        // Measured live at another size.
         if let Some(((_, r), ms)) = self.live.iter().find(|((k, _), _)| *k == key) {
-            return Some(ms * (res.pixels_vs_540() / r.pixels_vs_540()).powf(PIXEL_EXPONENT));
+            return Some(ms * self.machine.grows(res) / self.machine.grows(*r));
         }
         let base = *self.reference.get(&key)?;
         let factor = self
             .factor
             .get(&res)
             .copied()
-            .unwrap_or_else(|| self.factor_540() * res.pixels_vs_540().powf(PIXEL_EXPONENT));
+            .unwrap_or_else(|| self.guess_factor(res));
         Some(base * factor)
     }
 
@@ -236,8 +332,14 @@ impl CostModel {
         res >= Res::P1080 || self.transfer.get(&res).is_some_and(|ms| *ms <= budget)
     }
 
-    fn factor_540(&self) -> f32 {
-        self.factor.get(&Res::P540).copied().unwrap_or(1.0)
+    /// For a size nobody has measured here: from the one the table is for,
+    /// or the nearest size to it that was.
+    fn guess_factor(&self, res: Res) -> f32 {
+        let grows = |r: Res| self.machine.grows(r);
+        let known = std::iter::once(self.machine.reference_size())
+            .chain(Res::ALL.into_iter().rev())
+            .find_map(|r| self.factor.get(&r).map(|f| f / grows(r)));
+        known.unwrap_or(1.0) * grows(res)
     }
 }
 
@@ -289,10 +391,11 @@ pub fn plan(
     // Auto: largest first, never above the window (but at least 540p); the
     // first size where at most 30% of presets are heavy wins.
     let res = Res::pinned(setting).unwrap_or_else(|| {
-        Res::largest_for(max_height)
-            .and_smaller()
+        model
+            .machine
+            .sizes(Res::largest_for(max_height))
             .find(|r| model.transfer_fits(*r, budget) && heavy_share(*r) <= MAX_HEAVY_SHARE)
-            .unwrap_or(Res::P540)
+            .unwrap_or(model.machine.smallest())
     });
     let treatment = rels
         .iter()
@@ -324,9 +427,12 @@ pub fn plan(
     }
 }
 
-/// Reads the reference table: CSV with a header, `preset,gpu_ms_540p`
-/// (more columns are ignored).
-pub fn read_reference(path: &Path) -> HashMap<String, f32> {
+/// A preset the reference table has no time for: it didn't run there.
+const DIDNT_RUN_MS: f32 = 1000.0;
+
+/// Reads the reference table: CSV with a header,
+/// `preset,gpu_ms_540p,pi4_ms_270p` (more columns are ignored).
+pub fn read_reference(path: &Path, machine: Machine) -> HashMap<String, f32> {
     let Ok(text) = std::fs::read_to_string(path) else {
         return HashMap::new();
     };
@@ -340,7 +446,11 @@ pub fn read_reference(path: &Path) -> HashMap<String, f32> {
                 let (n, r) = line.split_once(',')?;
                 (n.to_string(), r)
             };
-            let ms: f32 = rest.split(',').next()?.trim().parse().ok()?;
+            let ms = match rest.split(',').nth(machine.column() - 1)?.trim() {
+                "" if machine == Machine::Pc => return None,
+                "" => DIDNT_RUN_MS,
+                ms => ms.parse().ok()?,
+            };
             Some((name.to_lowercase(), ms))
         })
         .collect()
@@ -476,8 +586,56 @@ pub fn live_factor(measured: &Measured, reference: &HashMap<String, f32>, res: R
 mod tests {
     use super::*;
 
+    /// A Raspberry Pi 4 draws at what fits it, below what a PC goes down to.
+    #[test]
+    fn a_small_board_starts_from_its_own_times_and_sizes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("c.csv");
+        std::fs::write(
+            &path,
+            "preset,gpu,pi\na,0.1,6.0\nb,0.1,7.0\nc,0.1,7.5\nd,0.1,14.0\ne,0.1,40.0\nf,0.1,\ng,,5.0\n",
+        )
+        .unwrap();
+        let board = Machine::SmallBoard;
+        let mut m = CostModel {
+            machine: board,
+            reference: read_reference(&path, board),
+            ..CostModel::default()
+        };
+        let budget = 1000.0 / 60.0 * board.budget_share();
+        let auto = |m: &CostModel, rels: &[&str]| {
+            plan(
+                rels,
+                m,
+                budget,
+                VisualizerResolution::Auto,
+                HeavyPresets::Auto,
+                720,
+            )
+        };
+        let all = ["a", "b", "c", "a", "b", "c", "a", "d", "e", "f"];
+        let p = auto(&m, &all);
+        assert_eq!(p.res, Res::P270);
+        // Full ones at 60, then every other frame, then not at all: also the
+        // one that didn't run there.
+        assert_eq!(p.treatment[..3], [Treatment::Full; 3]);
+        assert_eq!(
+            p.treatment[7..],
+            [Treatment::Lite, Treatment::Skip, Treatment::Skip]
+        );
+        // Without its overclock everything takes longer, at every size.
+        m.factor = [(Res::P270, 1.5)].into();
+        assert!((m.cost("a", Res::P360).unwrap() - 9.0 * PI_360).abs() < 1e-3);
+        assert_eq!(auto(&m, &all).treatment[0], Treatment::Lite);
+        // On a PC the same file says something else.
+        let pc = read_reference(&path, Machine::Pc);
+        assert!(!pc.contains_key("g"), "only timed on the Pi");
+        assert_eq!(pc.get("e"), Some(&0.1));
+    }
+
     fn model(costs: &[(&str, f32)]) -> CostModel {
         CostModel {
+            machine: Machine::Pc,
             reference: costs.iter().map(|(k, v)| (k.to_string(), *v)).collect(),
             factor: HashMap::new(),
             live: HashMap::new(),
@@ -680,7 +838,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("c.csv");
         std::fs::write(&p, csv).unwrap();
-        let r = read_reference(&p);
+        let r = read_reference(&p, Machine::Pc);
         assert_eq!(r.get("a, \"b\""), Some(&1.5));
         assert_eq!(r.get("plain"), Some(&2.0));
     }

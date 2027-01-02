@@ -35,6 +35,72 @@ pub fn renders_to(lib: &Path) -> bool {
     Api::load(lib).is_ok_and(|api| api.renders_to())
 }
 
+/// What only projectM built for OpenGL ES contains: how its shaders begin.
+const ES_SHADER: &[u8] = b"#version 300 es\n\nprecision mediump float;";
+
+/// The OpenGL a projectM library was built for. It can't say so itself, and
+/// with a context of the other kind it only reports that it failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GlKind {
+    /// OpenGL 3.3 core: every PC.
+    Desktop,
+    /// OpenGL ES 3.0: our arm64 Linux build. The drivers of small boards stop
+    /// short of desktop OpenGL 3.3 (a Raspberry Pi 4 offers 3.1) but have all
+    /// of ES 3.
+    Es,
+}
+
+impl GlKind {
+    pub fn of(lib: &Path) -> Self {
+        let es =
+            std::fs::read(lib).is_ok_and(|b| b.windows(ES_SHADER.len()).any(|w| w == ES_SHADER));
+        if es {
+            GlKind::Es
+        } else {
+            GlKind::Desktop
+        }
+    }
+
+    /// The lowest version projectM works with, as (major, minor).
+    pub fn version(self) -> (u32, u32) {
+        match self {
+            GlKind::Desktop => (3, 3),
+            GlKind::Es => (3, 0),
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            GlKind::Desktop => "OpenGL 3.3 core",
+            GlKind::Es => "OpenGL ES 3.0",
+        }
+    }
+
+    /// Asks SDL for such a context. The attributes are for the next window
+    /// and its context; reset them after.
+    ///
+    /// # Safety
+    /// SDL's video is up, and this is the main thread.
+    pub unsafe fn set_attributes(self) {
+        use sdl3::sys::video as sv;
+        use sv::SDL_GLAttr as A;
+        let profile = match self {
+            GlKind::Desktop => sv::SDL_GL_CONTEXT_PROFILE_CORE,
+            GlKind::Es => sv::SDL_GL_CONTEXT_PROFILE_ES,
+        };
+        let (major, minor) = self.version();
+        // SAFETY: forwarded to the caller.
+        unsafe {
+            sv::SDL_GL_ResetAttributes();
+            sv::SDL_GL_SetAttribute(A::CONTEXT_MAJOR_VERSION, major as c_int);
+            sv::SDL_GL_SetAttribute(A::CONTEXT_MINOR_VERSION, minor as c_int);
+            sv::SDL_GL_SetAttribute(A::CONTEXT_PROFILE_MASK, profile.0);
+            sv::SDL_GL_SetAttribute(A::DOUBLEBUFFER, 1);
+            sv::SDL_GL_SetAttribute(A::ALPHA_SIZE, 8);
+        }
+    }
+}
+
 /// Where [`find_library`] looks, for the log.
 pub fn search_description() -> String {
     let dir = super::exe_dir().map_or_else(|| "<exe dir>".into(), |d| d.display().to_string());
@@ -210,8 +276,8 @@ pub struct Instance<'a> {
 }
 
 impl<'a> Instance<'a> {
-    /// A new instance rendering `size` pixels. Needs a current OpenGL 3.3
-    /// context.
+    /// A new instance rendering `size` pixels. Needs a current context of
+    /// the library's [`GlKind`].
     pub fn new(api: &'a Api, size: [u32; 2], fps: i32) -> Option<Self> {
         // SAFETY: plain C calls on a handle projectM gave us.
         unsafe {
@@ -276,6 +342,12 @@ impl<'a> Instance<'a> {
         unsafe { (self.api.pcm_add_float)(self.handle, tail.as_ptr(), take as u32, STEREO) };
     }
 
+    /// How many points the picture is bent at: fewer cost the processor less.
+    pub fn set_mesh(&self, [w, h]: [u32; 2]) {
+        // SAFETY: valid handle.
+        unsafe { (self.api.set_mesh_size)(self.handle, w as usize, h as usize) };
+    }
+
     /// Changes the render size (projectM rebuilds its buffers).
     pub fn set_size(&self, size: [u32; 2]) {
         // SAFETY: plain C call.
@@ -309,6 +381,18 @@ impl Drop for Instance<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A library says by its shaders which OpenGL it is for.
+    #[test]
+    fn the_kind_of_opengl_is_read_from_the_library() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = dir.path().join("lib.so");
+        std::fs::write(&lib, [b"\x7fELF..", ES_SHADER, b"\0.."].concat()).unwrap();
+        assert_eq!(GlKind::of(&lib), GlKind::Es);
+        std::fs::write(&lib, b"\x7fELF..#version 330\0").unwrap();
+        assert_eq!(GlKind::of(&lib), GlKind::Desktop);
+        assert_eq!(GlKind::of(&dir.path().join("none")), GlKind::Desktop);
+    }
 
     /// With `STEPCRAFT_PROJECTM` pointing at a real projectM 4 library,
     /// every function resolves (skipped otherwise).

@@ -49,6 +49,12 @@ args=(-S pm-src -B pm-build -DCMAKE_BUILD_TYPE=Release
 case "$platform" in
   linux)
     file=libprojectM-4.so
+    # ARM boards get OpenGL ES: their drivers stop short of the OpenGL 3.3 the
+    # other build needs (a Raspberry Pi 4 offers 3.1). The game sees which one it is.
+    if [[ "$(uname -m)" == aarch64 ]]; then
+      args+=(-DENABLE_GLES=ON)
+      kind=", for OpenGL ES"
+    fi
     # Our own libstdc++ inside, with none of it visible outside: Mesa's
     # drivers load the system's libstdc++ into the game, and the two mixed
     # crash projectM as it starts.
@@ -76,7 +82,7 @@ esac
 
 cp pm-src/LICENSE.txt "$out/LICENSE-projectM.txt"
 cat > "$out/README-projectM.txt" <<EOF
-$file: projectM $VERSION (LGPL-2.1, LICENSE-projectM.txt), an unmodified
+$file: projectM $VERSION${kind:-} (LGPL-2.1, LICENSE-projectM.txt), an unmodified
 development version of projectM 4.2, built from
 https://github.com/projectM-visualizer/projectm commit
 $COMMIT by packaging/projectm/build.sh in

@@ -72,7 +72,7 @@ runs MilkDrop presets, and StepStream uses it live behind the song wheel, the so
 the results. It reacts to the music in real time, is toned down automatically so the arrows always
 stay readable, and shuffles through the thousands of free MilkDrop presets the community has
 made. Songs with their own video or background art can show those instead (Settings > Display >
-Song background). Where projectM can't run, such as on a Raspberry Pi 4, songs show their own
+Song background). It runs on a Raspberry Pi 4 too. Where projectM can't run, songs show their own
 picture.
 
 It never costs you frames: the game measures how heavy each preset is on your graphics card
@@ -237,8 +237,8 @@ Batocera `/userdata/system/configs/stepcraft/logs/stepcraft.log`).
 ### Raspberry Pi 4: 60 and 120 fps
 
 A dance game needs a steady frame rate, so StepStream aims for your display's own refresh rate and sets itself up
-for it. On a Pi 4 it starts at **1280x720** and Quality **High**. The projectM (MilkDrop) visualizer doesn't start on a
-Pi 4, so songs show their own video or picture.
+for it. On a Pi 4 it starts at **1280x720** and Quality **High**. The projectM (MilkDrop) visualizer draws at a
+smaller size there and leaves out the heaviest presets, so that songs keep their 60 fps.
 
 Measured in December 2026 on a **Pi 4 with 4 GB, overclocked** (processor 2.1 GHz, graphics
 750 MHz) in a **passively cooled FLIRC case**, on Batocera 43.1. It stayed at or below 50 °C in these short
@@ -496,7 +496,7 @@ How others do it:
 - **1 to 4 players**, singles and doubles, each with their own speed, difficulty and colour.
 - **Reads what you already have:** dance song packs for StepMania, ITGmania, OutFox and Dance With Intensity (`.ssc`, `.sm`, `.sma` and `.dwi`, with music in OGG, MP3, Opus, WAV, FLAC, M4A, AAC or AIFF), note skins, judgment graphics, fonts and backgrounds.
 - **Songs from anywhere:** pick folders with a pad, mouse or keyboard, on this computer, a USB stick or another computer on your network.
-- **Looks good:** a live projectM visualizer (MilkDrop, the classic from Winamp) behind everything (not on a Raspberry Pi 4), song videos, whole-song previews, an attract mode that plays your most played songs when nobody is there, and a clean neon theme where every colour can be changed.
+- **Looks good:** a live projectM visualizer (MilkDrop, the classic from Winamp) behind everything, song videos, whole-song previews, an attract mode that plays your most played songs when nobody is there, and a clean neon theme where every colour can be changed.
 - **Cabinet lights:** StepMania's SextetStream (file, pipe or serial), WLED and E1.31 / sACN.
 - **Scriptable:** a built-in MCP server lets a local AI agent change any setting, and `.stepcraft` files move all settings (and songs) between machines.
 - **Light on memory, and it stays that way.** About 215 MB of RAM on the song wheel and in a song, or about 290 MB with the visualizer on ([numbers](#memory-use)). It doesn't creep up while you play.

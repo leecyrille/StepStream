@@ -27,13 +27,49 @@ use stepcraft_audio::PcmTap;
 use stepcraft_config::VisualizerPresets;
 use stepcraft_render::FrameStream;
 
+use super::drm_clock::DrmClock;
 use super::pace::{GameFrames, Pace};
 use super::presets::{self, Energy, Picks, Rotation};
-use super::projectm::{self, Api};
+use super::projectm::{self, Api, GlKind};
 use super::quality::{self, CostModel, Measured, Plan, Res, Treatment};
 use super::tint::{Sampler, Tint};
 /// projectM frames per second.
 const FPS: u32 = 60;
+
+/// Other numbers to try on a slow machine, without building again:
+/// `STEPCRAFT_VISUALIZER_TRY="640x360 30 32x24"` is the size, frames a second
+/// and mesh (`-` leaves one as it is). For measuring; players have settings.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Trial {
+    size: Option<[u32; 2]>,
+    fps: Option<u32>,
+    mesh: Option<[u32; 2]>,
+}
+
+impl Trial {
+    fn from_env() -> Self {
+        std::env::var("STEPCRAFT_VISUALIZER_TRY")
+            .map(|v| Self::parse(&v))
+            .unwrap_or_default()
+    }
+
+    fn parse(text: &str) -> Self {
+        let pair = |t: &str, least: u32| {
+            let (w, h) = t.split_once('x')?;
+            let (w, h) = (w.parse().ok()?, h.parse().ok()?);
+            (w >= least && h >= least).then_some([w, h])
+        };
+        let mut parts = text.split_whitespace();
+        Trial {
+            size: parts.next().and_then(|t| pair(t, 16)),
+            fps: parts
+                .next()
+                .and_then(|t| t.parse().ok())
+                .filter(|f| (1..=240).contains(f)),
+            mesh: parts.next().and_then(|t| pair(t, 8)),
+        }
+    }
+}
 /// Pixel buffers in flight.
 const PBOS: usize = 3;
 /// Seconds of nothing but black frames after which projectM is given up.
@@ -157,7 +193,7 @@ pub(super) fn reference_costs() -> std::collections::HashMap<String, f32> {
         .into_iter()
         .map(|d| d.join("visualizer").join("preset-costs.csv"))
         .find(|p| p.is_file())
-        .map(|p| quality::read_reference(&p))
+        .map(|p| quality::read_reference(&p, quality::Machine::this()))
         .unwrap_or_default()
 }
 
@@ -369,6 +405,9 @@ impl Shared {
 pub struct GlTarget {
     pub window: *mut sv::SDL_Window,
     pub context: sv::SDL_GLContext,
+    /// Where the kernel counts the GPU time of this context's work, for
+    /// drivers that can't time it themselves.
+    pub kernel_count: Option<PathBuf>,
 }
 
 // SAFETY: the window and context are only used by the worker thread
@@ -486,8 +525,10 @@ fn run_inner(
         g.clone_from(&renderer);
     }
     let v = gl.version();
-    if (v.major, v.minor) < (3, 3) || v.is_embedded {
-        return Err(format!("projectM needs OpenGL 3.3 core; got {gl_version}"));
+    let kind = GlKind::of(lib);
+    let es = kind == GlKind::Es;
+    if (v.major, v.minor) < kind.version() || v.is_embedded != es {
+        return Err(format!("projectM needs {}; got {gl_version}", kind.name()));
     }
     let _glew = projectm::init_glew()?;
 
@@ -502,26 +543,38 @@ fn run_inner(
     } else {
         [pw.max(16) as u32, ph.max(16) as u32]
     };
+    let trial = Trial::from_env();
     let fit = |res: Res| {
-        let [w, h] = res.size();
+        let [w, h] = trial.size.unwrap_or(res.size());
         [w.min(room[0]), h.min(room[1])]
     };
     let mut size = fit(Res::P540);
 
-    let pm = projectm::Instance::new(&api, size, FPS as i32)
+    let fps = trial.fps.unwrap_or(FPS);
+    let machine = quality::Machine::this();
+    let pm = projectm::Instance::new(&api, size, fps as i32)
         .ok_or_else(|| "projectm_create failed".to_string())?;
+    pm.set_mesh(trial.mesh.unwrap_or(machine.mesh()));
+    if trial != Trial::default() {
+        log::info!("visualizer: trying {trial:?}");
+    }
 
     // Quality: costs measured here before, the shipped reference table and
     // this machine's factors (see `quality` for the rules).
     let costs_path = config.data_dir.join("visualizer-costs.json");
     let mut measured = Measured::load(&costs_path, &renderer);
     let mut model = CostModel {
+        machine,
         reference: reference_costs(),
         ..CostModel::default()
     };
     let mut plan: Option<Plan> = None;
     let mut plan_inputs = None;
-    let mut timer = GpuTimer::new(&gl);
+    let mut timer = if es { None } else { GpuTimer::new(&gl) };
+    let mut drm = target.kernel_count.clone().map(DrmClock::new);
+    if es && drm.is_none() {
+        log::info!("visualizer: nothing here tells how long presets take; all are shown");
+    }
     let mut in_flight = InFlight::default();
     let mut samples: Vec<(usize, f32)> = Vec::new();
     let mut sampling = Sampling::default();
@@ -542,6 +595,8 @@ fn run_inner(
     // the ones that rotate, if it isn't one of them).
     let mut cue: Option<(String, Option<usize>)> = None;
     let mut cue_showing = false;
+    // Songs' presets this machine is too slow for.
+    let mut left_out = std::collections::HashSet::new();
     // The song whose own pictures projectM can find.
     let mut song_folder: Option<PathBuf> = None;
     // Frames read of a preset loaded before its beat.
@@ -566,8 +621,10 @@ fn run_inner(
     // When the last scan found nothing: look again now and then.
     let mut empty_since: Option<Instant> = None;
     let mut pcm = Vec::with_capacity(stepcraft_audio::PCM_RING);
-    let mut pace = Pace::new(Duration::from_secs_f64(1.0 / f64::from(FPS)));
+    let mut pace = Pace::new(Duration::from_secs_f64(1.0 / f64::from(fps)));
     let mut was_active = false;
+    // Two presets are drawn until then, one turning into the other.
+    let mut blends_until = Instant::now();
     let mut asleep: Option<Instant> = None;
     let mut resting = false;
     // When to have the driver let go of what was given back.
@@ -591,6 +648,7 @@ fn run_inner(
                         || c.plan_inputs() != config.plan_inputs()
                     {
                         rescan = true;
+                        left_out.clear();
                     } else if c.preset_seconds != config.preset_seconds {
                         next_switch = Instant::now()
                             + Duration::from_secs(u64::from(c.preset_seconds.max(1)));
@@ -698,7 +756,9 @@ fn run_inner(
         // is nothing else to show until then.
         let waiting = config.cue.is_none() && empty_since.is_some();
         let asked = if waiting { &config.next } else { &config.cue };
-        let asked = asked.as_ref().filter(|_| config.lock.is_none());
+        let asked = asked
+            .as_ref()
+            .filter(|name| config.lock.is_none() && !left_out.contains(*name));
         if cue.as_ref().map(|(name, _)| name) != asked {
             cue = asked.map(|name| {
                 let at = presets::named(name, &installed, &shipped).map(|p| {
@@ -793,6 +853,18 @@ fn run_inner(
         }
         // A locked preset (the standalone visualizer's menu) stays up, and so
         // does the song's.
+        // On a small board one that would hold up the game stays out of even
+        // its own song.
+        if let Some((name, Some(i))) = &cue {
+            if machine == quality::Machine::SmallBoard
+                && config.heavy != stepcraft_config::HeavyPresets::Keep
+                && treatment_of(&plan, *i) == Treatment::Skip
+            {
+                log::info!("visualizer: the song's preset {name:?} is too heavy here");
+                left_out.insert(name.clone());
+                cue = None;
+            }
+        }
         let cued = cue.as_ref().and_then(|(_, at)| *at);
         let held = match config.lock.as_deref() {
             Some(want) => list.iter().position(|p| p.rel == want),
@@ -812,7 +884,11 @@ fn run_inner(
                 song_folder = folder;
                 pm.set_texture_paths(&presets::texture_dirs(&config.dirs, song_folder.as_deref()));
             }
-            pm.load_preset(&list[i].path, showing && was_active && !waiting);
+            let blends = showing && was_active && !waiting;
+            pm.load_preset(&list[i].path, blends);
+            if blends {
+                blends_until = Instant::now() + Duration::from_secs_f64(CUE_BLEND_S);
+            }
             log::debug!(
                 "visualizer: the song's preset {} (loaded in {} ms{})",
                 list[i].rel,
@@ -826,7 +902,7 @@ fn run_inner(
                 let treatment = p.treatment.get(i).copied().unwrap_or(Treatment::Full);
                 measured.knows(&list[i].rel, song_size(p.res, treatment).0)
             });
-            let measure = waiting && !known && timer.is_some();
+            let measure = waiting && !known && (timer.is_some() || drm.is_some());
             climb = (measure && config.heavy != stepcraft_config::HeavyPresets::Keep)
                 .then_some(Treatment::Skip);
             appears = true;
@@ -870,6 +946,9 @@ fn run_inner(
                     }
                     sampling = Sampling::default();
                     pm.load_preset(&list[i].path, showing && was_active);
+                    if showing && was_active {
+                        blends_until = Instant::now() + Duration::from_secs_f64(BLEND_S);
+                    }
                     current = Some(i);
                     showing = true;
                     shared.set_in_songs(presets::InSongs::USUAL);
@@ -930,10 +1009,16 @@ fn run_inner(
             // Smaller, and every other frame (30 fps).
             Treatment::Lite | Treatment::Skip => (plan_res.smaller(), true),
         };
+        // Two presets in one frame are too much for a small board at 60.
+        let blending = Instant::now() < blends_until;
+        let half_rate = half_rate || blending && machine == quality::Machine::SmallBoard;
         let want_size = fit(res);
         if want_size != size {
             size = want_size;
             pm.set_size(size);
+            if let Some(d) = drm.as_mut() {
+                d.reset();
+            }
             readback.free(&gl);
             readback = Readback::new(&gl, size, own_canvas)?;
             ahead = 0;
@@ -956,9 +1041,18 @@ fn run_inner(
         }
         // Live cost of the preset on screen; one far over budget is
         // replanned at once (lite, or skipped) unless heavy presets are kept.
+        samples.clear();
         if let Some(t) = timer.as_mut() {
-            samples.clear();
             t.collect(&gl, &mut samples);
+        }
+        if let (Some(d), Some(i), false) = (drm.as_mut(), current, measured_all) {
+            if blending {
+                d.reset(); // the time of both
+            } else {
+                d.frame(i, &mut samples);
+            }
+        }
+        if timer.is_some() || drm.is_some() {
             for &(p, ms) in &samples {
                 if Some(p) == current {
                     if sampling.preset != Some(p) || sampling.res != Some(res) {
@@ -974,7 +1068,9 @@ fn run_inner(
             }
             // Before its beat: one size up while it fits, then stay at the
             // last one that did.
-            let enough = sampling.res == Some(res) && sampling.n >= CLIMB_SAMPLES && t.idle();
+            let enough = sampling.res == Some(res)
+                && sampling.n >= CLIMB_SAMPLES
+                && timer.as_ref().is_none_or(GpuTimer::idle);
             if let (Some(at), Some(p), Some(plan), true) = (climb, current, plan.as_mut(), enough) {
                 let avg = sampling.sum / sampling.n as f32;
                 sampling = Sampling::default();
@@ -1063,7 +1159,7 @@ fn run_inner(
         if got && !lit && !waiting {
             lit = shown;
             black_frames += 1;
-            if !lit && black_frames > BLACK_LIMIT * FPS {
+            if !lit && black_frames > BLACK_LIMIT * fps {
                 if !own_canvas && !draws_hidden(&gl) {
                     return Err(format!(
                         "projectM drew only black for {BLACK_LIMIT} s (the OpenGL driver doesn't \
@@ -1375,6 +1471,20 @@ impl Readback {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numbers_to_try_are_read() {
+        let all = Trial::parse("640x360 30 32x24");
+        assert_eq!(all.size, Some([640, 360]));
+        assert_eq!(all.fps, Some(30));
+        assert_eq!(all.mesh, Some([32, 24]));
+        let mesh = Trial::parse("- - 24x16");
+        assert_eq!(
+            (mesh.size, mesh.fps, mesh.mesh),
+            (None, None, Some([24, 16]))
+        );
+        assert_eq!(Trial::parse("0x0 0 x"), Trial::default());
+    }
 
     #[test]
     fn what_a_preset_asks_for_ends_with_it() {

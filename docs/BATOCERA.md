@@ -25,8 +25,7 @@ StepStream writes is under `/userdata`, so Batocera upgrades keep it.
 - **aarch64**: tested on a **Raspberry Pi 4** (4 GB, overclocked, Batocera 43.1). It holds
   60 fps, and 120 on a 120 Hz display, at 1280x720, which is how StepStream
   starts there: see [Raspberry Pi 4: 60 and 120 fps](../README.md#raspberry-pi-4-60-and-120-fps).
-  The projectM (MilkDrop) visualizer doesn't start on a Pi 4, so songs show their own picture or video; `--no-presets` in the installer below saves
-  downloading presets for it. Other boards (Raspberry Pi 5, Rockchip, etc.) are untested; they
+  The projectM (MilkDrop) visualizer runs there too, at a smaller size. Other boards (Raspberry Pi 5, Rockchip, etc.) are untested; they
   need working Vulkan or OpenGL ES 3.
 - A dance pad, a controller or a keyboard.
 
@@ -136,8 +135,8 @@ what the `.keys` files set up). On a keyboard it is **Esc + Enter**.
 
 The release includes projectM (`libprojectM-4.so`, LGPL, loaded at run time).
 It needs MilkDrop presets in `/userdata/system/configs/stepcraft/Visualizer`;
-the installer puts Cream of the Crop there. It also needs both Vulkan and desktop
-OpenGL 3.3, which a Raspberry Pi 4 doesn't have. Without those, or without presets, songs show
+the installer puts Cream of the Crop there. On a PC it also needs both Vulkan and desktop
+OpenGL 3.3; on a Raspberry Pi 4 it runs as it is. Without those, or without presets, songs show
 their own picture.
 
 ## 75, 90 or 120 Hz

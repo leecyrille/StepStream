@@ -13,6 +13,12 @@ Other machines scale it by their own factor (the benchmark the game offers
 on first run, or what it learns while showing presets); see
 `crates/stepcraft/src/visualizer/quality.rs` for how it is used.
 
+The last column, `pi4_ms_270p`, is for arm64 computers, where the times of a graphics card say little: the time per
+frame at 480x270 on a Raspberry Pi 4 (processor 2.1 GHz, graphics 750 MHz) on 2027-01-02, with the same projectM built
+for OpenGL ES and a 32x24 mesh. It is the graphics chip's time, or half the processor's where that is longer. Empty:
+it didn't run there. It also has the game's own presets, which the other column leaves out.
+All 9,795 ran: median 4.2 ms, 90th percentile 6.9, 99th 30, worst 94.
+
 What it showed (9,795 presets): median 0.36 ms, 90th percentile 0.9 ms,
 99th 9.6 ms, worst 32.2 ms. 2.2% of the presets go over a 60 fps budget
 (a third of the frame, 5.6 ms); 0.3% go over twice that. With projectM 4.1.8 it was

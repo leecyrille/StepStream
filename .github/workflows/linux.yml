@@ -96,9 +96,11 @@ jobs:
           ls -l "$RUNNER_TEMP/smoke.png"
           tail -n 30 "$STEPCRAFT_HOME/logs/stepcraft.log" || true
 
+      # aarch64: OpenGL ES, as on a Raspberry Pi.
       - name: Visualizer smoke test (projectM on software OpenGL)
         run: |
-          sudo apt-get install -y --no-install-recommends xvfb libgl1-mesa-dri libglx-mesa0
+          sudo apt-get install -y --no-install-recommends xvfb libgl1-mesa-dri libglx-mesa0 \
+            libegl1 libegl-mesa0 libgles2
           cfg="$RUNNER_TEMP/pm-home"
           mkdir -p "$cfg/Visualizer"
           cp packaging/projectm/test/smoke.milk "$cfg/Visualizer/"
