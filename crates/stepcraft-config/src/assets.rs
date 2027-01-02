@@ -56,15 +56,25 @@ pub struct SkinInfo {
     pub path: Option<PathBuf>,
 }
 
+/// The folder that holds the game's own files: the program's, or on Android
+/// where the app unpacked them (an app has no program file of its own).
+pub fn program_dir() -> Option<PathBuf> {
+    if cfg!(target_os = "android") {
+        return std::env::var_os(APP_DIR_ENV).map(PathBuf::from);
+    }
+    let exe = std::env::current_exe().ok()?;
+    exe.parent().map(Path::to_path_buf)
+}
+
+/// Set by the Android app before the game starts.
+pub const APP_DIR_ENV: &str = "STEPCRAFT_APP_DIR";
+
 /// Candidate `assets` directories, most specific first: `<exe dir>/assets`,
 /// then `assets` walking up from the executable (so `target/release/x`
 /// finds the repo's), then the repo this was built from.
 pub fn asset_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
-    if let Some(exe_dir) = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(Path::to_path_buf))
-    {
+    if let Some(exe_dir) = program_dir() {
         dirs.push(exe_dir.join("assets"));
         let mut up = exe_dir.parent();
         for _ in 0..4 {

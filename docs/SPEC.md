@@ -58,6 +58,7 @@ Pi 4, and at High with 1920x1080 elsewhere; saved settings are never changed.
 | stepcraft-online | the online rankings' rules: judges a play from its presses, in the game and (as WebAssembly) on the server |
 | stepcraft-lights | cabinet / pad lights: one light state, SextetStream (file, pipe, serial), WLED UDP, E1.31 / sACN and Pacto Game Signals outputs |
 | stepcraft | the game binary: screens/flow, wiring |
+| stepcraft-android | the same game as the library an Android app starts (see "Android"); empty elsewhere |
 
 ## Input
 Every device has a stable key; bindings attach to that key, never a joystick index.
@@ -2490,6 +2491,23 @@ hangs EmulationStation (load `snd-aloop` in the guest instead); the guest's `vmw
 crashed in the kernel once in several runs, freezing the picture; Ubuntu only got past its boot
 screen with 3D acceleration off.
 
+## Android
+A trial, for Amazon's Fire TV sticks that run Fire OS 8 (Android 11). Not in the releases, and no
+store has it. Fire OS runs 32-bit programs only, also on 64-bit chips, so the app is `armeabi-v7a`.
+- `packaging/android/build.sh` makes `dist/StepStream-android.apk` with the SDK's own tools, without
+  Gradle. SDL is a library of its own there, because its activity loads it by name.
+- `GameActivity` unpacks the game's files once per installed version (the game reads plain files) and
+  sets `STEPCRAFT_APP_DIR`, which `stepcraft_config::assets::program_dir` uses instead of the
+  program's folder. The config folder is `Android/data/com.stepstreamgame.stepstream/files` on the
+  shared storage: a computer can put songs in its `Songs` folder and read the log over ADB, and the
+  app needs no permission for it.
+- It draws 1280x720 and the TV stick's display chip stretches that. Settings start at the Low tier.
+- Remote: the ring is the arrows, its middle button is Enter, Back is Esc.
+- The Home button closes the game (it can't make its window again yet).
+- Not there: videos (no FFmpeg), projectM, updates, mice that spin the wheel, network folders.
+- Tests: `am start -n com.stepstreamgame.stepstream/.GameActivity --es args "--autoplay ..."`, and
+  `--es env "WGPU_BACKEND=gl"`, `--es size 1920x1080`.
+
 ## Locked and Unlocked launchers
 One launcher UI, two shortcuts with the same icon and logo:
 - **StepStream Locked** (everyday play): picking the play mode and profiles only. No new preset,
@@ -3213,7 +3231,7 @@ copying it is a full backup. What an account brings back is in ONLINE.md "Option
 ## Updates
 The game keeps itself up to date from the GitHub releases of `leecyrille/StepStream`
 on every platform a release zip is built for: Windows x64, Linux x64 and Linux arm64
-(Raspberry Pi 4/5 with a 64-bit OS). macOS and Android have no builds yet; the
+(Raspberry Pi 4/5 with a 64-bit OS). macOS has no builds yet, and Android only a trial one ("Android"); the
 updater says "No release is built for this system" there. Code: `crates/stepcraft/src/update.rs`.
 - `settings.update.mode`: `auto` (default) downloads a newer release in the
   background and installs it at the next start; `notify` only says it is out

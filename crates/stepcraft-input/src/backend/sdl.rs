@@ -438,6 +438,12 @@ impl SdlBackend {
     }
 
     fn key(&mut self, name: String, pressed: bool, ns: u64) {
+        // A TV remote's middle and back buttons do what Enter and Esc do.
+        let name = match name.as_str() {
+            "Select" if cfg!(target_os = "android") => "Return".into(),
+            "AC Back" if cfg!(target_os = "android") => "Escape".into(),
+            _ => name,
+        };
         if !name.is_empty() {
             self.emit(KEYBOARD_ID, Control::Key(name), pressed, ns);
         }

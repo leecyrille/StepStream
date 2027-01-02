@@ -1871,13 +1871,18 @@ pub fn run(args: PlayArgs) -> Result<()> {
     let machine = store.machine();
     let res = machine.video.resolution;
     let fullscreen = (args.kiosk || store.settings().video.fullscreen) && !args.windowed;
-    let mut window = video
-        .window("StepStream", res.width, res.height)
+    let mut new_window = video.window("StepStream", res.width, res.height);
+    new_window
         .position_centered()
         .resizable()
-        .high_pixel_density()
-        .build()
-        .context("creating window")?;
+        .high_pixel_density();
+    if cfg!(target_os = "android") {
+        // The renderer draws into the window by itself, with Vulkan or not.
+        // A window that isn't marked for anything SDL takes for OpenGL, and
+        // an Android one has room for only one of them.
+        new_window.vulkan();
+    }
+    let mut window = new_window.build().context("creating window")?;
     startup_mark("window");
     set_window_icon(&mut window);
     let logo_image = crate::logo::find();
