@@ -55,6 +55,7 @@ pub mod logo_colors;
 pub mod long_name;
 pub mod memory;
 pub mod moments;
+pub mod mouse_access;
 pub mod net;
 mod newpad;
 mod nonstop;

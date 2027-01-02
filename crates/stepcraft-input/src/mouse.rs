@@ -11,8 +11,8 @@
 //!   mouse ids on Windows are the same raw-input handles, so names SDL
 //!   reports for a mouse can be matched by [`MouseInfo::backend_id`].
 //! * Linux: evdev (`/dev/input/event*` with `REL_X`/`REL_Y`), VID/PID from
-//!   sysfs. Needs read access to the event nodes (the `input` group); without
-//!   it the list is empty and the spinner is simply unavailable.
+//!   sysfs. Needs read access to the event nodes, which desktops don't give by
+//!   themselves; without it the mice are listed but not [`MouseInfo::readable`].
 //! * Elsewhere: none (the list is empty).
 //!
 //! Readers never grab the device, so a spinner still moves the OS pointer;
@@ -35,6 +35,8 @@ pub struct MouseInfo {
     pub pid: u16,
     /// OS device path.
     pub path: Option<String>,
+    /// False if the system doesn't let the game read its motion (Linux).
+    pub readable: bool,
 }
 
 impl MouseInfo {

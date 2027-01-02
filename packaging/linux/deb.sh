@@ -26,6 +26,19 @@ chmod 755 "$root"
 
 tree "$zip" "$root/opt/stepstream" "$root/usr" deb
 ln -s /opt/stepstream/stepcraft "$root/usr/bin/stepstream"
+# Trackballs and spinners (docs/SPEC.md "Mouse"). The postinst makes the rule
+# count for the mice that are already plugged in.
+install -D -m 644 packaging/linux/70-stepstream-mice.rules \
+  "$root/usr/lib/udev/rules.d/70-stepstream-mice.rules"
+cat > "$root/DEBIAN/postinst" <<'POST'
+#!/bin/sh
+set -e
+if [ "$1" = configure ] && command -v udevadm >/dev/null 2>&1; then
+    udevadm control --reload 2>/dev/null || true
+    udevadm trigger --action=change --subsystem-match=input --property-match=ID_INPUT_MOUSE=1 2>/dev/null || true
+fi
+POST
+chmod 755 "$root/DEBIAN/postinst"
 cat > "$root/usr/share/doc/stepstream/copyright" <<'TXT'
 StepStream is MIT licensed: /opt/stepstream/LICENSE. Other parts and libraries:
 /opt/stepstream/NOTICE and THIRD-PARTY-LICENSES.txt. projectM is LGPL 2.1:

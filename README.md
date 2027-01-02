@@ -787,7 +787,7 @@ accelerating on fast flicks; horizontal scroll changes group. The cursor hides
 after 2 s without moving and while a song plays; paused, the mouse works.
 
 A trackball or spinner can drive the wheel like an arcade spinner: in Settings >
-Mice & spinner mark it (it is matched by USB VID/PID), then set speed, axis and
+Controllers & mice mark it (it is matched by USB VID/PID), then set speed, axis and
 direction. Its motion then spins the song wheel and launcher with momentum and
 never moves the pointer; other mice behave normally. The same list lives in the
 config as `input.spin_devices` (also reachable from MCP):
@@ -799,8 +799,9 @@ speed = 1.0      # rows per 100 counts
 axis = "y"       # or "x"
 invert = false
 ```
-On Windows the mice are read with Raw Input; on Linux from `/dev/input/event*`
-(your user needs to be in the `input` group).
+On Windows the mice are read with Raw Input; on Linux from `/dev/input/event*`, which needs a
+permission: the .deb brings it, and elsewhere Settings has an **Allow** button
+([more](docs/LINUX.md#good-to-know)).
 
 Raw HID pads (Windows): `input.raw_hid = true` (Settings > Controls "Read pads with
 raw HID", or MCP `settings_set`; off by default, applies at once) reads dance pads
