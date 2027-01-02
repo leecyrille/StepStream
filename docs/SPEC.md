@@ -3041,7 +3041,8 @@ number of players, each on their own chart, share one section. Code:
     keyboard), song, level and steps hash, without modifiers that change the steps. Plays at
     normal speed; only when there are none, those at other speeds. A song left early or failed
     counts for the last play (from 32 rows of steps on) and the average, never as the best. After
-    a drop or change of level the rest of the play is left out.
+    a drop or change of level the rest of the play is left out. Saved practice passes aren't in
+    these lines.
   - With no plays yet it says so, and the steps have the bar to themselves.
 - Everything is reachable from the pad: Up/Down move between the rows, Left/Right change one
   (held, they repeat, ever faster), Start plays, Back or holding Start leaves to the wheel.
@@ -3058,12 +3059,33 @@ number of players, each on their own chart, share one section. Code:
   The rows' arrows (held, they repeat) and the Play and Leave buttons can be clicked, and
   scrolling over a row changes it. Right click leaves. While a section plays, a click
   brings the setup back. The mouse's tips only show while it is in use.
-- The setup shows each player's best pass, as long as the section and speed are the same.
+- The setup shows each player's best pass this session, as long as the section and speed are
+  the same.
+- With one player, the in-song panel compares this pass with the last one, the best one this
+  session and the best ever (Lee, Jan 2, 2027: "show the chart showing your last result, best
+  result ever, and best result this session", and "I like 3 lines" out of five drawings). Code:
+  `screens/gameplay/practice/graph.rs` (drawing), `runs.rs` (what is compared).
+  - ACCURACY THROUGH THE SECTION takes the place of timing, life and combos: the last pass
+    (white), best this session (green), best ever (gold), and on top this pass in the player's
+    colour up to now. A moment is the steps within a twelfth of the section (0.5 to 2.5 s), the
+    nearest the most; lines stop where there are no steps. The bottom is a round percent under
+    the lowest line, 50% at most. Runs that are the same are one line whose colours take turns.
+    Measures are numbered as in the setup.
+  - The bottom row has the four scores, by the scoring in use. This pass's is the pace, as over
+    the steps. The others have "+1.20 at this point" under them: this pass's pace against
+    theirs after as many rows of steps.
+  - Best this session: since practice was opened, also when another section was practiced
+    in between. Best ever: this session's, a pass from an earlier practice or the same part of
+    a whole song, also one that was failed or left later on. They count when every step of the
+    section was played, at this song speed or faster, by the same profile and side on the same
+    steps, without modifiers that change the steps; each is judged by today's timing.
+  - A pass in which nobody stepped counts for nothing ("NO STEPS").
+  - With more players nothing changes: each one's last and best pass between the passes.
 - It starts on the busiest part from the wheel, and on the part leading up to the pause from
   the pause card; the length nearest 15 s.
 - A pass is at least 1.5 s of music with no steps (GET READY), the section, then back. Every
   pass starts with a fresh score, combo and life. The next lead-in says how the last pass went
-  and the best one; the pace's + / - and YOUR BEST are against the best pass. A new section or
+  and the best one; the pace's + / - is against the best pass's pace after as many rows of steps. A new section or
   speed starts the count over.
 - The loop keeps the beat (Lee, Dec 28: "make it match up the beat when it loops"). A pass is a
   whole number of measures long: the lead-in gets as many more beats as that takes (whole beats
@@ -3073,8 +3095,11 @@ number of players, each on their own chart, share one section. Code:
   (`next_lap`). The setup's loop is whole measures too: the section with a measure or so before
   it.
 - Start or Back while playing brings the setup back; the next Start begins a new pass.
-- Life can't fail, drop the level or slow the song. Nothing is saved: no scores, skill, steps
-  today or play log. SKILL and EXPECTED are hidden, as they are about whole songs, and a clean pass isn't
+- Life can't fail, drop the level or slow the song. Practice doesn't count as playing: no
+  scores, skill, steps today or play log. Only each finished pass is saved, for the best ever
+  above: one JSON line per player in `<config>/practice/YYYY-MM.jsonl`, like a line of the play
+  log with only `profile`, `time`, `chart`, `setup`, `events` and `practice` (`from` and `to`,
+  song time). Nothing else reads them. Guests' and autoplay's aren't saved. SKILL and EXPECTED are hidden, as they are about whole songs, and a clean pass isn't
   celebrated as a full combo. The song's
   background video isn't played (it would restart with every pass).
 - Claps are mixed on the exact sample of the music's own beat (`AudioEngine::set_claps`), so

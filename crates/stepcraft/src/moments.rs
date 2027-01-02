@@ -85,7 +85,7 @@ impl Judged {
 /// The song's speed over the song: `(from song time, music rate)`, in order.
 pub type Rates = [(f64, f64)];
 
-fn rate_at(rates: &Rates, t: f64) -> f64 {
+pub(crate) fn rate_at(rates: &Rates, t: f64) -> f64 {
     rates
         .iter()
         .rev()
@@ -386,7 +386,12 @@ pub fn measure_saved(store: &mut ConfigStore) -> bool {
 /// The play log's files, oldest first.
 pub(crate) fn log_files(store: &ConfigStore) -> Vec<std::path::PathBuf> {
     store.wait_for_results();
-    let mut files: Vec<_> = std::fs::read_dir(store.dir().join("plays"))
+    jsonl_files(&store.dir().join("plays"))
+}
+
+/// The `.jsonl` files in `dir`, by name.
+pub(crate) fn jsonl_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut files: Vec<_> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()
         .flatten()

@@ -54,8 +54,8 @@ const SLICE: f32 = 12.0;
 /// How far around an end of the section the mouse grabs it.
 const GRIP: f32 = 18.0;
 /// The lines of the best result and of this practice.
-const BEST: Color = Color::rgb(1.0, 0.79, 0.16);
-const PRACTICED: Color = Color::rgb(0.32, 0.93, 0.5);
+pub(super) const BEST: Color = Color::rgb(1.0, 0.79, 0.16);
+pub(super) const PRACTICED: Color = Color::rgb(0.32, 0.93, 0.5);
 /// Below the lines.
 const GRIP_H: f32 = 56.0;
 /// Pixels the mouse moves before a press on the bar marks a new section.
@@ -371,7 +371,7 @@ impl GameplayScreen {
         let right = W - X;
         let same = practice.played == Some((practice.section, self.speed_pick()));
         if !same || practice.count == 0 {
-            let note = "Practice saves no scores";
+            let note = "Practice doesn't count for your scores";
             ui::label(
                 frame,
                 f.body,
@@ -384,14 +384,10 @@ impl GameplayScreen {
             );
             return;
         }
-        let head = match practice.count {
-            1 => "BEST OF 1 PASS".to_string(),
-            n => format!("BEST OF {n} PASSES"),
-        };
         ui::spaced(
             frame,
             f.xbold,
-            &head,
+            "BEST THIS SESSION",
             right,
             y + 12.0,
             16.0,
@@ -401,7 +397,9 @@ impl GameplayScreen {
         );
         let mut rx = right;
         for (p, passes) in practice.passes.iter().enumerate().rev() {
-            let best = passes.best.map_or("\u{2013}".into(), crate::scoring::text);
+            let best = passes
+                .best_score()
+                .map_or("\u{2013}".into(), crate::scoring::text);
             let color = if self.players.len() == 1 {
                 white
             } else {

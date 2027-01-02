@@ -4,9 +4,13 @@
 //!
 //! It is a song like any other whose chart is cut down to the section. While
 //! it is paused the section is picked on a screen of its own ([`setup`]);
-//! Start plays it round and round. Nothing about it is saved.
+//! Start plays it round and round. It isn't a play of the song: no scores,
+//! skill or play log. Each pass is saved on its own ([`runs`]), so that the
+//! best one of a section is known from then on.
 
+mod graph;
 mod history;
+mod runs;
 mod setup;
 
 use std::sync::Arc;
@@ -26,6 +30,8 @@ use crate::notes;
 use crate::theme::pal;
 use crate::ui;
 
+use runs::{PassLog, Passes, Saver, Take};
+
 /// Music before the section's first beat (real seconds, at least): time to get in
 /// position, and to see the first arrows come. As many more beats are added as
 /// a pass needs to be whole measures.
@@ -40,6 +46,8 @@ const TAIL: f64 = 0.3;
 /// A pass goes round this long before the beat (real seconds), so the
 /// crossfade is over when the beat comes.
 const SEAM: f64 = 0.04;
+/// A step this much before the section's first beat is on it (song seconds).
+const EARLY: f64 = 0.001;
 /// The section it opens with is about this long (song seconds).
 const USUAL: f64 = 15.0;
 /// Beats in a measure (charts carry no time signature).
@@ -104,24 +112,6 @@ impl Section {
     }
 }
 
-/// How one player's passes went, since the section or speed last changed.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-struct Passes {
-    /// The score ([`crate::scoring`]) of the last one and of the best.
-    last: Option<f64>,
-    best: Option<f64>,
-    /// The last one beat the ones before it.
-    new_best: bool,
-}
-
-impl Passes {
-    fn add(&mut self, score: f64) {
-        self.new_best = self.best.is_some_and(|b| score > b);
-        self.best = Some(self.best.map_or(score, |b| b.max(score)));
-        self.last = Some(score);
-    }
-}
-
 pub(super) struct Practice {
     section: Section,
     /// Song measure `section` counts from.
@@ -136,6 +126,9 @@ pub(super) struct Practice {
     clap: bool,
     clap_sound: Arc<Sound>,
     passes: Vec<Passes>,
+    saver: Saver,
+    /// The bottom of the graph of them (0-1).
+    floor: f32,
     /// How it went before, for the time bar.
     history: Option<history::History>,
     /// Passes finished.
@@ -199,6 +192,8 @@ impl Practice {
             clap: ctx.practice_clap,
             clap_sound: Arc::new(stepcraft_audio::clap(ctx.audio.sample_rate())),
             passes: vec![Passes::default(); players.len()],
+            saver: Saver::default(),
+            floor: graph::FLOOR_MAX,
             history: None,
             count: 0,
             played: None,
@@ -259,7 +254,7 @@ impl Practice {
     fn cut(&self, p: usize, timing: &TimingData) -> Vec<Note> {
         let (from, to) = self.span();
         let inside = |n: &&Note| {
-            let t = timing.time_at_row(n.row) + 0.001;
+            let t = timing.time_at_row(n.row) + EARLY;
             t >= from && t < to
         };
         self.steps[p].iter().filter(inside).copied().collect()
@@ -365,7 +360,7 @@ impl GameplayScreen {
     pub(super) fn into_practice(mut self, ctx: &Ctx, upto: Option<f64>) -> Option<Self> {
         let mut practice = Practice::new(ctx, &self.players, self.columns, upto)?;
         practice.history = Some(history::History::load(ctx, &self, practice.whole()));
-        // Nothing of it is saved, not even in the play log.
+        // It isn't a play of the song: nothing goes in the play log either.
         self.recorded = true;
         self.can_practice = false;
         for pl in &mut self.players {
@@ -417,7 +412,7 @@ impl GameplayScreen {
                 AutoPlayer::new(autoplay::script_sloppy(&steps, &pl.timing, columns, slop))
             });
             pl.chart.notes = steps;
-            pl.best = practice.passes[p].best;
+            pl.best = practice.passes[p].best_score();
             pl.pace_target = pl.best;
             pl.judgment = None;
             pl.uncounted = None;
@@ -460,15 +455,40 @@ impl GameplayScreen {
         if practice.played != now {
             practice.played = now;
             practice.count = 0;
-            practice.passes.fill(Passes::default());
             let (from, to) = practice.span();
             log::info!(
                 "practice: {from:.1}-{to:.1} s at {}",
                 crate::speed::label(rate)
             );
+            self.start_bests();
         }
         self.start_passes(ctx);
         self.set_claps(ctx);
+    }
+
+    /// A new section or speed: what the passes of it are up against. Every
+    /// player has the steps of it already.
+    fn start_bests(&mut self) {
+        let rate = self.music_rate;
+        let Some(practice) = &mut self.practice else {
+            return;
+        };
+        let span = practice.span();
+        for (p, pl) in self.players.iter().enumerate() {
+            let mut passes = Passes::default();
+            if let Some(h) = &practice.history {
+                let totals = pl.session.judge.totals();
+                let [before, now] = h.bests(p, span, totals, rate);
+                // Another section or speed may have been played meanwhile.
+                if let Some(run) = now {
+                    passes.add(run);
+                    passes.last = None;
+                }
+                passes.add_earlier(before.filter(|_| !pl.mods.changes_difficulty()));
+            }
+            practice.passes[p] = passes;
+        }
+        practice.floor = practice.floor_wanted(0);
     }
 
     /// To the first lead-in. From there the music goes round by itself, on the
@@ -510,28 +530,109 @@ impl GameplayScreen {
     /// one is on.
     pub(super) fn update_practice(&mut self, ctx: &Ctx) {
         let playing = matches!(self.state, State::Playing);
+        let rate = self.music_rate;
         let Some(practice) = self.practice.as_mut().filter(|_| playing) else {
             return;
         };
-        if self.song_time < practice.end {
+        let span = practice.span();
+        let over = self.song_time >= practice.end;
+        // The bests from before come in while the first pass is played.
+        let came = practice.history.as_mut().is_some_and(|h| h.poll());
+        let windows = windows_from(&ctx.store.settings().gameplay);
+        let take = |pl: &Player| Take::of_pass(&pl.events, &windows, rate, &pl.timing);
+        for (p, pl) in self.players.iter_mut().enumerate() {
+            let (passes, totals) = (&mut practice.passes[p], pl.session.judge.totals());
+            if let Some(h) = practice.history.as_ref().filter(|_| came) {
+                let [before, _] = h.bests(p, span, totals, rate);
+                passes.add_earlier(before.filter(|_| !pl.mods.changes_difficulty()));
+            }
+            if !over {
+                if passes.seen != pl.events.len() {
+                    passes.seen = pl.events.len();
+                    passes.now = take(pl).rows();
+                    // The pace is against the best pass's at this point.
+                    let pace = passes.best.as_ref().and_then(|b| b.pace(passes.now.len()));
+                    pl.pace_target = pace.or(pl.best);
+                }
+                continue;
+            }
+            passes.now.clear();
+            passes.seen = 0;
+            // Nobody was stepping.
+            passes.idle = pl.events.iter().all(|e| e.o.is_none());
+            if passes.idle {
+                continue;
+            }
+            let take = take(pl);
+            if let Some(run) = take.run(span, totals, rate) {
+                passes.add(run);
+            }
+            if let Some(h) = &mut practice.history {
+                h.add_pass(p, take, span);
+            }
+        }
+        practice.ease_floor(ctx.dt);
+        if !over {
             return;
         }
         practice.count += 1;
-        for (passes, pl) in practice.passes.iter_mut().zip(&self.players) {
-            if pl.session.judge.totals().steps > 0 {
-                passes.add(crate::scoring::so_far(&pl.session.score));
-            }
-        }
-        let span = practice.span();
-        if let Some(h) = &mut practice.history {
-            for (p, pl) in self.players.iter().enumerate() {
-                h.add_pass(p, &pl.events, &pl.timing, span);
-            }
-        }
+        self.save_passes(ctx);
         ctx.audio.next_lap();
         self.song_time = ctx.audio.song_time();
         self.beat_index = None;
         self.reset_players(ctx);
+    }
+
+    /// The pass that is over goes on the disk, like a line of the play log
+    /// but in a folder of its own (docs/SPEC.md "Practice a section").
+    fn save_passes(&mut self, ctx: &Ctx) {
+        if self.autoplay && !autoplay::counts_as_player() {
+            return;
+        }
+        let rate = self.music_rate;
+        let sides = self.sides(ctx, &[(0.0, rate)]);
+        let Some(practice) = &mut self.practice else {
+            return;
+        };
+        let settings = &ctx.store.settings().gameplay;
+        let (from, to) = practice.span();
+        let style = super::style_name(super::ChartStyle::for_mode(self.mode));
+        let line = |(p, pl): (usize, &Player)| {
+            let log = PassLog {
+                v: crate::playlog::VERSION,
+                game: stepcraft_config::version_label(),
+                time: stepcraft_config::now_unix(),
+                profile: &pl.preset.name,
+                chart: serde_json::json!({
+                    "song": self.meta.summary.id,
+                    "hash": self.meta.hash,
+                    "steps": self.originals.hashes(pl.chart_index).steps,
+                    "style": style,
+                    "difficulty": pl.chart.difficulty.as_str(),
+                    "chart": pl.chart_index,
+                }),
+                setup: serde_json::json!({
+                    "timing": settings.timing.key(),
+                    "windows": windows_from(settings),
+                    "music_rate": rate,
+                    "side": sides[p].0.key(),
+                    "mods": pl.mods,
+                }),
+                practice: serde_json::json!({ "from": from, "to": to }),
+                events: &pl.events,
+            };
+            serde_json::to_string(&log).ok()
+        };
+        let players = self.players.iter().enumerate();
+        let lines: Vec<_> = players
+            .filter(|(p, pl)| !practice.passes[*p].idle && !pl.preset.guest())
+            .filter_map(line)
+            .collect();
+        if !lines.is_empty() {
+            let dir = ctx.store.dir().to_path_buf();
+            let day = crate::localtime::play_day();
+            practice.saver.save(dir, day, lines);
+        }
     }
 
     /// An arrow held on the card repeats. `None`: it was let go.
@@ -621,8 +722,14 @@ impl GameplayScreen {
         if !matches!(self.state, State::Playing) {
             return true;
         }
-        let passes = practice.passes[fi];
-        let (top, big, below) = match (passes.last, passes.best) {
+        let passes = &practice.passes[fi];
+        let score = |r: &Option<std::sync::Arc<runs::Run>>| r.as_ref().map(|r| r.score);
+        let (top, big, below) = match (score(&passes.last), score(&passes.best)) {
+            _ if passes.idle => (
+                format!("PASS {}", practice.count),
+                String::new(),
+                "NO STEPS".to_string(),
+            ),
             (Some(last), Some(best)) => (
                 format!("PASS {}", practice.count),
                 crate::scoring::text(last),
@@ -641,7 +748,7 @@ impl GameplayScreen {
         let k = if hud.big { 1.0 } else { 0.75 };
         // Gone smoothly by the first beat.
         let a = (left / 0.3).clamp(0.0, 1.0) as f32;
-        let gold = if passes.new_best {
+        let gold = if passes.new_best && !passes.idle {
             super::GOLD
         } else {
             pal().text
@@ -809,24 +916,6 @@ mod tests {
         assert_eq!(to(1.5), None);
         // Whole beats that don't reach back to it.
         assert!(to(0.4).is_some());
-    }
-
-    #[test]
-    fn passes_keep_the_best() {
-        let mut p = Passes::default();
-        p.add(80.0);
-        // The first one has nothing to beat.
-        assert_eq!(
-            (p.last, p.best, p.new_best),
-            (Some(80.0), Some(80.0), false)
-        );
-        p.add(90.0);
-        assert!(p.new_best);
-        p.add(85.0);
-        assert_eq!(
-            (p.last, p.best, p.new_best),
-            (Some(85.0), Some(90.0), false)
-        );
     }
 
     #[test]

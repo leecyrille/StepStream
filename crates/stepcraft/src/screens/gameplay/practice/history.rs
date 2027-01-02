@@ -4,19 +4,22 @@
 //! map what they should practice. show multiple lines, including their best
 //! result"). See docs/SPEC.md "Practice a section".
 //!
-//! They come from the play log, which is read on a thread of its own.
+//! They come from the play log, which is read on a thread of its own, with
+//! the saved passes of earlier practices: those count for the best result of
+//! a section only.
 
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 
 use stepcraft_chart::TimingData;
 use stepcraft_config::{JudgeTiming, Launchers, Modifiers, PlayStyle};
-use stepcraft_gameplay::TimingWindows;
+use stepcraft_gameplay::{ChartTotals, TimingWindows};
 
 use crate::app::Ctx;
 use crate::moments::{self, Judged};
-use crate::playlog::StepLog;
 use crate::rescore;
+
+use super::runs::{self, Run, Take};
 
 /// The average is over this many plays, the latest ones.
 const RECENT: usize = 10;
@@ -112,6 +115,15 @@ struct Past {
     rows: Rows,
 }
 
+/// What was played before.
+#[derive(Debug, Clone, Default)]
+struct Earlier {
+    /// The lines of the time bar.
+    lines: Vec<Line>,
+    /// Plays of the song, whole or not, and passes of practices.
+    takes: Vec<Take>,
+}
+
 /// Whose plays of what.
 struct Wanted {
     profile: String,
@@ -135,13 +147,14 @@ struct Rules {
     windows: TimingWindows,
 }
 
-/// Each player's lines.
+/// Each player's lines and bests.
 pub(super) struct History {
-    loading: Option<Receiver<Vec<Vec<Line>>>>,
-    past: Vec<Vec<Line>>,
+    loading: Option<Receiver<Vec<Earlier>>>,
+    past: Vec<Earlier>,
+    /// This practice's passes.
+    takes: Vec<Vec<Take>>,
     practice: Vec<Option<Line>>,
     whole: (f64, f64),
-    windows: TimingWindows,
 }
 
 impl History {
@@ -170,19 +183,19 @@ impl History {
                 whole,
             })
             .collect();
-        let windows = rules.windows.clone();
-        let files = moments::log_files(&ctx.store);
+        let plays = moments::log_files(&ctx.store);
+        let passes = runs::files(ctx.store.dir());
         let names = ctx.store.launchers().clone();
         let (tx, rx) = mpsc::channel();
         let run = move || {
             let started = std::time::Instant::now();
-            let lines = read(&files, &names, &wanted, &rules);
+            let earlier = read((&plays, &passes), &names, &wanted, &rules);
             log::info!(
                 "practice: past plays read in {:.0} ms",
                 started.elapsed().as_secs_f64() * 1000.0
             );
             // Only fails when the practice was left meanwhile.
-            let _ = tx.send(lines);
+            let _ = tx.send(earlier);
         };
         let thread = std::thread::Builder::new().name("past plays".into());
         if let Err(e) = thread.spawn(run) {
@@ -190,36 +203,58 @@ impl History {
         }
         History {
             loading: Some(rx),
-            past: vec![Vec::new(); g.players.len()],
+            past: vec![Earlier::default(); g.players.len()],
+            takes: vec![Vec::new(); g.players.len()],
             practice: vec![None; g.players.len()],
             whole,
-            windows,
         }
     }
 
-    pub fn poll(&mut self) {
-        let Some(rx) = &self.loading else { return };
+    /// Whether the earlier plays came in just now.
+    pub fn poll(&mut self) -> bool {
+        let Some(rx) = &self.loading else {
+            return false;
+        };
         match rx.try_recv() {
-            Ok(lines) => {
-                self.past = lines;
+            Ok(earlier) => {
+                self.past = earlier;
                 self.loading = None;
+                return true;
             }
             Err(mpsc::TryRecvError::Disconnected) => self.loading = None,
             Err(mpsc::TryRecvError::Empty) => {}
         }
+        false
+    }
+
+    /// Player `p`'s best result of the section from before this practice, and
+    /// in it. See [`Take::run`].
+    pub fn bests(
+        &self,
+        p: usize,
+        span: (f64, f64),
+        totals: ChartTotals,
+        rate: f64,
+    ) -> [Option<Run>; 2] {
+        let past = self.past.get(p).into_iter().flat_map(|e| &e.takes);
+        let now = self.takes.get(p).into_iter().flatten();
+        [
+            runs::best(past, span, totals, rate),
+            runs::best(now, span, totals, rate),
+        ]
     }
 
     /// The log has been read and there is nothing to show.
     pub fn is_empty(&self) -> bool {
         self.loading.is_none()
-            && self.past.iter().all(Vec::is_empty)
+            && self.past.iter().all(|e| e.lines.is_empty())
             && self.practice.iter().all(Option::is_none)
     }
 
     /// Player `p`'s lines, the most important last. With `one`, only one:
     /// the best result, else the best there is.
     pub fn lines(&self, p: usize, one: bool) -> Vec<&Line> {
-        let past = self.past.get(p).into_iter().flatten();
+        let past = self.past.get(p).into_iter().flat_map(|e| &e.lines);
         let mut lines: Vec<&Line> = past.collect();
         if one {
             let best = lines.iter().position(|l| l.kind == Kind::Best);
@@ -230,21 +265,13 @@ impl History {
         lines
     }
 
-    /// Player `p` finished a pass of the part from `from` to `to`: it takes the
-    /// place of what was practiced there before.
-    pub fn add_pass(
-        &mut self,
-        p: usize,
-        events: &[StepLog],
-        timing: &TimingData,
-        (from, to): (f64, f64),
-    ) {
-        let steps: Vec<Judged> = events.iter().filter_map(Judged::of).collect();
-        // Nobody was stepping.
-        if steps.iter().all(|s| s.offset.is_none()) {
-            return;
+    /// Player `p` finished a pass of the part from `from` to `to`: in the line
+    /// of this practice it takes the place of what was there before.
+    pub fn add_pass(&mut self, p: usize, take: Take, (from, to): (f64, f64)) {
+        let new = take.rows();
+        if let Some(takes) = self.takes.get_mut(p) {
+            takes.push(take);
         }
-        let new = rows(&steps, &[], &self.windows, &self.windows, timing);
         let Some(line) = self.practice.get_mut(p).filter(|_| !new.is_empty()) else {
             return;
         };
@@ -256,33 +283,18 @@ impl History {
     }
 }
 
-/// Each row's time in the song and share of the points under `now`, judged
-/// with the windows `was`.
-fn rows(
-    steps: &[Judged],
-    rates: &moments::Rates,
-    was: &TimingWindows,
-    now: &TimingWindows,
-    timing: &TimingData,
-) -> Rows {
-    moments::rows(steps, rates, was.boo_window())
-        .into_iter()
-        .map(|(row, steps)| {
-            let mut offsets = steps.iter().map(|(_, s)| s.offset);
-            // Judged by its last step; one missed is all of it.
-            let last = offsets.try_fold(f64::MIN, |a, o| Some(a.max(o?)));
-            let points = last.map_or(0.0, |o| moments::points(o, now) / 3.0);
-            (timing.time_at_row(row), points as f32)
-        })
-        .collect()
-}
-
-fn read(files: &[PathBuf], names: &Launchers, wanted: &[Wanted], rules: &Rules) -> Vec<Vec<Line>> {
-    let mut past: Vec<Vec<Past>> = wanted.iter().map(|_| Vec::new()).collect();
+fn read(
+    (plays, passes): (&[PathBuf], &[PathBuf]),
+    names: &Launchers,
+    wanted: &[Wanted],
+    rules: &Rules,
+) -> Vec<Earlier> {
+    let mut past: Vec<(Vec<Past>, Vec<Take>)> = wanted.iter().map(|_| Default::default()).collect();
     // One song for everyone. Most lines are other songs': they aren't parsed.
     let song = wanted.first().map(|w| w.song.as_str()).unwrap_or_default();
     let quoted = serde_json::to_string(song).unwrap_or_default();
-    for path in files {
+    let plays = plays.iter().map(|f| (f, true));
+    for (path, play) in plays.chain(passes.iter().map(|f| (f, false))) {
         let text = match std::fs::read_to_string(path) {
             Ok(t) => t,
             Err(e) => {
@@ -294,17 +306,36 @@ fn read(files: &[PathBuf], names: &Launchers, wanted: &[Wanted], rules: &Rules) 
             let Ok(v) = serde_json::from_str::<serde_json::Value>(line) else {
                 continue;
             };
-            for (w, past) in wanted.iter().zip(&mut past) {
-                past.extend(play(&v, names, w, rules));
+            for (w, (past, takes)) in wanted.iter().zip(&mut past) {
+                let Some(take) = take(&v, names, w, rules) else {
+                    continue;
+                };
+                if play {
+                    past.extend(whole_play(&v, &take, rules));
+                }
+                takes.push(take);
             }
         }
     }
-    let lines = |(w, past): (&Wanted, Vec<Past>)| lines(past, w.whole);
-    wanted.iter().zip(past).map(lines).collect()
+    let earlier = |(w, (past, takes)): (&Wanted, (Vec<Past>, Vec<Take>))| Earlier {
+        lines: lines(past, w.whole),
+        takes,
+    };
+    wanted.iter().zip(past).map(earlier).collect()
 }
 
-/// A line of the play log, if it is one of the plays wanted.
-fn play(v: &serde_json::Value, names: &Launchers, w: &Wanted, rules: &Rules) -> Option<Past> {
+/// The song time from which a play was of another level, if it was.
+fn other_level(v: &serde_json::Value) -> Option<f64> {
+    let result = &v["result"];
+    let dropped = result["dropped_to"].as_i64().is_some();
+    result["level_changes"][0]["t"]
+        .as_f64()
+        .or(result["failed_at"].as_f64().filter(|_| dropped))
+}
+
+/// What was judged in a line of the play log or of the saved passes, if it is
+/// one of those wanted.
+fn take(v: &serde_json::Value, names: &Launchers, w: &Wanted, rules: &Rules) -> Option<Take> {
     let (chart, setup, result) = (&v["chart"], &v["setup"], &v["result"]);
     let is = |v: &serde_json::Value, s: &str| v.as_str() == Some(s);
     let same_steps = match chart["steps"].as_str() {
@@ -321,12 +352,7 @@ fn play(v: &serde_json::Value, names: &Launchers, w: &Wanted, rules: &Rules) -> 
     if !same || mods.changes_difficulty() || result["abandoned"].as_bool().unwrap_or(false) {
         return None;
     }
-    // From here on it was another level.
-    let changed = result["level_changes"][0]["t"].as_f64();
-    let dropped = result["dropped_to"].as_i64().is_some();
-    let until = changed
-        .or(result["failed_at"].as_f64().filter(|_| dropped))
-        .unwrap_or(f64::MAX);
+    let until = other_level(v).unwrap_or(f64::MAX);
     let events = v["events"].as_array()?;
     let steps: Vec<Judged> = events
         .iter()
@@ -334,23 +360,27 @@ fn play(v: &serde_json::Value, names: &Launchers, w: &Wanted, rules: &Rules) -> 
         // The oldest lines don't say which row of the chart it was.
         .filter(|s| s.row.is_some() && s.t < until)
         .collect();
-    let rates = moments::rates_of(v);
-    let rows = rows(
-        &steps,
-        &rates,
-        &moments::windows_of(v),
-        &rules.windows,
-        &w.timing,
-    );
-    let normal = rates.iter().all(|r| crate::speed::is_normal(r.1));
+    let others = events.iter().filter_map(|e| {
+        let (t, r) = (e["t"].as_f64()?, e["r"].as_i64()?);
+        (t < until).then_some((t, r as i32, e["k"].as_str()?))
+    });
+    let was = moments::windows_of(v);
+    let now = Some(&rules.windows).filter(|now| **now != was);
+    let take = Take::new(&steps, others, &moments::rates_of(v), &was, now, &w.timing);
+    (!steps.is_empty()).then_some(take)
+}
+
+/// The play of a whole song that `take` is, `v` in the play log.
+fn whole_play(v: &serde_json::Value, take: &Take, rules: &Rules) -> Option<Past> {
+    let result = &v["result"];
+    let dropped = result["dropped_to"].as_i64().is_some();
     let whole = !dropped && !result["failed"].as_bool().unwrap_or(false);
     Some(Past {
         at: v["time"].as_u64()?,
         score: rescore::score_of(v, rules.timing).filter(|_| whole),
-        normal,
-        rows,
+        normal: take.rates.iter().all(|r| crate::speed::is_normal(r.1)),
+        rows: take.rows(),
     })
-    .filter(|p| !p.rows.is_empty())
 }
 
 /// The lines for one player's plays, the most important last.
@@ -453,5 +483,67 @@ mod tests {
         assert_eq!(at(20.0), Some(1.0));
         assert!((at(35.0).unwrap() - 0.2).abs() < 0.01);
         assert_eq!(at(61.0), None);
+    }
+
+    /// A step a second from `from` to `to`, at 120 BPM.
+    fn line_of(from: i32, to: i32, k: &str) -> serde_json::Value {
+        let step = |t: i32| {
+            let o = (k != "Miss").then_some(5.0);
+            serde_json::json!({ "t": t, "r": t * 96, "c": 0, "k": k, "o": o })
+        };
+        serde_json::json!({
+            "profile": "Alex", "time": 7,
+            "chart": { "song": "A/B", "style": "dance-single", "difficulty": "Hard", "steps": "s1" },
+            "setup": { "timing": "itg", "music_rate": 1.0, "side": "pad" },
+            "events": (from..to).map(step).collect::<Vec<_>>(),
+        })
+    }
+
+    fn wanted() -> Wanted {
+        Wanted {
+            profile: "Alex".into(),
+            side: PlayStyle::Pad,
+            song: "A/B".into(),
+            style: "dance-single",
+            difficulty: "Hard",
+            steps: "s1".into(),
+            hash: String::new(),
+            chart: 0,
+            timing: TimingData::constant(120.0, 0.0),
+            whole: (0.0, 60.0),
+        }
+    }
+
+    #[test]
+    fn the_best_comes_from_plays_and_saved_passes() {
+        let dir = tempfile::tempdir().unwrap();
+        let save = |name: &str, lines: &[serde_json::Value]| {
+            let path = dir.path().join(name);
+            let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+            std::fs::write(&path, text).unwrap();
+            path
+        };
+        // A song that was left at 30 s, and a good pass of 10 to 20 s.
+        let plays = save("plays", &[line_of(0, 30, "W4")]);
+        let mut other = line_of(10, 20, "W1");
+        other["profile"] = "Sam".into();
+        let passes = save("passes", &[line_of(10, 20, "W2"), other]);
+        let rules = Rules {
+            timing: JudgeTiming::Itg,
+            windows: TimingWindows::ITG,
+        };
+        let names = Launchers::default();
+        let e = read((&[plays], &[passes]), &names, &[wanted()], &rules).remove(0);
+        // The time bar's lines are of plays only.
+        assert_eq!(e.lines.len(), 0, "30 rows are too few for a last play");
+        assert_eq!(e.takes.len(), 2);
+        let totals = |step_rows| ChartTotals {
+            step_rows,
+            ..Default::default()
+        };
+        let best = |from, to, n| runs::best(e.takes.iter(), (from, to), totals(n), 1.0);
+        let level = |r: Option<Run>| r.map(|r| r.line[0].unwrap());
+        assert!(level(best(10.0, 20.0, 10)) > level(best(5.0, 15.0, 10)));
+        assert!(best(25.0, 35.0, 10).is_none());
     }
 }

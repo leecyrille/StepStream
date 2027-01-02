@@ -15,21 +15,21 @@ use crate::theme::{self, judgment_color, pal, player_color, H, W};
 use crate::ui;
 
 /// The panel's left and right edges.
-const X0: f32 = 800.0;
-const X1: f32 = W - 48.0;
+pub(super) const X0: f32 = 800.0;
+pub(super) const X1: f32 = W - 48.0;
 /// Width of the judgment counts; the graphs take the rest.
-const STEPS_W: f32 = 284.0;
+pub(super) const STEPS_W: f32 = 284.0;
 /// The connected block, and its caption strips.
-const TOP: f32 = 240.0;
-const BLOCK_H: f32 = 664.0;
-const STRIP: f32 = 30.0;
+pub(super) const TOP: f32 = 240.0;
+pub(super) const BLOCK_H: f32 = 664.0;
+pub(super) const STRIP: f32 = 30.0;
 /// Heights of the three graphs under their strips.
 const TIMING_H: f32 = 390.0;
 const LIFE_H: f32 = 130.0;
 const COMBO_H: f32 = BLOCK_H - 3.0 * STRIP - TIMING_H - LIFE_H;
 /// The row of numbers along the bottom.
-const FOOT_Y: f32 = 924.0;
-const FOOT_H: f32 = 112.0;
+pub(super) const FOOT_Y: f32 = 924.0;
+pub(super) const FOOT_H: f32 = 112.0;
 /// How dark the panel is: the numbers sit straight on it.
 pub(super) const SHADE: f32 = 0.62;
 /// Letter size of "6 MS LATE".
@@ -82,20 +82,6 @@ pub(super) fn count_row(
         }),
     }
     true
-}
-
-/// Steps and runs with song time `from` as their 0.
-fn moved(events: &[StepLog], runs: &[ComboRun], from: f64) -> (Vec<StepLog>, Vec<ComboRun>) {
-    let mut events = events.to_vec();
-    for e in &mut events {
-        e.t -= from as f32;
-    }
-    let runs = runs.iter().map(|r| ComboRun {
-        start: r.start - from,
-        end: r.end - from,
-        ..*r
-    });
-    (events, runs.collect())
 }
 
 /// What happened in one slice of the song.
@@ -273,7 +259,7 @@ pub(super) fn stripe(k: usize) -> Color {
 }
 
 /// A small letter-spaced caption.
-fn cap(frame: &mut Frame<'_>, ctx: &Ctx, s: &str, x: f32, cy: f32, px: f32, dim: bool) {
+pub(super) fn cap(frame: &mut Frame<'_>, ctx: &Ctx, s: &str, x: f32, cy: f32, px: f32, dim: bool) {
     let color = if dim {
         pal().text.with_alpha(0.86)
     } else {
@@ -574,8 +560,14 @@ impl GameplayScreen {
         );
         if self.clear_view < 1.0 {
             self.panel_steps(ctx, frame, pl);
-            self.panel_graphs(ctx, frame, pl);
-            self.panel_foot(ctx, frame, pl);
+            if self.practice.is_some() {
+                self.draw_pass_graph(ctx, frame);
+                frame.rect(Rect::new(X0 + STEPS_W, TOP, 1.0, BLOCK_H), tint(0.3));
+                self.draw_pass_scores(ctx, frame, pl);
+            } else {
+                self.panel_graphs(ctx, frame, pl);
+                self.panel_foot(ctx, frame, pl);
+            }
         }
         frame.set_fade(None);
         self.panel_header(ctx, frame, pl);
@@ -693,6 +685,7 @@ impl GameplayScreen {
             ];
             numbers(frame, ctx, &items, 170.0, 36.0);
         }
+        self.draw_section_label(ctx, frame);
     }
 
     /// The judgment counts: each row filled as far as its share of the steps.
@@ -781,25 +774,16 @@ impl GameplayScreen {
             .enumerate()
             .map(|(k, v)| (k as f64 * LIFE_SAMPLE, *v))
             .collect();
-        // A practiced section has the whole width.
-        let from = self.graphs_from();
-        let (events, runs);
-        let (events, runs) = if from == 0.0 {
-            (&pl.events, &pl.runs)
-        } else {
-            (events, runs) = moved(&pl.events, &pl.runs, from);
-            (&events, &runs)
-        };
-        let now = self.reached() - from;
+        let now = self.reached();
         if now > 0.0 {
             life.retain(|p| p.0 < now);
             life.push((now, pl.session.life.life() as f32));
         }
         let graphs = Graphs {
-            events,
-            runs,
+            events: &pl.events,
+            runs: &pl.runs,
             life: &life,
-            end: self.last_time - from,
+            end: self.last_time,
             edges: window_edges(&windows),
             fail: None,
             color: player_color(1),
