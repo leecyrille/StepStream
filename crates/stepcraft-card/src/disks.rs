@@ -348,23 +348,27 @@ mod windows {
         }
     }
 
+    /// Takes a drive away from Windows for as long as the answer is open.
     fn lock(path: &str) -> Result<File> {
-        let volume = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
-            .open(path)
-            .context("Windows can't open the drive on this card")?;
         for n in 0..20 {
+            // A handle from before a dismount is of no use after it.
+            let volume = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+                .open(path)
+                .context("Windows can't open the drive on this card")?;
             if ask(&volume, FSCTL_LOCK_VOLUME, &[], &mut []).is_ok() {
                 ask(&volume, FSCTL_DISMOUNT_VOLUME, &[], &mut [])?;
                 return Ok(volume);
             }
-            // Something has a file open there. After a while, without asking.
-            if n == 10 {
+            // Something has a file open there, often only a folder window or a
+            // virus scanner. After a while it loses it: the card gets erased anyway.
+            if n >= 8 {
                 let _ = ask(&volume, FSCTL_DISMOUNT_VOLUME, &[], &mut []);
+            } else {
+                std::thread::sleep(std::time::Duration::from_millis(250));
             }
-            std::thread::sleep(std::time::Duration::from_millis(250));
         }
         bail!("Another program is using this card. Close its windows and try again.")
     }
