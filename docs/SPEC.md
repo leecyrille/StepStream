@@ -1621,7 +1621,15 @@ with 400 presses each: a DirectInput pad made up by a driver (ViGEm), on a 4 cor
 Server without a screen, was 1.1 to 1.2 ms late before (95% under 2.0) and 0.1 ms after (95%
 under 0.15), and the same with 8 threads keeping the processor busy (1.2 to 1.3 and 0.1). Keys
 on X11 at 60 frames a second were 8.5 ms late on average before (up to 17), 0.2 ms after (none
-over 0.7): `tests/sdl_x11_keys.rs`. Not measured yet: XInput, and a real pad.
+over 0.7): `tests/sdl_x11_keys.rs`.
+
+A real arcade encoder (XInput) that pressed buttons by itself on an exact clock, one press
+every 97.3 ms, measured how evenly the play log has them (not how late): Lee's Windows PC, 144
+frames a second, 250 presses a run, 4 runs before and 4 after, half of them with 12 threads
+keeping the processor busy. None of the 2,000 presses was lost. The spread (standard deviation)
+was 0.52 ms before and 0.33 after, 95% within 0.98 and 0.57, the worst press 1.5 and 1.8 off;
+busy made no difference. Reading the encoder without the game gave 0.32 and 0.57, so what is
+left comes from the encoder and USB. Not measured yet: a real dance pad.
 
 `setup.devices[].stamp` in the play log says how each device was timed (`arrival`, `polled`,
 `system`, `message`, `frame`). Saved plays aren't rewritten, and lines before v10 have no
