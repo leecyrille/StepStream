@@ -110,6 +110,9 @@ echo "{self.s['user']}:$(openssl passwd -6 {self.s['password']})" >{m}/boot/firm
 for d in dev proc sys; do mount --bind /$d {m}/$d; done
 mv {m}/etc/resolv.conf {m}/etc/resolv.conf.was || true
 cat /etc/resolv.conf >{m}/etc/resolv.conf
+# Its first disk holds only what a real Pi needs; the disk here is another one.
+echo MODULES=most >{m}/etc/initramfs-tools/conf.d/zz-virtual-machine
+printf '%s\\n' virtio_pci virtio_blk >>{m}/etc/initramfs-tools/modules
 chroot {m} sh -c 'apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -qy linux-image-arm64 && apt-get clean' >/tmp/card.log 2>&1 || (tail -n 40 /tmp/card.log; exit 1)
 rm {m}/etc/resolv.conf; mv {m}/etc/resolv.conf.was {m}/etc/resolv.conf || true
 # The desktop draws without a graphics card.
@@ -117,6 +120,7 @@ echo WLR_RENDERER=pixman >>{m}/etc/environment
 K=$(ls {m}/boot | grep '^vmlinuz-.*arm64$' | tail -n 1)
 install -m 644 {m}/boot/$K /tmp/vmlinuz
 install -m 644 {m}/boot/initrd.img-${{K#vmlinuz-}} /tmp/initrd
+lsinitramfs /tmp/initrd | grep virtio_blk
 for d in dev proc sys boot/firmware; do umount {m}/$d; done
 umount {m}
 echo "ROOT=$(blkid -s PARTUUID -o value ${{L}}p2)"
@@ -257,6 +261,8 @@ chmod 666 {img}
 
     def login(self):
         for _ in range(40):
+            if "Dropping to a shell!" in open(f"{self.out}/serial.log", errors="replace").read():
+                raise SystemExit("it doesn't find its disk")
             self.send("\n")
             m = self.wait(r"(login: ?$)|([$#] ?$)", 10)
             if m and m[1]:

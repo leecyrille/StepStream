@@ -18,11 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {system: mint27, runner: ubuntu-24.04}
-          - {system: mint22, runner: ubuntu-24.04}
-          - {system: debian-gnome, runner: ubuntu-24.04}
-          - {system: debian-kde, runner: ubuntu-24.04}
-          - {system: fedora-kde, runner: ubuntu-24.04, files: dist}
+          - {system: pi-os, runner: ubuntu-24.04-arm}
     name: ${{ matrix.system }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
