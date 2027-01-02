@@ -116,5 +116,8 @@ check "what came over the network before the power cut is still there" '[ "$(on_
 check "the card has a number of its own" '[ "$(on_card /system/machine-id | wc -c)" -ge 32 ]'
 check "the game draws" 'grep -q "first frame" "$t/game.log"'
 check "the game has sound" '! grep -q "no audio device" "$t/game.log"'
+room=$(sed -n 's/.* memory: .*programs: \([0-9]*\), graphics: \([0-9]*\) .*/\1 \2/p' "$t/game.log" | tail -n 1)
+check "MilkDrop has room with 1 GB: ${room:-? ?} MB free at the start, 450 and 250 needed" \
+  '[ "${room% *}" -ge 450 ] && [ "${room#* }" -ge 250 ]'
 check "the song on the USB stick is in the game" 'grep -q "song scan: 39 songs" "$t/game.log"'
 exit $bad

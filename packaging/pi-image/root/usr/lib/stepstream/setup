@@ -22,13 +22,11 @@ one_of() { # value default choices...
 
 start="$(one_of "$(value start kiosk)" kiosk kiosk home)"
 pads="$(one_of "$(value pads all)" all 1 2 all)"
-milkdrop="$(one_of "$(value milkdrop_1gb no)" no yes no)"
 display="$(value display auto)"
 [[ "$display" =~ ^[0-9]{3,4}x[0-9]{3,4}(@[0-9]{2,3})?$ ]] || display=auto
 cat >"$run/settings" <<S
 start=$start
 pads=$pads
-milkdrop=$milkdrop
 display=$display
 S
 

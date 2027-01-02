@@ -21,7 +21,7 @@ commands. Lee, Jan 2, 2027: "a dedicated image you flash right onto the pi4... B
 | `sound` | `auto`, `hdmi`, `headphones`, `usb` |
 | `display` | `auto`, or a size such as `1920x1080` or `1280x720@120` |
 | `share_password` | shares the song folder as `\\stepstream\songs`, user name `stepstream` |
-| `ssh_password`, `milkdrop_1gb` | for testing |
+| `ssh_password` | for testing |
 
 - **Settings of the game in a kiosk:** Alt+F4 on a keyboard opens the game with its Settings. Quit that, and the kiosk is back.
 - **Songs:** plug in a USB stick with song packs; it may stay in or come and go. Or set `share_password` and copy them
@@ -67,8 +67,8 @@ Why not something else:
 - **Memory:** 128 MB set aside for the display instead of half of a 1 GB Pi, 16 MB for the firmware instead of 76, packed
   swap in memory (zram), no desktop, no sound server. MilkDrop fits into 1 GB that way:
   a Pi 4 limited to 1 GB, with Batocera but without its menu and with the same 128 MB, played all songs at 1080p with 290 MB
-  left at the lowest (January 2, 2027). Releases up to 20270101_2255 still turn it off under 1.5 GB (`memory::fits_milkdrop`);
-  with those, `milkdrop_1gb=yes` turns it on.
+  left at the lowest (January 2, 2027). The game checks the free memory as it
+  starts (`memory::fits_milkdrop`, since release 20270102_1109).
 
 ### Licences
 `licences/` on the card lists every package with its version and source. Before this is published, the sources of the

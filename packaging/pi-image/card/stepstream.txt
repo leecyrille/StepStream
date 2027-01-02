@@ -32,5 +32,3 @@ share_password=
 # ---- For testing ----
 # A password here lets you log in over SSH as root. Empty = no SSH.
 ssh_password=
-# yes = try MilkDrop animations also on a Pi with 1 GB, where they are off.
-milkdrop_1gb=no

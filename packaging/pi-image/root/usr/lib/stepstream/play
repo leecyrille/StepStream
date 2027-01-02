@@ -2,7 +2,7 @@
 # What cage shows: the game, for as long as the computer is on.
 set -u
 export STEPCRAFT_HOME="${STEPCRAFT_HOME:-/data/stepstream}"
-start=kiosk pads=all milkdrop=no display=auto
+start=kiosk pads=all display=auto
 # shellcheck disable=SC1091
 . /run/stepstream/settings 2>/dev/null
 game="${STEPSTREAM_GAME:-/usr/bin/stepstream}"
@@ -35,7 +35,6 @@ set_display() {
 }
 
 songs=(--songs /media/usb1 --songs /media/usb2)
-[ "$milkdrop" = yes ] && export STEPCRAFT_MEMORY_MB=2048
 
 now=$start
 while :; do
