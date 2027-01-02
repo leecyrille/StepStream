@@ -496,6 +496,36 @@ fn a_big_card_shows_no_seams() {
     assert!(worst <= 1, "{worst}");
 }
 
+/// A fade has no steps on a 4K screen: every pixel differs a little from the
+/// one before it, from nothing up to the full colour.
+#[test]
+fn a_fade_is_smooth_at_4k() {
+    let mut r = match Renderer::new_headless(RenderConfig {
+        headless_size: Some([3840, 2160]),
+        ..RenderConfig::default()
+    }) {
+        Ok(r) => r,
+        Err(RenderError::NoAdapter(_)) => return,
+        Err(e) => panic!("renderer init failed: {e}"),
+    };
+    r.request_screen_screenshot();
+    let mut f = r.begin_frame();
+    f.rect(Rect::new(0.0, 0.0, 1920.0, 1080.0), Color::WHITE);
+    let shade = Color::BLACK.with_alpha(0.62);
+    f.fade_rect(Rect::new(100.0, 100.0, 48.0, 400.0), FadeTo::Right, shade);
+    f.fade_rect(Rect::new(300.0, 100.0, 400.0, 48.0), FadeTo::Bottom, shade);
+    f.end().unwrap();
+    let img = r.take_screenshot().unwrap();
+    let across: Vec<u8> = (200..296).map(|x| img.pixel(x, 600)[0]).collect();
+    let down: Vec<u8> = (200..296).map(|y| img.pixel(1000, y)[0]).collect();
+    for line in [across, down] {
+        assert!(line[0] >= 253 && line[95] <= 99, "{line:?}");
+        for w in line.windows(2) {
+            assert!(w[0] >= w[1] && w[0] - w[1] <= 4, "{line:?}");
+        }
+    }
+}
+
 /// A leaning panel is filled to its edges, which fade over one screen pixel.
 #[test]
 fn a_leaning_panel_has_smooth_edges() {

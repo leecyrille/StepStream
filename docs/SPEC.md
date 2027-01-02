@@ -602,7 +602,10 @@ accident; on the launcher a tap shows "Hold BACK to quit".
   - The life bars are 32 px wide, as in 1P.
 - 1P: arrows on the left, with a thicker life bar (32 px); everything right of them is a
   panel on a 62% black shade (Lee, Dec 24: design "7B, one connected panel"; code in
-  `screens/gameplay/panel.rs`). Calm on purpose: no glow but the timing verdict's.
+  `screens/gameplay/panel.rs`), which comes in over 48 px on its left. That fade and the
+  one in the life graph are drawn with `Frame::fade_rect`, one quad over a smooth ramp: never
+  out of strips, which show as steps on a big screen (Lee, Jan 2 2027). Calm on purpose: no
+  glow but the timing verdict's.
   - Top: the song's logo, title (shrinks, then is cut), artist and BPM (as in 2P); difficulty name,
     CALCULATED and (dimmer) OFFICIAL. Below: preset name and speed, the timing verdict
     (average of all hits so far: `6 MS LATE`, `14 MS EARLY`, `ON TIME`; nothing before the

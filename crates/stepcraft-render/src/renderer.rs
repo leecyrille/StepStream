@@ -2158,6 +2158,15 @@ impl Raster {
     }
 }
 
+/// The side [`Frame::fade_rect`] is strongest at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FadeTo {
+    /// Nothing at the left, full at the right.
+    Right,
+    /// Nothing at the top, full at the bottom.
+    Bottom,
+}
+
 /// A frame being recorded. Everything is in canvas pixels (origin top-left, y down),
 /// drawn in call order. Finish with [`Frame::end`]; dropping it discards the frame.
 pub struct Frame<'a> {
@@ -2371,6 +2380,37 @@ impl Frame<'_> {
         quad(x1, y0 - w, w, w, uv(ui, vo, uo, vi));
         quad(x0 - w, y1, w, w, uv(uo, vi, ui, vo));
         quad(x1, y1, w, w, uv(ui, vi, uo, vo));
+    }
+
+    /// Fills `rect` with `color` coming in smoothly: nothing at one side, all
+    /// of it at the side it goes `to`. One quad over a texture ramp, so there
+    /// are no steps at any screen resolution.
+    pub fn fade_rect(&mut self, rect: Rect, to: FadeTo, color: Color) {
+        let a = self.r.shapes.rect(Shape::Glow);
+        let size = self.r.packer.size();
+        // Texel centres along the first row or column: full, then nothing.
+        let at = |from: u32, len: u32, size: u32| {
+            let full = (from as f32 + 0.5) / size as f32;
+            (full, full + (len as f32 - 1.0) / size as f32)
+        };
+        let (u, u_end) = at(a.x, a.w, size[0]);
+        let (v, v_end) = at(a.y, a.h, size[1]);
+        let uv = match to {
+            FadeTo::Right => [u_end, v, u, v],
+            FadeTo::Bottom => [u, v_end, u, v],
+        };
+        let [u0, v0, u1, v1] = uv;
+        self.r.draw.push(
+            TextureId::ATLAS,
+            Instance::new(
+                rect.center(),
+                [rect.w, rect.h],
+                0.0,
+                UvRect { u0, v0, u1, v1 },
+                color,
+                Blend::Alpha,
+            ),
+        );
     }
 
     /// A rounded-rectangle outline `thickness` thick drawn inside `rect`

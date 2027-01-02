@@ -5,7 +5,7 @@
 
 use stepcraft_config::Scoring;
 use stepcraft_gameplay::{TapJudgment, TimingWindows};
-use stepcraft_render::{Align, Color, Fade, Frame, Rect};
+use stepcraft_render::{Align, Color, Fade, FadeTo, Frame, Rect};
 
 use super::pictures::Picture;
 use super::{windows_from, GameplayScreen, Player, BAR, LIFE_SAMPLE};
@@ -32,6 +32,8 @@ pub(super) const FOOT_Y: f32 = 924.0;
 pub(super) const FOOT_H: f32 = 112.0;
 /// How dark the panel is: the numbers sit straight on it.
 pub(super) const SHADE: f32 = 0.62;
+/// How far left of the panel the dark starts.
+const EDGE_W: f32 = 48.0;
 /// Letter size of "6 MS LATE".
 const VERDICT_PX: f32 = 66.0;
 
@@ -438,14 +440,11 @@ impl Graphs<'_> {
                 x += step;
             }
             // Darker towards the floor.
-            let bands = 13;
-            let bh = life.h / bands as f32;
-            for b in 0..bands {
-                let y = life.y + b as f32 * bh;
-                let a = 0.55 * (b as f32 + 0.5) / bands as f32;
-                let r = Rect::new(first[0], y, last[0] - first[0], bh);
-                frame.rect(r, Color::BLACK.with_alpha(a));
-            }
+            frame.fade_rect(
+                Rect::new(first[0], life.y, last[0] - first[0], life.h),
+                FadeTo::Bottom,
+                Color::BLACK.with_alpha(0.55),
+            );
         }
         for seg in pts.windows(2) {
             let c = color_at((seg[0][0] + seg[1][0]) * 0.5);
@@ -549,14 +548,12 @@ impl GameplayScreen {
         let fade = clearing(self.clear_view);
         frame.set_fade(fade);
         // Fades in from the field to an even dark.
-        for k in 0..12 {
-            let x = X0 - 48.0 + k as f32 * 4.0;
-            let a = SHADE * (k as f32 + 0.5) / 12.0;
-            frame.rect(Rect::new(x, BAR, 4.0, H - BAR), Color::BLACK.with_alpha(a));
-        }
-        frame.rect(
-            Rect::new(X0, BAR, W - X0, H - BAR),
-            Color::BLACK.with_alpha(SHADE),
+        let shade = Color::BLACK.with_alpha(SHADE);
+        frame.rect(Rect::new(X0, BAR, W - X0, H - BAR), shade);
+        frame.fade_rect(
+            Rect::new(X0 - EDGE_W, BAR, EDGE_W, H - BAR),
+            FadeTo::Right,
+            shade,
         );
         if self.clear_view < 1.0 {
             self.panel_steps(ctx, frame, pl);
