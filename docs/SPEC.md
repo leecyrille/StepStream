@@ -2634,7 +2634,8 @@ it". A song's page on the website has the button; the game's side is `src/song_l
 ## Launchers
 Preset (a profile): name, speed mod (xN/CN/MN), min / nominal / max difficulty, when you
 fail, difficulty Fixed / Adaptive, plays with Dance pad / Keyboard, background brightness.
-A new profile only needs a name. With a server, it is then asked once about signing in (docs/ONLINE.md).
+A new profile only needs a name. With a server, the first question is whether to sign in, before any settings: an account
+brings its profile along (docs/ONLINE.md "Signing in").
 
 ### Two sides
 Lee, Dec 26: "one profile with both modes", and "xbox controllers and gamepads like that

@@ -812,6 +812,18 @@ impl MenuScreen {
                     white,
                     Align::Center,
                 );
+                if ctx.online.on() && !ctx.kiosk {
+                    text(
+                        frame,
+                        f,
+                        "Sign in, or play without an account",
+                        lean_x(922.0, 690.0) + dx,
+                        690.0,
+                        44.0,
+                        white,
+                        Align::Center,
+                    );
+                }
                 let b = solo_button();
                 let hot = self.hot(ctx, b);
                 look::button(frame, f, b, "START to create", 50.0, false, hot, a);

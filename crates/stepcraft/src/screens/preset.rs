@@ -6,8 +6,9 @@
 //! ADD saves. "Plays with" switches to the settings of the profile's other
 //! side ([`stepcraft_config::sides`]); a profile with both can be split into
 //! two here, and one with a single side joined with another profile. Where
-//! there is a server, a new profile is asked once about signing in, and a
-//! saved one has a button for it.
+//! there is a server, a new profile starts with the question about signing in
+//! (Lee, Jan 2, 2027): an account brings its name and settings along, so there
+//! is nothing to fill in here. A saved one has a button for it.
 //! ADD saves. The name can be typed on a keyboard (Start or click on it) or
 //! cycled through suggestions with Left/Right on a pad. Saving goes through
 //! the config store (the same API the MCP server uses), so every rule there
@@ -37,7 +38,7 @@ const REPEAT_DELAY: f64 = 0.38;
 const REPEAT_EVERY: f64 = 0.06;
 
 /// The answers for a new profile.
-const INVITE: [&str; 2] = ["Sign in", "Not now"];
+const INVITE: [&str; 2] = ["Sign in", "Play without an account"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Field {
@@ -182,7 +183,8 @@ pub struct PresetScreen {
     confirm_delete: bool,
     /// The question about joining or splitting that is on screen.
     asking: Option<Asking>,
-    /// The new profile is saved: sign in with it? Holds the chosen button.
+    /// A new profile, before anything is asked about it: sign in? Holds the
+    /// chosen button.
     inviting: Option<usize>,
     /// There is a server, and the profile can have an account.
     online: bool,
@@ -210,11 +212,9 @@ impl PresetScreen {
             .collect();
         let draft = existing.clone().unwrap_or_else(|| {
             // New: start from the selected-difficulty middle ground.
-            let mut l = Launcher::new(&free_name(&taken), SpeedMod::C(450), 4, 6, 8);
-            l.name = free_name(&taken);
-            l.play_style = ctx.hands[0].unwrap_or_default();
-            l
+            Launcher::starter(&free_name(&taken), ctx.hands[0].unwrap_or_default())
         });
+        let online = ctx.online.on() && !ctx.kiosk && existing.as_ref().is_none_or(|l| !l.guest());
         let own = existing.as_ref().filter(|l| !l.guest());
         let others = own.map_or_else(Vec::new, |l| {
             let all = ctx.store.launchers().own();
@@ -233,8 +233,8 @@ impl PresetScreen {
             error: None,
             confirm_delete: false,
             asking: None,
-            inviting: None,
-            online: ctx.online.on() && !ctx.kiosk && existing.as_ref().is_none_or(|l| !l.guest()),
+            inviting: (online && existing.is_none()).then_some(0),
+            online,
             repeat: None,
             taken,
             now: ctx.now,
@@ -409,10 +409,6 @@ impl PresetScreen {
             Ok(()) => {
                 ctx.menu_focus = Some(self.draft.name.clone());
                 ctx.launchers_changed = true;
-                if self.online && self.original.is_none() {
-                    self.inviting = Some(0);
-                    return Next::Stay;
-                }
                 Next::Menu
             }
             Err(e) => {
@@ -422,9 +418,8 @@ impl PresetScreen {
         }
     }
 
-    /// Asked once, right after a profile was made (Lee, Dec 28). Whoever says
-    /// no isn't asked again, and finds it in the profile and in the wheel's
-    /// menu.
+    /// Asked once, before a new profile's settings. Whoever says no isn't
+    /// asked again, and finds it in the profile and in the wheel's menu.
     fn update_inviting(&mut self, ctx: &mut Ctx, inputs: &[Input]) -> Next {
         let Some(focus) = self.inviting.as_mut() else {
             return Next::Stay;
@@ -432,19 +427,20 @@ impl PresetScreen {
         let n = INVITE.len();
         let mut answer = question::clicked(ctx, n);
         if ctx.pointer.take_right_click() {
-            answer = Some(1);
+            return Next::Menu;
         }
         for i in inputs.iter().filter(|i| i.pressed) {
-            answer = answer.or(match i.action {
-                Action::Back => Some(1),
-                a => question::pressed(focus, n, a),
-            });
+            if i.action == Action::Back {
+                return Next::Menu;
+            }
+            answer = answer.or(question::pressed(focus, n, i.action));
         }
         match answer {
-            None => Next::Stay,
-            Some(0) => Next::OnlineAccount(self.draft.name.clone(), true),
-            Some(_) => Next::Menu,
+            None => {}
+            Some(0) => return Next::SignIn(self.draft.play_style),
+            Some(_) => self.inviting = None,
         }
+        Next::Stay
     }
 
     fn press_button(&mut self, ctx: &mut Ctx, b: Button) -> Next {
@@ -797,10 +793,26 @@ impl PresetScreen {
             Rect::new(0.0, 0.0, W, H),
             pal().menu_background.lerp(pal().card, 0.4),
         );
+        // Before the settings, not over them.
+        if let Some(focus) = self.inviting {
+            let card = question::Card {
+                sides: &[],
+                title: "Do you want to sign in?",
+                text:
+                    "Your profile comes to this PC, with your scores and settings. No account yet? \
+                       You can make one. It backs up your scores, and you can go on the \
+                       leaderboards. You don't need an account to play, and you can sign in \
+                       later.",
+                buttons: &INVITE,
+                focus,
+                color: pal().accent,
+            };
+            return question::draw(ctx, frame, &card);
+        }
         let title = if self.original.is_some() {
             format!("Edit {}", self.original.as_deref().unwrap_or(""))
         } else {
-            "New preset".to_string()
+            "New profile".to_string()
         };
         ui::label(
             frame,
@@ -877,19 +889,6 @@ impl PresetScreen {
         }
         if let Some(asking) = &self.asking {
             self.draw_asking(ctx, frame, asking);
-        }
-        if let Some(focus) = self.inviting {
-            let card = question::Card {
-                sides: &[self.draft.play_style],
-                title: &format!("Sign in with {}?", self.draft.name),
-                text: "You don't need an account to play. If you sign in, you can go on the \
-                       leaderboards, and your scores and settings are backed up and sync between \
-                       your PCs. To do it later, edit this profile and choose Online.",
-                buttons: &INVITE,
-                focus,
-                color: pal().accent,
-            };
-            question::draw(ctx, frame, &card);
         }
     }
 

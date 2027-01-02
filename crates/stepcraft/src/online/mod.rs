@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender};
 
 use serde_json::{json, Value};
-use stepcraft_config::{now_unix, ConfigStore, Scoring};
+use stepcraft_config::{now_unix, ConfigStore, Launcher, PlayStyle, Scoring};
 
 use account::{Account, Accounts};
 pub use net::Failure;
@@ -131,7 +131,10 @@ type Loaded = Option<Result<Board, String>>;
 /// a phone.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Link {
+    /// Empty: signing in makes the profile ([`Online::connect_new`]).
     pub profile: String,
+    /// The side a profile that is made starts with.
+    side: PlayStyle,
     /// Empty until the server gave one.
     pub code: String,
     pub url: String,
@@ -150,6 +153,9 @@ pub struct Saved {
     pub at: u64,
     /// The PC they come from.
     pub label: String,
+    /// The profile's own part is in use already; the question is only about
+    /// what everybody on this PC shares.
+    pub shared_only: bool,
     data: Value,
 }
 
@@ -195,6 +201,10 @@ pub struct Online {
     pub changed: bool,
     /// Somebody signed in, maybe in this PC's browser: back to the game.
     pub joined: bool,
+    /// The profile somebody signed in to, or got by signing in.
+    pub came: Option<String>,
+    /// Said on the launcher, once.
+    pub welcome: Option<String>,
     count: u32,
     /// Places the players lost, the newest first, and what the wheel says.
     passed: Vec<passed::Passed>,
@@ -259,6 +269,8 @@ impl Online {
             note: None,
             changed: false,
             joined: false,
+            came: None,
+            welcome: None,
             count: 0,
             passed: Vec::new(),
             passed_card: None,
@@ -355,8 +367,21 @@ impl Online {
 
     /// Asks for a code to connect `profile` with.
     pub fn connect(&mut self, profile: &str) {
+        self.ask_for_code(profile, PlayStyle::default());
+    }
+
+    /// Asks for a code to sign in with before there is a profile: it is made
+    /// afterwards, with the account's name, settings and results. `side`: what
+    /// it plays with if the account has no settings yet.
+    pub fn connect_new(&mut self, side: PlayStyle) {
+        self.ask_for_code("", side);
+    }
+
+    fn ask_for_code(&mut self, profile: &str, side: PlayStyle) {
+        self.came = None;
         self.link = Some(Link {
             profile: profile.into(),
+            side,
             code: String::new(),
             url: String::new(),
             opened: None,
@@ -372,12 +397,57 @@ impl Online {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "This PC".into());
+        let label = if profile.is_empty() {
+            pc
+        } else {
+            format!("{pc} ({profile})")
+        };
         self.call(
             Key::Link(profile.into()),
             "/api/link/new",
             None,
-            json!({ "label": format!("{pc} ({profile})") }),
+            json!({ "label": label }),
         );
+    }
+
+    /// Connects the account `me` without a profile picked for it: with the one
+    /// it has here, or else with a new one under its name.
+    fn connect_any(
+        &mut self,
+        store: &mut ConfigStore,
+        side: PlayStyle,
+        token: &str,
+        me: &Value,
+    ) -> stepcraft_config::Result<String> {
+        let had = self.accounts.of_user(me["id"].as_u64().unwrap_or(0));
+        if let Some(name) = had.filter(|n| store.launchers().get(n).is_some()) {
+            let name = name.to_string();
+            if let Some(old) = self.accounts.disconnect(&name) {
+                self.sign_out_token(old);
+            }
+            self.accounts.connect(&name, token, me, now_unix());
+            return Ok(name);
+        }
+        let name = free_name(store, me["name"].as_str().unwrap_or_default());
+        store.launcher_create(Launcher::starter(&name, side))?;
+        self.accounts.connect_made(&name, token, me, now_unix());
+        Ok(name)
+    }
+
+    /// Whether the settings of a profile somebody just signed in with are still
+    /// on their way.
+    pub fn arriving(&self, profile: &str) -> bool {
+        let known = self.watch.get(profile).is_some_and(|w| w.known);
+        self.accounts.syncs(profile)
+            && self.account(profile).is_some_and(|a| {
+                a.settings.made || (a.settings.on && a.settings.version == 0 && !known)
+            })
+    }
+
+    /// Whether `profile` has settings saved online.
+    pub fn has_settings(&self, profile: &str) -> bool {
+        self.account(profile)
+            .is_some_and(|a| a.settings.version > 0)
     }
 
     /// The page to sign in on, once, when there is one to open. Only ever the
@@ -1177,8 +1247,24 @@ impl Online {
                     Ok(v) => match v["token"].as_str() {
                         Some(token) => {
                             self.joined = l.opened == Some(true);
+                            let side = l.side;
                             self.link = None;
-                            self.accounts.connect(&profile, token, &v["me"], now_unix());
+                            let profile = if profile.is_empty() {
+                                match self.connect_any(store, side, token, &v["me"]) {
+                                    Ok(name) => name,
+                                    Err(e) => {
+                                        self.note = Some(e.to_string());
+                                        self.sign_out_token(token.into());
+                                        return;
+                                    }
+                                }
+                            } else {
+                                self.accounts.connect(&profile, token, &v["me"], now_unix());
+                                profile
+                            };
+                            self.came = Some(profile.clone());
+                            // The players are another list now.
+                            self.changed = true;
                             self.note = self.account(&profile).and_then(|a| a.ranked).map(|r| {
                                 if r {
                                     "You're signed in. Songs you play from now on go on the leaderboards."
@@ -1426,6 +1512,7 @@ impl Online {
             return;
         };
         w.known = true;
+        let made = a.settings.made;
         w.versions = v["versions"]
             .as_array()
             .into_iter()
@@ -1439,13 +1526,33 @@ impl Online {
             })
             .collect();
         if v["same"] == true || !v["data"].is_object() || w.busy {
+            self.settled(profile);
             return;
         }
-        let saved = saved(v);
+        let mut saved = saved(v);
         let base = &a.settings.base;
         let Some(here) = local(store, profile, main, base) else {
             return;
         };
+        if made {
+            // Nothing of the player's own to lose. What the PC shares may be
+            // somebody else's.
+            let there = numbers(saved.data.clone());
+            let same = |k: &str| here[k] == there[k];
+            if !main || store.shared_untouched() || SHARED.iter().all(|k| same(k)) {
+                self.apply(store, profile, &saved);
+            } else {
+                let own = json!({ "preset": saved.data["preset"] });
+                if let Err(e) = store.apply_followed(profile, &own) {
+                    log::warn!("settings from another PC: {e}");
+                }
+                saved.shared_only = true;
+                w.ask = Some(saved);
+                self.changed = true;
+            }
+            self.settled(profile);
+            return;
+        }
         if base.is_null() {
             // New on this PC.
             let there = numbers(saved.data.clone());
@@ -1466,6 +1573,16 @@ impl Online {
         let when = a.settings.changed_at.unwrap_or(0);
         if !changed_here || saved.at >= when {
             self.apply(store, profile, &saved);
+        }
+    }
+
+    /// The settings of a profile that was made by signing in are here, or
+    /// there are none.
+    fn settled(&mut self, profile: &str) {
+        if let Some(a) = self.accounts.profiles.get_mut(profile) {
+            if std::mem::take(&mut a.settings.made) {
+                self.save();
+            }
         }
     }
 
@@ -1517,6 +1634,37 @@ impl Online {
     }
 }
 
+/// The parts of the settings everybody on a PC shares
+/// ([`ConfigStore::followed`]).
+const SHARED: [&str; 5] = [
+    "gameplay",
+    "accuracy_position",
+    "theme",
+    "favorites",
+    "collections",
+];
+
+/// A profile's name for the player called `online`: the same where it can be,
+/// but never one that results are saved under here.
+fn free_name(store: &ConfigStore, online: &str) -> String {
+    use stepcraft_config::launchers::{validate_name, MAX_NAME_LEN};
+    let fits: String = online
+        .chars()
+        .filter(|c| validate_name(&format!("a{c}a")).is_ok())
+        .take(MAX_NAME_LEN - 4)
+        .collect();
+    let stem = match fits.trim() {
+        "" => "Player",
+        s => s,
+    };
+    let free = |n: &String| !store.launchers().name_taken(n, None) && !store.profile().knows(n);
+    let mut names = (1..).map(|k| match k {
+        1 => stem.to_string(),
+        k => format!("{stem} {k}"),
+    });
+    names.find(free).unwrap_or_default()
+}
+
 /// What a player sees after their name was taken away.
 const RENAME: &str = "Your name isn't allowed. Choose a new one on the website.";
 
@@ -1535,6 +1683,7 @@ fn saved(v: &Value) -> Saved {
         version: v["version"].as_u64().unwrap_or(0),
         at: v["at"].as_u64().unwrap_or(0),
         label: v["label"].as_str().unwrap_or_default().to_string(),
+        shared_only: false,
         data: v["data"].clone(),
     }
 }

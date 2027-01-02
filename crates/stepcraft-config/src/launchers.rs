@@ -314,6 +314,14 @@ impl Launcher {
         }
     }
 
+    /// What a new profile starts with, before its player changes anything.
+    pub fn starter(name: &str, side: PlayStyle) -> Self {
+        Launcher {
+            play_style: side,
+            ..Self::new(name, SpeedMod::C(450), 4, 6, 8)
+        }
+    }
+
     /// Learns a skill rating and follows it (see [`DifficultyMode`]).
     pub fn adaptive(&self) -> bool {
         self.difficulty == DifficultyMode::Adaptive || self.session_only()

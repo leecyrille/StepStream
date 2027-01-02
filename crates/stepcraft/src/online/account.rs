@@ -57,6 +57,8 @@ pub struct Account {
     pub settings: Settings,
     pub songs: Songs,
     pub tries: Tries,
+    /// Signed out: the profile it was here.
+    pub was: String,
 }
 
 /// The website may know which songs this PC has, for the player's own filter
@@ -110,6 +112,9 @@ pub struct Settings {
     pub base: Value,
     /// When something was changed here that the server doesn't have.
     pub changed_at: Option<u64>,
+    /// The profile was made by signing in and has nothing of its own yet:
+    /// what the server has is taken without a question.
+    pub made: bool,
 }
 
 impl Default for Settings {
@@ -119,6 +124,7 @@ impl Default for Settings {
             version: 0,
             base: Value::Null,
             changed_at: None,
+            made: false,
         }
     }
 }
@@ -155,13 +161,37 @@ impl Accounts {
         let user = me["id"].as_u64().unwrap_or(0);
         self.disconnect(profile);
         let known = self.before.iter().position(|a| a.user == user);
-        let mut a = known.map(|i| self.before.remove(i)).unwrap_or_default();
-        a.user = user;
+        let a = known.map(|i| self.before.remove(i)).unwrap_or_default();
+        self.put(profile, a, token, me, now);
+    }
+
+    /// Connects `profile`, which was just made for this account: everything
+    /// the server has comes in, whatever an earlier profile here had of it.
+    pub fn connect_made(&mut self, profile: &str, token: &str, me: &Value, now: u64) {
+        let mut a = Account::default();
+        a.settings.made = true;
+        self.put(profile, a, token, me, now);
+    }
+
+    fn put(&mut self, profile: &str, mut a: Account, token: &str, me: &Value, now: u64) {
+        a.user = me["id"].as_u64().unwrap_or(0);
         a.token = token.into();
         a.on = true;
         a.since = now;
+        a.was.clear();
         a.take(me);
         self.profiles.insert(profile.into(), a);
+    }
+
+    /// The profile here that is, or was last, this account's.
+    pub fn of_user(&self, user: u64) -> Option<&str> {
+        let here = self.profiles.iter().filter(|(_, a)| a.user == user);
+        here.min_by_key(|(_, a)| a.since)
+            .map(|(name, _)| name.as_str())
+            .or_else(|| {
+                let b = self.before.iter().find(|b| b.user == user)?;
+                Some(b.was.as_str())
+            })
     }
 
     /// Profiles `old` and `name` are one now, called `name`: it goes on with
@@ -183,6 +213,7 @@ impl Accounts {
     pub fn disconnect(&mut self, profile: &str) -> Option<String> {
         let mut a = self.profiles.remove(profile)?;
         let token = std::mem::take(&mut a.token);
+        a.was = profile.into();
         self.before.retain(|b| b.user != a.user);
         self.before.push(a);
         Some(token)

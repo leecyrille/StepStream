@@ -24,9 +24,10 @@ settings on several PCs, and one way to back them up. The connect screen, Settin
 the website and the README say so. The words (Lee, Dec 26, who called the first version
 confusing): say what the player gets or does, one idea per sentence, everyday words, one word per
 thing (leaderboard, sync, sign in), what a switch changes and then when you'd want it.
-**It is asked once, when somebody makes a new profile** (Lee, Dec 28): "Sign in" or "Not now". "Not
-now" is never asked again for that profile. Profiles that were there before, Guest and kiosks aren't
-asked. To sign in later: the profile's editor, "Online", or the wheel's menu. All of this is only in a
+**It is asked once, when somebody makes a new profile** (Lee, Dec 28), before any of its settings (Lee, Jan 2
+2027: "the way you need to create settings for profile BEFORE offer to login to an account makes no sense"):
+"Sign in" or "Play without an account", which opens the new profile's settings and is never asked again for that
+profile. Profiles that were there before, Guest and kiosks aren't asked. To sign in later: the profile's editor, "Online", or the wheel's menu. All of this is only in a
 build with a server.
 
 What connecting on a new PC, or after losing this one, brings back:
@@ -125,6 +126,16 @@ Lee, Dec 28: "This needs to be easier", and "It should be able to trigger the lo
 The website never fills in a name. It says that others see it and that it doesn't have to be a
 real one, and a name can be changed freely until its player has made the choice in step 2.
 Somebody who signs in on the website first is told there how to go on in the game.
+
+**From "New profile"** there is no profile yet (`Online::connect_new`, `OnlineScreen::sign_in`). Once the website
+said who it is:
+- The account's player already has a profile here: that one is signed in, and no second one is made.
+- Otherwise a profile is made with the player's name, or with a number after it when a profile or saved results here
+  have that name. Its speed, levels, mods and results come in without a question, and it is picked on "Who's playing?".
+- What everybody on the PC shares (timing, scoring, theme, favorites) comes along if nobody changed it here. If
+  somebody did, the game asks about that part only.
+- Somebody new has no saved settings: the profile's settings open, with the name filled in.
+- Without an answer about the settings within 8 seconds the game goes on, and they come in later.
 
 ## Several people, one PC
 Lee, Dec 26: a family shares a PC, and each profile says for itself what goes online ("if you
@@ -225,9 +236,17 @@ pack and song folder. How often a song was played (Most Played) stays with each 
 Saved by themselves a few seconds after a change and when the game closes. The first time on
 a PC with other settings saved, it asks once: use the saved ones, or keep this PC's. After that the newest change wins.
 The last few versions are kept to go back to.
-- **Follow:** arrow speed, level range, mods and noteskin of each side, timing, on-screen info, theme,
+- **Follow:** arrow speed, level range, mods, noteskin and FAST / SLOW of each side, what happens on a fail, background
+  brightness, timing, scoring, level numbers, how long buttons are held to exit, where the pace % is, theme,
   favorites and collections. What follows is `ConfigStore::followed`.
-- **Stay:** which side is in use (one PC may have the pad, the other only a keyboard), graphics, resolution, sound device, offsets, controllers, key bindings, song folders.
+- **Stay:** which side is in use (one PC may have the pad, the other only a keyboard), everything about performance and
+  the display (resolution, VSync, frame rate, visualizer and its quality, videos, the lower detail on a slow PC), sound
+  device and volume, offsets, controllers, key bindings, release debounce, lights, song folders, updates, the launcher.
+- **Only what works the same on every PC may follow** (Lee, Jan 2 2027). A new setting stays on the PC unless it is in
+  `[gameplay]`, `[theme]` or a profile; the test `only_these_settings_follow` fails for a new one there until somebody has
+  decided.
+- A noteskin, judgment graphic or font that isn't installed on a PC is shown there as the game's own, and the choice is kept for
+  the PCs that have it.
 - With several connected profiles on a PC, the first one connected carries what the PC has
   once (theme, timing, favorites); each carries its own preset.
 
