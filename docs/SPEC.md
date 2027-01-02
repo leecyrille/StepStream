@@ -2434,7 +2434,8 @@ cabinets, so installing should be "whatever is easiest for each". User steps: do
 ### A card image for the Raspberry Pi 4
 Lee, Jan 2, 2027: "a dedicated image you flash right onto the pi4... like you download the iso from us, run it. Boom, full ready to
 go cab?" Raspberry Pi OS stripped down to the game, in `packaging/pi-image`: one read-only system file, scores and songs on a
-partition of their own, settings in a text file that any PC can edit. A test image so far, not released and not yet
+partition of their own, settings in a text file that any PC can edit. `stepcraft-card` is the Windows program that puts it on a
+card in one step, with the Wi-Fi filled in. A test image so far, not released and not yet
 tried on a real Pi. Everything about it: [PI-IMAGE.md](PI-IMAGE.md).
 
 **Tested on a Raspberry Pi 4** (4 GB, Batocera 43.1, Dec 2026; CPU overclocked to 2.1 GHz and

@@ -6,12 +6,20 @@ commands. Lee, Jan 2, 2027: "a dedicated image you flash right onto the pi4... B
 **State: a test image. It is not released, and it has not run on a real Raspberry Pi yet.**
 
 ## Using it
+**On Windows, with one program:** start `StepStream Card Maker.exe`, pick the SD card, type in your Wi-Fi (or press "Use this
+computer's Wi-Fi"), press **Make the card**. Everything on the card is erased. Then put it in the Pi and switch on. The first start
+takes a little longer, because it gets the card ready. The whole system is in that program, so it needs no internet.
+Windows warns about an unknown publisher, because the program isn't signed.
+
+**On any computer:**
 1. In [Raspberry Pi Imager](https://www.raspberrypi.com/software/): choose the Raspberry Pi 4, then **Use custom** and
    `StepStream-pi4.img.xz`, then the card. Everything on the card is erased. Imager's own settings (Wi-Fi, users)
    don't count here.
 2. The card now shows up as a drive called **STEPSTREAM**. Open `stepstream.txt` on it, put in your Wi-Fi and pick
    what you want. With a network cable, or without a network, you can leave it as it is.
-3. Put the card in the Pi and switch on. The first start takes a little longer, because it gets the card ready.
+3. Put the card in the Pi and switch on.
+
+The card's settings can be changed at any time in `stepstream.txt`, on any computer:
 
 | In `stepstream.txt` | |
 |---|---|
@@ -70,6 +78,19 @@ Why not something else:
   left at the lowest (January 2, 2027). The game checks the free memory as it
   starts (`memory::fits_milkdrop`, since release 20270102_1109).
 
+### The card maker
+Lee, Jan 2, 2027: "Can we make the entire flashing tool in browser? Like Rufus", then "A packaged installer one step tool for
+flashing". A web page can't do it: no browser lets a page write to a raw disk, and WebUSB leaves out card readers on purpose. So
+it is a Windows program, `crates/stepcraft-card`, with the image packed behind it (`packaging/pi-image/pack-card-maker.py`).
+
+- **Which disks it offers:** SD cards and removable USB disks of 3.5 GB to 2 TB. Never the disk Windows runs from, never a fixed disk.
+  It asks once more with the size, letter and name before it erases.
+- **Writing:** it checks the packed image against its checksum first, takes the card's drives away from Windows, writes, reads
+  everything back and compares it. The first 4 MB go on last, so a card that was pulled out half way never looks finished.
+- **Settings:** `stepstream.txt` is filled up with empty lines to 4096 bytes in the image, so the program can write the settings
+  into it without knowing FAT. The Wi-Fi password goes onto the card and nowhere else.
+- It needs an administrator, as every program that writes to raw disks does. Windows asks for that at the start.
+
 ### Licences
 `licences/` on the card lists every package with its version and source. Before this is published, the sources of the
 GPL packages have to be on offer for as long as the image is: links to Debian's and Raspberry Pi's archives are there, a copy of our own isn't yet.
@@ -80,5 +101,8 @@ GPL packages have to be on offer for as long as the image is: links to Debian's 
   partition and gets as far as the game's service.
 - `game`: the same card with Debian's kernel on a made-up computer with 1 GB, up to the game's picture, with a USB stick. Then
   the power is cut and it starts again.
+
+`packaging/pi-image/test/card-maker.ps1` lets the card maker write to a virtual disk in Windows, on GitHub. What it wrote is the card
+that `game` starts. On Linux the card maker writes to the file named in `STEPSTREAM_CARD_FILE`, for looking at its window.
 
 **Only a real Pi can show:** the firmware's part of the start, the picture over HDMI, sound, Wi-Fi, pads, speed, memory and how long a start takes.
