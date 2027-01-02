@@ -14,6 +14,7 @@
 //! driven by the preset's background brightness.
 
 pub mod bench;
+mod drm_clock;
 pub mod offer;
 mod pace;
 pub mod presets;
@@ -554,14 +555,20 @@ impl Visualizer {
         // picks: that one has to be big enough for the largest.
         let largest = (!projectm::renders_to(&lib)).then(|| want.config.window_res());
         let size = largest.map_or([64, 64], quality::Res::size);
+        let kind = projectm::GlKind::of(&lib);
+        let before = drm_clock::Clients::now();
         let (window, context) =
-            hidden_window(video, "StepStream visualizer", size).map_err(Some)?;
+            hidden_window(video, "StepStream visualizer", size, kind).map_err(Some)?;
 
         let shared = Arc::new(Shared::new());
         let (tx, rx) = std::sync::mpsc::channel();
         let target = GlTarget {
             window: window.raw(),
             context,
+            // Small boards' drivers can't time OpenGL's work, their kernel can.
+            kernel_count: (kind == projectm::GlKind::Es)
+                .then(|| drm_clock::Clients::now().new_since(&before))
+                .flatten(),
         };
         let tap = audio.clone();
         let stream = renderer.frame_stream();
@@ -592,23 +599,18 @@ impl Visualizer {
     }
 }
 
-/// A hidden window for projectM and its OpenGL 3.3 context, current on no
+/// A hidden window for projectM and its OpenGL context, current on no
 /// thread. Call on the main thread; the context goes before the window.
 fn hidden_window(
     video: &sdl3::VideoSubsystem,
     title: &str,
     size: [u32; 2],
+    kind: projectm::GlKind,
 ) -> Result<(sdl3::video::Window, sv::SDL_GLContext), String> {
     // SAFETY: plain SDL calls on the main thread. The attributes are
     // reset once the context exists, so nothing else is affected.
     let window = unsafe {
-        use sv::SDL_GLAttr as A;
-        sv::SDL_GL_ResetAttributes();
-        sv::SDL_GL_SetAttribute(A::CONTEXT_MAJOR_VERSION, 3);
-        sv::SDL_GL_SetAttribute(A::CONTEXT_MINOR_VERSION, 3);
-        sv::SDL_GL_SetAttribute(A::CONTEXT_PROFILE_MASK, sv::SDL_GL_CONTEXT_PROFILE_CORE.0);
-        sv::SDL_GL_SetAttribute(A::DOUBLEBUFFER, 1);
-        sv::SDL_GL_SetAttribute(A::ALPHA_SIZE, 8);
+        kind.set_attributes();
         let w = video
             .window(title, size[0], size[1])
             .opengl()
@@ -627,7 +629,7 @@ fn hidden_window(
         c
     };
     if context.is_null() {
-        return Err(format!("OpenGL 3.3 core context: {}", sdl3::get_error()));
+        return Err(format!("{} context: {}", kind.name(), sdl3::get_error()));
     }
     // SAFETY: as above.
     unsafe { sv::SDL_GL_MakeCurrent(window.raw(), std::ptr::null_mut()) };

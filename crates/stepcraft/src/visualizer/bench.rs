@@ -17,7 +17,7 @@ use sdl3::sys::video as sv;
 use stepcraft_config::VisualizerPresets;
 
 use super::presets;
-use super::projectm::{self, Api};
+use super::projectm::{self, Api, GlKind};
 use super::quality::{self, Res};
 
 /// What to measure.
@@ -87,7 +87,7 @@ fn beat(t0: u64, frames: usize, out: &mut Vec<f32>) {
     }
 }
 
-/// A hidden OpenGL 3.3 window with its context current on this thread.
+/// A hidden OpenGL window with its context current on this thread.
 struct Gl {
     window: sdl3::video::Window,
     context: sv::SDL_GLContext,
@@ -97,17 +97,11 @@ struct Gl {
 }
 
 impl Gl {
-    fn open(video: &sdl3::VideoSubsystem, size: [u32; 2]) -> Result<Self> {
+    fn open(video: &sdl3::VideoSubsystem, size: [u32; 2], kind: GlKind) -> Result<Self> {
         // SAFETY: plain SDL calls on this (the main) thread; attributes are
         // reset once the context exists.
         let window = unsafe {
-            use sv::SDL_GLAttr as A;
-            sv::SDL_GL_ResetAttributes();
-            sv::SDL_GL_SetAttribute(A::CONTEXT_MAJOR_VERSION, 3);
-            sv::SDL_GL_SetAttribute(A::CONTEXT_MINOR_VERSION, 3);
-            sv::SDL_GL_SetAttribute(A::CONTEXT_PROFILE_MASK, sv::SDL_GL_CONTEXT_PROFILE_CORE.0);
-            sv::SDL_GL_SetAttribute(A::DOUBLEBUFFER, 1);
-            sv::SDL_GL_SetAttribute(A::ALPHA_SIZE, 8);
+            kind.set_attributes();
             video
                 .window("StepStream visualizer benchmark", size[0], size[1])
                 .opengl()
@@ -122,7 +116,7 @@ impl Gl {
             c
         };
         if context.is_null() {
-            bail!("OpenGL 3.3 core context: {}", sdl3::get_error());
+            bail!("{} context: {}", kind.name(), sdl3::get_error());
         }
         // SAFETY: the context is current.
         let gl = unsafe {
@@ -166,10 +160,11 @@ impl Drop for Gl {
 
 /// Loads `path` and renders `warmup + frames` frames fed with the synthetic
 /// beat: (load ms, CPU ms per measured frame, GPU ms per measured frame).
+/// Without a `query` the last is the time until the frame was done, CPU and all.
 fn measure(
     gl: &glow::Context,
     pm: &projectm::Instance<'_>,
-    query: glow::Query,
+    query: Option<glow::Query>,
     path: &Path,
     warmup: u32,
     frames: u32,
@@ -188,17 +183,21 @@ fn measure(
         let measured = f >= warmup;
         // SAFETY: plain GL calls; QUERY_RESULT waits for the GPU.
         unsafe {
-            if measured {
-                gl.begin_query(glow::TIME_ELAPSED, query);
+            if let Some(q) = query.filter(|_| measured) {
+                gl.begin_query(glow::TIME_ELAPSED, q);
             }
-            let c = Instant::now();
+            let started = Instant::now();
             pm.render();
-            let c = c.elapsed().as_secs_f64() * 1000.0;
+            let c = started.elapsed().as_secs_f64() * 1000.0;
             if measured {
-                gl.end_query(glow::TIME_ELAPSED);
-                let ns = gl.get_query_parameter_u32(query, glow::QUERY_RESULT);
                 cpu.push(c);
-                gpu.push(f64::from(ns) / 1.0e6);
+                gpu.push(if let Some(q) = query {
+                    gl.end_query(glow::TIME_ELAPSED);
+                    f64::from(gl.get_query_parameter_u32(q, glow::QUERY_RESULT)) / 1.0e6
+                } else {
+                    gl.finish();
+                    started.elapsed().as_secs_f64() * 1000.0
+                });
             } else if f == 0 {
                 gl.finish();
                 load_ms = t.elapsed().as_secs_f64() * 1000.0;
@@ -208,14 +207,27 @@ fn measure(
     (load_ms, cpu, gpu)
 }
 
-fn load_api() -> Result<Api> {
+/// For timing frames on the GPU; None where OpenGL can't.
+///
+/// # Safety
+/// The context of `gl` is current.
+unsafe fn timer_query(gl: &glow::Context, kind: GlKind) -> Result<Option<glow::Query>> {
+    match kind {
+        // SAFETY: forwarded to the caller.
+        GlKind::Desktop => Ok(Some(unsafe { gl.create_query() }.map_err(|e| anyhow!(e))?)),
+        GlKind::Es => Ok(None),
+    }
+}
+
+fn load_api() -> Result<(Api, GlKind)> {
     let lib = projectm::find_library().ok_or_else(|| {
         anyhow!(
             "projectM is not installed ({})",
             projectm::search_description()
         )
     })?;
-    Api::load(&lib).map_err(|e| anyhow!(e))
+    let api = Api::load(&lib).map_err(|e| anyhow!(e))?;
+    Ok((api, GlKind::of(&lib)))
 }
 
 /// Runs the benchmark; returns the rows written.
@@ -224,7 +236,7 @@ pub fn run(
     opts: &Options,
     mut progress: impl FnMut(usize, usize, &Row),
 ) -> Result<Vec<Row>> {
-    let api = load_api()?;
+    let (api, kind) = load_api()?;
     let mut list = presets::scan(&opts.dirs, opts.mode);
     if list.is_empty() {
         bail!("no presets in {:?}", opts.dirs);
@@ -235,7 +247,7 @@ pub fn run(
             .map(|i| list[(i as f64 * step) as usize].clone())
             .collect();
     }
-    let g = Gl::open(video, opts.size)?;
+    let g = Gl::open(video, opts.size, kind)?;
     let _glew = projectm::init_glew().map_err(|e| anyhow!(e))?;
     let size = g.fit(opts.size);
     log::info!(
@@ -261,7 +273,7 @@ pub fn run(
         "preset,load_ms,cpu_mean_ms,cpu_p95_ms,gpu_mean_ms,gpu_p95_ms,width,height"
     )?;
     // SAFETY: plain GL call on the current context.
-    let query = unsafe { g.gl.create_query() }.map_err(|e| anyhow!(e))?;
+    let query = unsafe { timer_query(&g.gl, kind) }?;
     let mut t_audio = 0u64;
     let mut rows = Vec::new();
     for (n, p) in list.iter().enumerate() {
@@ -300,7 +312,7 @@ pub fn run(
     }
     out.flush()?;
     // SAFETY: plain GL call.
-    unsafe { g.gl.delete_query(query) };
+    unsafe { query.inspect(|q| g.gl.delete_query(*q)) };
     drop(pm);
     Ok(rows)
 }
@@ -323,7 +335,7 @@ pub fn calibrate(
     largest: Res,
     mut progress: impl FnMut(usize, usize),
 ) -> Result<quality::Measured> {
-    let api = load_api()?;
+    let (api, kind) = load_api()?;
     let reference = super::worker::reference_costs();
     let installed = presets::scan(dirs, mode);
     if installed.is_empty() {
@@ -352,14 +364,14 @@ pub fn calibrate(
     // does. Sizes are measured back to back for each preset so a GPU that
     // is still changing clocks skews every size alike (measured one size
     // after another, Lee's RTX 2080 Ti read 540p dearer than 1080p).
-    let g = Gl::open(video, largest.size())?;
+    let g = Gl::open(video, largest.size(), kind)?;
     let _glew = projectm::init_glew().map_err(|e| anyhow!(e))?;
     let mut measured = quality::Measured::load(&path, &g.renderer);
     let pm = projectm::Instance::new(&api, g.fit(largest.size()), 60)
         .ok_or_else(|| anyhow!("projectm_create failed"))?;
     pm.set_texture_paths(&presets::texture_dirs(dirs, None));
     // SAFETY: plain GL call on the current context.
-    let query = unsafe { g.gl.create_query() }.map_err(|e| anyhow!(e))?;
+    let query = unsafe { timer_query(&g.gl, kind) }?;
     let mut t_audio = 0u64;
     warm_up(&g, &pm, &picks, &mut t_audio);
     // Sizes the hidden window really got (a driver may cap it).
@@ -396,7 +408,7 @@ pub fn calibrate(
         }
     }
     // SAFETY: plain GL call.
-    unsafe { g.gl.delete_query(query) };
+    unsafe { query.inspect(|q| g.gl.delete_query(*q)) };
     drop(pm);
     measured.save(&path);
     log::info!(

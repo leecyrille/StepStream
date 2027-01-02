@@ -27,9 +27,10 @@ use stepcraft_audio::PcmTap;
 use stepcraft_config::VisualizerPresets;
 use stepcraft_render::FrameStream;
 
+use super::drm_clock::DrmClock;
 use super::pace::{GameFrames, Pace};
 use super::presets::{self, Energy, Picks, Rotation};
-use super::projectm::{self, Api};
+use super::projectm::{self, Api, GlKind};
 use super::quality::{self, CostModel, Measured, Plan, Res, Treatment};
 use super::tint::{Sampler, Tint};
 /// projectM frames per second.
@@ -369,6 +370,9 @@ impl Shared {
 pub struct GlTarget {
     pub window: *mut sv::SDL_Window,
     pub context: sv::SDL_GLContext,
+    /// Where the kernel counts the GPU time of this context's work, for
+    /// drivers that can't time it themselves.
+    pub kernel_count: Option<PathBuf>,
 }
 
 // SAFETY: the window and context are only used by the worker thread
@@ -486,8 +490,10 @@ fn run_inner(
         g.clone_from(&renderer);
     }
     let v = gl.version();
-    if (v.major, v.minor) < (3, 3) || v.is_embedded {
-        return Err(format!("projectM needs OpenGL 3.3 core; got {gl_version}"));
+    let kind = GlKind::of(lib);
+    let es = kind == GlKind::Es;
+    if (v.major, v.minor) < kind.version() || v.is_embedded != es {
+        return Err(format!("projectM needs {}; got {gl_version}", kind.name()));
     }
     let _glew = projectm::init_glew()?;
 
@@ -521,7 +527,11 @@ fn run_inner(
     };
     let mut plan: Option<Plan> = None;
     let mut plan_inputs = None;
-    let mut timer = GpuTimer::new(&gl);
+    let mut timer = if es { None } else { GpuTimer::new(&gl) };
+    let mut drm = target.kernel_count.clone().map(DrmClock::new);
+    if es && drm.is_none() {
+        log::info!("visualizer: nothing here tells how long presets take; all are shown");
+    }
     let mut in_flight = InFlight::default();
     let mut samples: Vec<(usize, f32)> = Vec::new();
     let mut sampling = Sampling::default();
@@ -826,7 +836,7 @@ fn run_inner(
                 let treatment = p.treatment.get(i).copied().unwrap_or(Treatment::Full);
                 measured.knows(&list[i].rel, song_size(p.res, treatment).0)
             });
-            let measure = waiting && !known && timer.is_some();
+            let measure = waiting && !known && (timer.is_some() || drm.is_some());
             climb = (measure && config.heavy != stepcraft_config::HeavyPresets::Keep)
                 .then_some(Treatment::Skip);
             appears = true;
@@ -934,6 +944,9 @@ fn run_inner(
         if want_size != size {
             size = want_size;
             pm.set_size(size);
+            if let Some(d) = drm.as_mut() {
+                d.reset();
+            }
             readback.free(&gl);
             readback = Readback::new(&gl, size, own_canvas)?;
             ahead = 0;
@@ -956,9 +969,14 @@ fn run_inner(
         }
         // Live cost of the preset on screen; one far over budget is
         // replanned at once (lite, or skipped) unless heavy presets are kept.
+        samples.clear();
         if let Some(t) = timer.as_mut() {
-            samples.clear();
             t.collect(&gl, &mut samples);
+        }
+        if let (Some(d), Some(i), false) = (drm.as_mut(), current, measured_all) {
+            d.frame(i, &mut samples);
+        }
+        if timer.is_some() || drm.is_some() {
             for &(p, ms) in &samples {
                 if Some(p) == current {
                     if sampling.preset != Some(p) || sampling.res != Some(res) {
@@ -974,7 +992,9 @@ fn run_inner(
             }
             // Before its beat: one size up while it fits, then stay at the
             // last one that did.
-            let enough = sampling.res == Some(res) && sampling.n >= CLIMB_SAMPLES && t.idle();
+            let enough = sampling.res == Some(res)
+                && sampling.n >= CLIMB_SAMPLES
+                && timer.as_ref().is_none_or(GpuTimer::idle);
             if let (Some(at), Some(p), Some(plan), true) = (climb, current, plan.as_mut(), enough) {
                 let avg = sampling.sum / sampling.n as f32;
                 sampling = Sampling::default();

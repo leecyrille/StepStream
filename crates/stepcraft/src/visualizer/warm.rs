@@ -103,10 +103,16 @@ fn start(
     let t = Instant::now();
     let lib = projectm::find_library().ok_or("projectM is not installed")?;
     let size = Res::P540.size();
-    let (window, context) = hidden_window(video, "StepStream visualizer (next)", size)?;
+    let (window, context) = hidden_window(
+        video,
+        "StepStream visualizer (next)",
+        size,
+        projectm::GlKind::of(&lib),
+    )?;
     let target = GlTarget {
         window: window.raw(),
         context,
+        kernel_count: None,
     };
     let stop = Arc::new(AtomicBool::new(false));
     let stopped = stop.clone();
