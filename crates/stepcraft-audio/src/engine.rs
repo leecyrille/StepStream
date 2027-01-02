@@ -539,13 +539,15 @@ mod tests {
         let first = engine.song_time();
         assert!((first + 0.5).abs() < 0.05, "lead-in start {first}");
         let mut last = first;
+        let mut read = t0;
         while t0.elapsed() < Duration::from_millis(400) {
             let t = engine.song_time();
             assert!(t >= last, "clock went backwards: {last} -> {t}");
             last = t;
+            read = Instant::now();
             sleep(Duration::from_millis(2));
         }
-        let expected = -0.5 + t0.elapsed().as_secs_f64();
+        let expected = -0.5 + read.duration_since(t0).as_secs_f64();
         assert!((last - expected).abs() < 0.05, "{last} vs {expected}");
     }
 

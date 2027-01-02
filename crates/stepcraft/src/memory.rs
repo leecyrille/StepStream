@@ -348,13 +348,13 @@ pub fn first_to_go(child: &std::process::Child) {
     let _ = child;
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn free_mb() -> Option<u64> {
-    // Windows makes room by itself, in a file on the disk.
+    // Windows and macOS make room by themselves, in a file on the disk.
     None
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn free_mb() -> Option<u64> {
     parse_free(&std::fs::read_to_string("/proc/meminfo").ok()?)
 }
@@ -362,6 +362,7 @@ fn free_mb() -> Option<u64> {
 /// What programs and the graphics driver can still get. Memory kept for the
 /// display (CMA, half of a 1 GB Raspberry Pi) counts as free there, but a
 /// graphics driver can't have it.
+#[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
 fn parse_free(text: &str) -> Option<u64> {
     let free = meminfo_kb(text, "MemAvailable:")?;
     Some(free.saturating_sub(meminfo_kb(text, "CmaFree:").unwrap_or(0)) / 1024)
@@ -391,12 +392,29 @@ fn system_mb() -> Option<u64> {
     (unsafe { GlobalMemoryStatusEx(&mut m) } != 0).then_some(m.ullTotalPhys >> 20)
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn system_mb() -> Option<u64> {
+    let mut bytes = 0u64;
+    let mut size = std::mem::size_of::<u64>();
+    // SAFETY: the name ends in a zero, and `size` is the room in `bytes`.
+    let r = unsafe {
+        libc::sysctlbyname(
+            c"hw.memsize".as_ptr(),
+            (&raw mut bytes).cast(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    (r == 0).then_some(bytes >> 20)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn system_mb() -> Option<u64> {
     parse_meminfo(&std::fs::read_to_string("/proc/meminfo").ok()?)
 }
 
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
 fn parse_meminfo(text: &str) -> Option<u64> {
     let rest = text.lines().find_map(|l| l.strip_prefix("MemTotal:"))?;
     let kb: u64 = rest.split_whitespace().next()?.parse().ok()?;

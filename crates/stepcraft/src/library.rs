@@ -1816,7 +1816,9 @@ mod tests {
                 .and_then(|m| m.music.as_ref())
                 .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
         };
-        assert_eq!(music(&shown, "Case").as_deref(), Some("song.ogg"));
+        // Where the system doesn't mind the case (a Mac), it is the name asked for.
+        let case = music(&shown, "Case").unwrap();
+        assert!(case.eq_ignore_ascii_case("song.ogg"), "{case}");
         assert_eq!(music(&shown, "Fallback").as_deref(), Some("A.wav"));
         assert_eq!(music(&shown, "Empty").as_deref(), Some("c.MP3"));
         // Not hidden: the silent copy is listed (and wins the duplicate).

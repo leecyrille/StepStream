@@ -1,11 +1,13 @@
 // A made-up USB dance pad for tests: 12 buttons, the L-TEK's USB numbers. Presses Left, Down,
-// Up and Right in turn, every half second, for the seconds given. macOS lets only root make one.
+// Up and Right in turn, about 9 times a second, for the seconds given, and prints when.
+// macOS lets only root make one.
 //   clang -framework IOKit -framework CoreFoundation fake-pad.c -o fake-pad && sudo ./fake-pad 20
 #include <IOKit/hid/IOHIDKeys.h>
 #include <IOKit/hidsystem/IOHIDUserDevice.h>
 #include <mach/mach_time.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 #include <unistd.h>
 
 static const uint8_t DESC[] = {
@@ -39,13 +41,18 @@ int main(int argc, char **argv) {
     printf("made-up pad connected\n");
     fflush(stdout);
     static const int BUTTONS[] = {1, 4, 3, 2};
-    for (int i = 0; i < seconds * 2; i++) {
+    // Not in step with the frames of a 60 Hz display.
+    const int held = 41000, free_for = 72300;
+    for (int i = 0; i < seconds * 1000 / 113; i++) {
         uint16_t bits = (uint16_t)(1 << (BUTTONS[i % 4] - 1));
+        uint64_t at = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
         IOHIDUserDeviceHandleReportWithTimeStamp(pad, mach_absolute_time(), (uint8_t *)&bits, 2);
-        usleep(100000);
+        printf("%llu %d\n", at, BUTTONS[i % 4]);
+        fflush(stdout);
+        usleep(held);
         bits = 0;
         IOHIDUserDeviceHandleReportWithTimeStamp(pad, mach_absolute_time(), (uint8_t *)&bits, 2);
-        usleep(400000);
+        usleep(free_for);
     }
     return 0;
 }

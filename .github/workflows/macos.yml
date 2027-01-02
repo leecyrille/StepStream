@@ -42,12 +42,12 @@ jobs:
       - run: cargo build --release --locked -p stepcraft -p stepcraft-pack-optimizer -p stepcraft-visualizer
         env:
           STEPCRAFT_ONLINE_SERVER: https://stepstreamgame.com
-      - run: cargo build --release --locked -p stepcraft-input --features sdl-bundled --bin stepcraft-input-probe
+      - run: cargo build --release --locked -p stepcraft-input --features sdl-bundled --bin stepcraft-input-probe --example press_times
       - name: What the programs need
         run: |
           mkdir out
           cd target/release
-          cp stepcraft stepcraft-launcher stepcraft-pack-optimizer stepcraft-visualizer stepcraft-input-probe ../../out/
+          cp stepcraft stepcraft-launcher stepcraft-pack-optimizer stepcraft-visualizer stepcraft-input-probe examples/press_times ../../out/
           otool -L stepcraft
           otool -l stepcraft | grep -A4 LC_BUILD_VERSION
       - uses: actions/upload-artifact@v4

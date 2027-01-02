@@ -165,7 +165,8 @@ pub fn run_test(
 ) -> LightsStatus {
     let lights = Lights::new();
     lights.configure(settings, palette, base);
-    lights.test(seconds);
+    // Longer than the wait, so the outputs are still on when they are asked how they do.
+    lights.test(seconds + 1.0);
     std::thread::sleep(Duration::from_secs_f32(seconds.clamp(0.0, 120.0)));
     let status = lights.status();
     drop(lights);
