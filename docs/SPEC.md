@@ -2410,6 +2410,12 @@ cabinets, so installing should be "whatever is easiest for each". User steps: do
 - Sound in the Flatpak goes through PulseAudio's ALSA plugin. It reports a gap as `snd_pcm_avail_delay` "I/O error",
   many times over, and then plays on; the log takes the same sound error once in ten seconds (`cpal_backend.rs`).
 
+### A card image for the Raspberry Pi 4
+Lee, Jan 2, 2027: "a dedicated image you flash right onto the pi4... like you download the iso from us, run it. Boom, full ready to
+go cab?" Raspberry Pi OS stripped down to the game, in `packaging/pi-image`: one read-only system file, scores and songs on a
+partition of their own, settings in a text file that any PC can edit. A test image so far, not released and not yet
+tried on a real Pi. Everything about it: [PI-IMAGE.md](PI-IMAGE.md).
+
 **Tested on a Raspberry Pi 4** (4 GB, Batocera 43.1, Dec 2026; CPU overclocked to 2.1 GHz and
 GPU to 750 MHz, so a stock Pi is slower; passively cooled in a FLIRC case). Vulkan (V3DV) through sway.
 60 Hz at 1080p also ran on the real output into a NanoKVM; the rows below used a stand-in
