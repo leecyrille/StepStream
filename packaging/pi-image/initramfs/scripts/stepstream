@@ -55,7 +55,11 @@ mountroot() {
     udevadm settle --timeout=10 || true
     id="${ROOT#PARTUUID=}"
     card="/dev/disk/by-partuuid/$id"
-    wait_for "$card" 300 || panic "StepStream: the card's first partition didn't show up."
+    say "starting $system from $card"
+    wait_for "$card" 300 || {
+        say "found only: $(ls /dev/disk/by-partuuid /sys/class/block 2>&1 | tr '\n' ' ')"
+        panic "StepStream: the card's first partition didn't show up."
+    }
     card="$(readlink -f "$card")"
     name="${card##*/}"
     parent="$(readlink -f "/sys/class/block/$name/..")"
