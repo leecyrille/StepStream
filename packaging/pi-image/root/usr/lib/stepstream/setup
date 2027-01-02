@@ -98,6 +98,8 @@ if [ -n "$ssid" ]; then
     : >"$run/wifi"
 fi
 
+[ "$(one_of "$(value bluetooth on)" on on off)" = on ] || : >"$run/no-bluetooth"
+
 # ---- the song folder on the network, and SSH ------------------------------------
 mkdir -p /data/stepstream/Songs 2>/dev/null
 share="$(value share_password "")"

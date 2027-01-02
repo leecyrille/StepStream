@@ -100,6 +100,9 @@ mountroot() {
     cp "$keep/machine-id" "$rootmnt/etc/machine-id"
     mkdir -p "$rootmnt/var/lib/systemd/timesync"
     mount -o bind "$keep/timesync" "$rootmnt/var/lib/systemd/timesync"
+    mkdir -p "$rootmnt/var/lib/bluetooth"
+    [ -d "$keep/bluetooth" ] || mkdir -m 700 "$keep/bluetooth"
+    mount -o bind "$keep/bluetooth" "$rootmnt/var/lib/bluetooth"
 }
 
 mount_top() { :; }

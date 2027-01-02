@@ -24,6 +24,11 @@ sound=auto
 # Or a size your screen can do, such as 1920x1080 or 1280x720@120.
 display=auto
 
+# ---- Bluetooth controllers ----
+# Put the controller into pairing mode in the first three minutes after the Pi is
+# switched on: it pairs by itself, and the Pi remembers it. off = no Bluetooth.
+bluetooth=on
+
 # ---- Songs over the network ----
 # A password here shares the song folder on your network, as \\stepstream\songs
 # (or \\stepstream.local\songs) with the user name "stepstream". Empty = not shared.

@@ -94,7 +94,7 @@ rm -rf "${root:?}/etc/dropbear"
 ln -s /data/system/dropbear "$root/etc/dropbear"
 run passwd -q -l root
 run systemctl -q enable stepstream stepstream-setup stepstream-zram stepstream-wifi stepstream-share \
-  stepstream-ssh systemd-networkd systemd-resolved systemd-timesyncd
+  stepstream-ssh stepstream-bluetooth bluetooth systemd-networkd systemd-resolved systemd-timesyncd
 run systemctl -q set-default multi-user.target
 # Nothing that only costs time, memory or the card.
 for unit in getty@tty1.service wpa_supplicant.service ksmbd.service systemd-networkd-wait-online.service \
@@ -117,15 +117,19 @@ printf 'deb %s\ndeb-src %s\n' "$forky" "$forky" >"$dev/etc/apt/sources.list.d/fo
 printf 'Package: *\nPin: release n=forky\nPin-Priority: 1\n' >"$dev/etc/apt/preferences.d/forky"
 kernel=$(basename "$(ls -d "$root"/lib/modules/*-v8)")
 chroot "$dev" apt-get update -q
-chroot "$dev" apt-get install -qy --no-install-recommends "linux-headers-$kernel" make >/dev/null
+chroot "$dev" apt-get install -qy --no-install-recommends "linux-headers-$kernel" make binutils >/dev/null
 mkdir "$dev/opt/drivers"
 chroot "$dev" sh -c 'cd /opt/drivers && apt-get -q download xone-dkms/forky xpadneo-dkms/forky && for p in *.deb; do dpkg-deb -x "$p" .; done; ls *.deb'
 for src in "$dev"/opt/drivers/usr/src/*; do
   echo "== building ${src##*/}"
-  chroot "$dev" make -s -C "/lib/modules/$kernel/build" "M=/opt/drivers/usr/src/${src##*/}" -j "$(nproc)" modules
+  find "$src" -type f | sed "s#$src/##" | tr '\n' ' '; cat "$src/dkms.conf"
+  m="/opt/drivers/usr/src/${src##*/}"
+  [ ! -e "$src/src/Makefile" ] || m="$m/src"
+  chroot "$dev" make -s -C "/lib/modules/$kernel/build" "M=$m" -j "$(nproc)" modules
 done
 mkdir -p "$root/lib/modules/$kernel/updates"
 find "$dev/opt/drivers" -name '*.ko' -exec cp -v {} "$root/lib/modules/$kernel/updates/" \;
+find "$dev/opt/drivers" -name "*.rules" -exec cat {} +
 cat "$dev"/opt/drivers/usr/lib/modprobe.d/* "$dev"/opt/drivers/etc/modprobe.d/* 2>/dev/null || true
 for m in "$root/lib/modules/$kernel/updates"/*.ko; do echo "$m"; modinfo -F firmware "$m"; modinfo -F alias "$m"; done
 chroot "$dev" sh -c 'cd /opt && apt-get -q source --download-only xone-dkms && tar xf xone*.orig.tar.* && cat xone-*/install/firmware.sh xone-*/README.md' || true
