@@ -2044,6 +2044,23 @@ rate, on by default). The target is `target_fps`, at most the display's rate wit
   tries everything again. "No videos" is remembered apart from the visualizer's steps.
 - The log (debug) says every 5 s how many frames came late and the longest one.
 
+### Smooth arrows
+Lee, Jan 2, 2027: "On c750 on 60hz displays, it looks like crap". `crates/stepcraft/src/beat.rs`.
+- With VSync the display shows one picture per refresh, evenly, but the game wakes up for each one less evenly. Measured
+  at 60 Hz on Windows (RTX 2080 Ti, 1080p): 6 to 11% of the frames came over 1 ms off, the worst 10 ms, and the next one
+  came early by as much. The arrows were drawn for the moment the game woke up, so they moved by uneven steps although no
+  picture was missed: at C750 on a 4K screen 3 ms are 11 pixels.
+- So the arrows and the video are drawn for the display's own beat (`Beat`), found in those moments: it moves by 4% of each
+  frame's distance, and learns the real length of a refresh (59.94 Hz calls itself 60, on Windows 59). On the recorded
+  frames the steps are then over 20 times as even. After a missed refresh the arrows move by two steps, as they should.
+- **Judgments don't use it**: they go by the song clock and the time of the press. Over time the beat is the clock,
+  so the arrows are on the music as before, and nothing is shown later.
+- Only with VSync on, a known refresh rate and a game that keeps up (on average within 4% over a second).
+  Otherwise, and under the cap for variable refresh, arrows are drawn for the moment it is. Not while paused.
+- The log (debug) says every 5 s how far the clock's and the arrows' steps were from whole refreshes.
+- What it can't help: pictures that the desktop loses on their way to the display, and the blur of a fast arrow
+  that stands still for a 60th of a second.
+
 ### VSync
 Lee, Dec 28, 2026: "can we detect if a monitor supports variable refresh and automatically set Vsync?"
 `crates/stepcraft/src/vrr/`, `settings.video.vsync` (Settings > Display > VSync): Auto (default), On, Off, saved as
@@ -2117,9 +2134,9 @@ Lee, Dec 28, 2026: "we can suggest setting it to visualizer only automatically i
   to start one: with the first limit of 130, only 4 of 13 songs in a row kept their video.
 - No projectM on Linux with under 1.5 GB (`memory::fits_milkdrop`, `Visualizer::no_room`): songs show their own picture or
   video, menus the built-in lines, and presets aren't downloaded. Settings > Display "Visualizer" says so. Measured on a
-  Raspberry Pi 4 limited to 1 GB, from Batocera's menu (Jan 2027): at 1080p all three songs ran out of memory, Linux
-  ended Batocera's menu three times and one song went down to 82 fps with stops of 0.6 s. At 720p two songs averaged
-  156 and one ran short too. Starting it only for the menus wouldn't help, because its memory doesn't come back. The
+  Raspberry Pi 4 limited to 1 GB, from Batocera's menu (Jan 2027): at 1080p all five songs ran out of memory, and
+  one with a picture, behind which projectM sleeps. Linux ended Batocera's menu three times. At 720p two songs averaged 156
+  and three ran out. Starting it only for the menus wouldn't help, because its memory doesn't come back. The
   standalone visualizer and the benchmark may still use it. `STEPCRAFT_MEMORY_MB=2048` in the game's environment lifts it.
 - On a computer with under 1.5 GB, parts of the program that are used after its start stay in memory
   (`memory::keep_program`, Linux only). Linux drops them when memory gets short, because it can read them again; from

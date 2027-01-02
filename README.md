@@ -309,8 +309,10 @@ Average fps with no frame limit, and the 1% low (the average over the slowest 1%
 |---|---|---|---|---|
 | 1920x1080, still picture | 160 / 69 | out of memory | 64 / 43 | 60 / 41 |
 | 1920x1080, video | 122 / 43 | not tried | 28 / 21 | out of memory |
+| 1920x1080, visualizer | not enough memory | | | |
 | 1280x720, still picture | 296 / 128 | out of memory | 110 / 67 | 93 / 51 |
 | 1280x720, video | 215 / 56 | not tried | 47 / 27 | out of memory |
+| 1280x720, visualizer | not enough memory | | | |
 | RAM at 1920x1080, still picture | 190 MB | | 202 MB | 216 MB |
 | RAM at 1920x1080, video | 297 MB | | 266 MB | out of memory |
 | RAM at 1280x720, still picture | 153 MB | | 130 MB | 128 MB |
@@ -346,7 +348,8 @@ On December 29 and 30, 2026:
 
 - **Same song for all:** Useful Engine on autoplay for 30 seconds, three times, at the same arrow speed.
 - **Visualizer:** projectM (MilkDrop) with the Cream of the Crop presets, on January 2, 2027, with 4 GB: five runs, three at
-  4K. The game draws it at 640x360 on a Pi and stretches it, so that the arrows stay fast. We haven't tested it with 1 GB yet.
+  4K. The game draws it at 640x360 on a Pi and stretches it, so that the arrows stay fast. With 1 GB there isn't
+  enough memory for it (all five runs at 1920x1080 and three of five at 1280x720 ran out), so songs show their own picture or video.
   With the presets installed, StepStream also takes more RAM with a picture: 245 MB at 1920x1080.
 - **RAM:** how much less memory was free during the song than before the game started, with graphics and everything the game
   starts to play a video.

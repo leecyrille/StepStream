@@ -517,6 +517,9 @@ pub struct GameplayScreen {
     /// Earliest time the song starts (lead-in before the first note).
     start: f64,
     visual_offset: f64,
+    /// Song seconds from `song_time` to the moment this frame is drawn for
+    /// ([`Ctx::draw_shift`]).
+    draw_shift: f64,
     last_time: f64,
     /// The loading screen is still preparing the letters of the song's screen.
     warming: std::cell::Cell<bool>,
@@ -1183,6 +1186,7 @@ impl GameplayScreen {
             song: None,
             judge_sheet,
             // Wall-clock seconds, so song seconds at a music rate.
+            draw_shift: 0.0,
             visual_offset: ctx.store.machine().audio.visual_offset_ms / 1000.0 * music_rate,
             meta,
             presets: song.presets().into(),
@@ -2410,7 +2414,7 @@ impl GameplayScreen {
 
     /// The background video's frame for the song clock.
     fn update_video(&mut self, allowed: bool, r: &mut Renderer) {
-        let t = self.song_time - self.visual_offset;
+        let t = self.draw_time();
         if !allowed {
             // Too much for this machine.
             if let Some(v) = self.video.take() {
@@ -2490,6 +2494,12 @@ impl GameplayScreen {
         let loading = matches!(self.state, State::Loading(_));
         if !loading {
             self.song_time = ctx.audio.song_time();
+            // The clock stands still while paused.
+            self.draw_shift = if self.moving() {
+                ctx.draw_shift() * self.music_rate
+            } else {
+                0.0
+            };
             self.update_rewind();
             self.update_tempo(ctx);
             self.repeat_arrow(ctx.now);
@@ -2934,6 +2944,18 @@ impl GameplayScreen {
         matches!(self.state, State::Playing)
     }
 
+    /// The song time the arrows and the video are drawn for. Judgments go by
+    /// `song_time`.
+    fn draw_time(&self) -> f64 {
+        self.song_time + self.draw_shift - self.visual_offset
+    }
+
+    /// The song time and the one the arrows are drawn for, in real seconds.
+    pub fn song_and_draw_time(&self) -> (f64, f64) {
+        let real = |t: f64| t / self.music_rate;
+        (real(self.song_time), real(self.draw_time()))
+    }
+
     pub fn plays_video(&self) -> bool {
         self.video.is_some()
     }
@@ -2942,7 +2964,7 @@ impl GameplayScreen {
         let f = ctx.fonts;
         let hud = &self.hud;
         let settings = ctx.store.settings();
-        let draw_time = self.song_time - self.visual_offset;
+        let draw_time = self.draw_time();
         let p1_beat = self
             .players
             .first()
