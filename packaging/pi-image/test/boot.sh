@@ -15,7 +15,10 @@ t="$out/test"
 img="$out/StepStream-pi4.img"
 fat="$img@@4M"
 export MTOOLS_SKIP_CHECK=1
-apt-get install -qy --no-install-recommends qemu-system-arm qemu-efi-aarch64 mtools dosfstools fdisk imagemagick socat e2fsprogs zip unzip >/dev/null
+apt-get install -qy --no-install-recommends qemu-system-arm qemu-efi-aarch64 mtools dosfstools fdisk imagemagick socat e2fsprogs \
+  device-tree-compiler xz-utils >/dev/null 2>&1
+[ -e "$img" ] || xz -dk "$img.xz"
+mkdir -p "$t"
 
 disk="$t/$what.img"
 cp --sparse=always "$img" "$disk"
@@ -26,11 +29,16 @@ console="systemd.journald.forward_to_console=1 systemd.show_status=1"
 
 if [ "$what" = pi ]; then
   for f in kernel8.img initramfs8 bcm2711-rpi-4-b.dtb; do mcopy -n -i "$fat" "::/$system$f" "$t/$f"; done
+  # Bluetooth sits on the serial port that QEMU shows, and hides it from us.
+  for node in $(fdtget -l "$t/bcm2711-rpi-4-b.dtb" /soc | grep '^serial@7e201000'); do
+    fdtput -r "$t/bcm2711-rpi-4-b.dtb" "/soc/$node/bluetooth" || true
+  done
   timeout "${SECONDS_PI:-420}" qemu-system-aarch64 -M raspi4b -kernel "$t/kernel8.img" -initrd "$t/initramfs8" \
-    -dtb "$t/bcm2711-rpi-4-b.dtb" -append "console=ttyAMA0,115200 console=ttyAMA1,115200 $cmdline $console" \
+    -dtb "$t/bcm2711-rpi-4-b.dtb" -append "earlycon=pl011,mmio32,0xfe201000 keep_bootcon ignore_loglevel console=ttyAMA0,115200 $cmdline $console systemd.journald.forward_to_kmsg=1" \
     -drive "file=$disk,if=sd,format=raw" -display none -serial "file:$t/pi.log" -serial "file:$t/pi-2.log" -monitor none || true
   cat "$t/pi-2.log" >>"$t/pi.log"
-  grep -a "stepstream\|StepStream" "$t/pi.log" | tail -n 40
+  grep -a "stepstream\|StepStream" "$t/pi.log" | tail -n 40 || echo "nothing from StepStream's start file"
+  grep -aq "first start: using the rest of the card" "$t/pi.log"
   exit
 fi
 

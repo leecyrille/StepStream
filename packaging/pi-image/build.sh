@@ -151,8 +151,11 @@ let_go
 # For the licences: every package with its source, which Debian and Raspberry Pi keep.
 run dpkg-query -W -f '${Package} ${Version} ${source:Package} ${source:Version} ${Installed-Size}\n' | sort >"$out/packages.txt"
 cp "$out/packages.txt" "$here/card/LICENCES.txt" "$card/licences/"
+echo "== biggest packages, MB"
+sort -k5 -rn "$out/packages.txt" | head -45 | awk '{printf "%d %s, ", $5/1024, $1}'
+echo
 echo "== biggest parts, MB"
-du -xm --max-depth=4 "$root" | sort -rn | head -40
+du -xm --max-depth=4 "$root" | sort -rn | head -12
 # Left out: the start files that are on the card already, and what apt and the install leave behind.
 mksquashfs "$root" "$card/$system/system.img" -comp zstd -Xcompression-level 19 -b 128K \
   -noappend -quiet -no-progress -wildcards \

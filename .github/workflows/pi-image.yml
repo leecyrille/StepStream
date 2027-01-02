@@ -41,24 +41,45 @@ jobs:
             out/packages.txt
           compression-level: 0
           retention-days: 14
-      - name: Start it on QEMU's Raspberry Pi 4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pi-image-test-kernel
+          path: out/test
+          retention-days: 2
+
+  test:
+    needs: image
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [pi, game]
+    name: Start it in QEMU (${{ matrix.what }})
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: StepStream-pi4-image
+          path: out
+      - uses: actions/download-artifact@v4
+        with:
+          name: pi-image-test-kernel
+          path: out/test
+      - name: Start it
         run: |
           docker run --rm --privileged -v "$PWD:/w" -w /w debian:trixie \
-            sh -c 'apt-get update -q >/dev/null && packaging/pi-image/test/boot.sh out pi'
-      - name: Start it up to the game
-        run: |
-          docker run --rm --privileged -v "$PWD:/w" -w /w debian:trixie \
-            sh -c 'apt-get update -q >/dev/null && packaging/pi-image/test/boot.sh out game'
+            sh -c 'apt-get update -q >/dev/null && packaging/pi-image/test/boot.sh out ${{ matrix.what }}'
       - name: What happened
         if: always()
         run: |
           cd out/test || exit 0
           sudo chown -R "$USER" .
-          for f in pi.log first.log second.log game.log; do
-            echo "::group::$f"; tail -c 60000 "$f" | tr -d '\r' || true; echo "::endgroup::"
+          for f in *.log; do
+            echo "::group::$f"; tail -c 90000 "$f" | tr -d '\r' || true; echo "::endgroup::"
           done
           # Small pictures, for reading this log without the artifact.
-          sudo apt-get install -qy imagemagick >/dev/null
+          sudo apt-get install -qy imagemagick >/dev/null 2>&1
           for f in $(ls first-*.jpg | tail -n 1) $(ls second-*.jpg | tail -n 1); do
             convert "$f" -resize 800x -quality 60 small.jpg
             echo "::group::picture $f"; base64 -w 200 small.jpg; echo "::endgroup::"
@@ -66,7 +87,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pi-image-test
+          name: pi-image-test-${{ matrix.what }}
           path: |
             out/test/*.log
             out/test/*.jpg
