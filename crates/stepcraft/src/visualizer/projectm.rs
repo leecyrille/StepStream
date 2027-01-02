@@ -20,14 +20,21 @@ pub const LIB_NAMES: &[&str] = &["libprojectM-4.so", "libprojectM-4.so.4"];
 pub const LIB_ENV: &str = "STEPCRAFT_PROJECTM";
 
 /// Where to look for the library: `$STEPCRAFT_PROJECTM` if set, else each
-/// [`LIB_NAMES`] next to the executable. Returns the first file that exists.
+/// [`LIB_NAMES`] next to the executable, or in a Mac app's `Frameworks`.
+/// Returns the first file that exists.
 pub fn find_library() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os(LIB_ENV) {
         let p = PathBuf::from(p);
         return p.is_file().then_some(p);
     }
     let dir = super::exe_dir()?;
-    LIB_NAMES.iter().map(|n| dir.join(n)).find(|p| p.is_file())
+    let mut dirs = vec![dir.clone()];
+    if cfg!(target_os = "macos") {
+        dirs.push(dir.with_file_name("Frameworks"));
+    }
+    dirs.iter()
+        .flat_map(|d| LIB_NAMES.iter().map(|n| d.join(n)))
+        .find(|p| p.is_file())
 }
 
 /// Whether this projectM draws where it is told to ([`Instance::render_to`]).

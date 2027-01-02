@@ -1,0 +1,139 @@
+# StepStream for the Mac (docs/SPEC.md "macOS"): builds the programs for Apple silicon and Intel,
+# makes one app for both, starts it on real macOS and keeps the disk image as a workflow artifact.
+# Nothing here is published, and release.yml has no Mac build.
+name: macOS
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - crates/**
+      - packaging/macos/**
+      - packaging/projectm/**
+      - Cargo.lock
+      - .github/workflows/macos.yml
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Runs on macOS 11 and newer.
+  MACOSX_DEPLOYMENT_TARGET: "11.0"
+
+jobs:
+  programs:
+    name: Programs (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, runner: macos-15 }
+          - { arch: x86_64, runner: macos-15-intel }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked -p stepcraft -p stepcraft-pack-optimizer -p stepcraft-visualizer
+        env:
+          STEPCRAFT_ONLINE_SERVER: https://stepstreamgame.com
+      - run: cargo build --release --locked -p stepcraft-input --features sdl-bundled --bin stepcraft-input-probe
+      - name: What the programs need
+        run: |
+          mkdir out
+          cd target/release
+          cp stepcraft stepcraft-launcher stepcraft-pack-optimizer stepcraft-visualizer stepcraft-input-probe ../../out/
+          otool -L stepcraft
+          otool -l stepcraft | grep -A4 LC_BUILD_VERSION
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-programs-${{ matrix.arch }}
+          path: out/*
+          retention-days: 3
+
+  tests:
+    name: Tests (Apple silicon)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace --no-fail-fast
+      - if: always()
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+  projectm:
+    name: projectM (both processors)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: packaging/projectm/build.sh macos pm-out
+      - run: lipo -info pm-out/libprojectM-4.dylib && otool -L pm-out/libprojectM-4.dylib
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-projectm
+          path: pm-out/*
+          retention-days: 3
+
+  app:
+    name: App and disk image
+    needs: [programs, projectm]
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: leecyrille/stepstream-songs
+          path: songs-repo
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: parts
+      - name: One program for both processors
+        run: |
+          mkdir bin
+          for f in stepcraft stepcraft-launcher stepcraft-pack-optimizer stepcraft-visualizer; do
+            lipo -create parts/macos-programs-{arm64,x86_64}/$f -output bin/$f
+            chmod +x bin/$f
+          done
+          lipo -info bin/stepcraft
+      - run: scripts/songs.sh songs-repo "$RUNNER_TEMP/songs"
+      - run: packaging/macos/app.sh bin parts/macos-projectm "$RUNNER_TEMP/songs"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StepStream-macos
+          path: dist/StepStream-macos.dmg
+          retention-days: 14
+
+  start:
+    name: Start it (${{ matrix.runner }})
+    needs: app
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-26, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: StepStream-macos
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: macos-programs-*
+          path: parts
+      - run: packaging/macos/test/start.sh StepStream-macos.dmg "$PWD/shots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-shots-${{ matrix.runner }}
+          path: shots
+          retention-days: 7

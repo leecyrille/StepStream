@@ -54,10 +54,7 @@ pub const ICON_ICO: &str = "icons/StepStream.ico";
 /// Candidate directories that may hold shipped fonts, most specific first.
 pub fn font_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
-    if let Some(exe_dir) = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(Path::to_path_buf))
-    {
+    if let Some(exe_dir) = stepcraft_config::assets::program_dir() {
         dirs.push(exe_dir.join("fonts"));
         dirs.push(exe_dir.join("brand").join("fonts"));
         let mut up = exe_dir.parent();
@@ -112,9 +109,7 @@ pub fn find_noteskin(name: &str) -> Option<PathBuf> {
 /// downloads that have them (docs/SPEC.md "Songs in the download"). An updated
 /// copy of a system package has none beside it and uses the package's.
 pub fn included_songs() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    exe.parent()
-        .map(Path::to_path_buf)
+    stepcraft_config::assets::program_dir()
         .into_iter()
         .chain(crate::package::handed_over_from())
         .map(|d| d.join("Songs"))

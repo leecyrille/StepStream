@@ -3228,6 +3228,22 @@ A song's page can open the song in the game: see "Links that open a song".
 Settings > Your data (Unlocked) shows the config folder, opens it in the file manager, and says that
 copying it is a full backup. What an account brings back is in ONLINE.md "Optional, and a backup".
 
+## macOS
+A trial (January 2027): `.github/workflows/macos.yml` builds it on pull requests and keeps it as a
+workflow artifact. Releases, the website and the updater have no Mac build.
+- `packaging/macos/app.sh` makes `StepStream.app` and a disk image, one app for Apple silicon and
+  Intel, macOS 11 and newer. Programs are in `Contents/MacOS`, projectM in `Contents/Frameworks`,
+  everything else (songs too) in `Contents/Resources`: `assets::program_dir`.
+- A double-click starts it Unlocked, like the .deb's menu entry.
+- No paid Apple account (Lee, Jan 2027): it has an ad hoc signature, so macOS blocks a downloaded
+  copy until the player chooses Open Anyway in System Settings. `How to open StepStream.txt` in the
+  disk image says how.
+- Graphics run on Metal, projectM on Apple's OpenGL, sound on CoreAudio.
+- Press times: keys have the system's time. Controllers are read once a frame, so a press is
+  judged up to a frame late: macOS hands a controller's presses only to the thread that opened it,
+  and `backend/poller.rs` isn't that thread.
+- `packaging/macos/test/start.sh` installs and starts it on GitHub's Macs, with a made-up pad.
+
 ## Updates
 The game keeps itself up to date from the GitHub releases of `leecyrille/StepStream`
 on every platform a release zip is built for: Windows x64, Linux x64 and Linux arm64
