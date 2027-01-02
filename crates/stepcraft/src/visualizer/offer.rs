@@ -29,7 +29,12 @@ pub fn costs_path(config_dir: &Path) -> PathBuf {
 }
 
 /// Whether to show the offer for this GPU and largest size.
+///
+/// Never on a Raspberry Pi 4: every preset was timed on one.
 pub fn due(config_dir: &Path, gpu: &str, largest: Res) -> bool {
+    if stepcraft_config::on_small_board() {
+        return false;
+    }
     Measured::load(&costs_path(config_dir), gpu).offer_due(largest)
 }
 

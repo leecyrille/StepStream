@@ -16,9 +16,10 @@ use glow::HasContext;
 use sdl3::sys::video as sv;
 use stepcraft_config::VisualizerPresets;
 
+use super::drm_clock::{Clients, DrmClock};
 use super::presets;
 use super::projectm::{self, Api, GlKind};
-use super::quality::{self, Res};
+use super::quality::{self, Machine, Res};
 
 /// What to measure.
 #[derive(Debug, Clone)]
@@ -94,6 +95,9 @@ struct Gl {
     gl: glow::Context,
     renderer: String,
     drawable: [u32; 2],
+    kind: GlKind,
+    /// The kernel's file about this context's GPU time.
+    kernel_count: Option<PathBuf>,
 }
 
 impl Gl {
@@ -109,6 +113,7 @@ impl Gl {
                 .build()
                 .context("hidden OpenGL window")?
         };
+        let clients = Clients::now();
         // SAFETY: valid window; the context stays current on this thread.
         let context = unsafe {
             let c = sv::SDL_GL_CreateContext(window.raw());
@@ -139,6 +144,8 @@ impl Gl {
             gl,
             renderer,
             drawable: [pw.max(16) as u32, ph.max(16) as u32],
+            kind,
+            kernel_count: Clients::now().new_since(&clients),
         })
     }
 
@@ -160,11 +167,10 @@ impl Drop for Gl {
 
 /// Loads `path` and renders `warmup + frames` frames fed with the synthetic
 /// beat: (load ms, CPU ms per measured frame, GPU ms per measured frame).
-/// Without a `query` the last is the time until the frame was done, CPU and all.
 fn measure(
     gl: &glow::Context,
     pm: &projectm::Instance<'_>,
-    query: Option<glow::Query>,
+    timing: &Timing,
     path: &Path,
     warmup: u32,
     frames: u32,
@@ -183,21 +189,30 @@ fn measure(
         let measured = f >= warmup;
         // SAFETY: plain GL calls; QUERY_RESULT waits for the GPU.
         unsafe {
-            if let Some(q) = query.filter(|_| measured) {
-                gl.begin_query(glow::TIME_ELAPSED, q);
+            let mut before = None;
+            if measured {
+                match timing {
+                    Timing::Query(q) => gl.begin_query(glow::TIME_ELAPSED, *q),
+                    Timing::Kernel(count) => before = count.ms(),
+                    Timing::Wall => {}
+                }
             }
             let started = Instant::now();
             pm.render();
             let c = started.elapsed().as_secs_f64() * 1000.0;
             if measured {
                 cpu.push(c);
-                gpu.push(if let Some(q) = query {
+                if let Timing::Query(q) = timing {
                     gl.end_query(glow::TIME_ELAPSED);
-                    f64::from(gl.get_query_parameter_u32(q, glow::QUERY_RESULT)) / 1.0e6
+                    let ns = gl.get_query_parameter_u32(*q, glow::QUERY_RESULT);
+                    gpu.push(f64::from(ns) / 1.0e6);
                 } else {
                     gl.finish();
-                    started.elapsed().as_secs_f64() * 1000.0
-                });
+                    gpu.push(match (timing, before) {
+                        (Timing::Kernel(count), Some(t)) => count.ms().unwrap_or(t) - t,
+                        _ => started.elapsed().as_secs_f64() * 1000.0,
+                    });
+                }
             } else if f == 0 {
                 gl.finish();
                 load_ms = t.elapsed().as_secs_f64() * 1000.0;
@@ -207,15 +222,32 @@ fn measure(
     (load_ms, cpu, gpu)
 }
 
-/// For timing frames on the GPU; None where OpenGL can't.
-///
-/// # Safety
-/// The context of `gl` is current.
-unsafe fn timer_query(gl: &glow::Context, kind: GlKind) -> Result<Option<glow::Query>> {
-    match kind {
-        // SAFETY: forwarded to the caller.
-        GlKind::Desktop => Ok(Some(unsafe { gl.create_query() }.map_err(|e| anyhow!(e))?)),
-        GlKind::Es => Ok(None),
+/// How a frame's time on the GPU is known.
+enum Timing {
+    Query(glow::Query),
+    /// On OpenGL ES, where drivers may answer queries with 0.
+    Kernel(DrmClock),
+    /// The time until the frame was done, CPU and all.
+    Wall,
+}
+
+impl Timing {
+    fn of(g: &Gl) -> Result<Self> {
+        Ok(match (g.kind, &g.kernel_count) {
+            (GlKind::Desktop, _) => {
+                // SAFETY: the context is current.
+                Timing::Query(unsafe { g.gl.create_query() }.map_err(|e| anyhow!(e))?)
+            }
+            (GlKind::Es, Some(path)) => Timing::Kernel(DrmClock::new(path.clone())),
+            (GlKind::Es, None) => Timing::Wall,
+        })
+    }
+
+    fn free(self, gl: &glow::Context) {
+        if let Timing::Query(q) = self {
+            // SAFETY: plain GL call on the current context.
+            unsafe { gl.delete_query(q) };
+        }
     }
 }
 
@@ -262,6 +294,7 @@ pub fn run(
     );
     let pm =
         projectm::Instance::new(&api, size, 60).ok_or_else(|| anyhow!("projectm_create failed"))?;
+    pm.set_mesh(Machine::this().mesh());
     pm.set_texture_paths(&presets::texture_dirs(&opts.dirs, None));
 
     let mut out = std::io::BufWriter::new(
@@ -272,15 +305,14 @@ pub fn run(
         out,
         "preset,load_ms,cpu_mean_ms,cpu_p95_ms,gpu_mean_ms,gpu_p95_ms,width,height"
     )?;
-    // SAFETY: plain GL call on the current context.
-    let query = unsafe { timer_query(&g.gl, kind) }?;
+    let timing = Timing::of(&g)?;
     let mut t_audio = 0u64;
     let mut rows = Vec::new();
     for (n, p) in list.iter().enumerate() {
         let (load_ms, cpu, gpu) = measure(
             &g.gl,
             &pm,
-            query,
+            &timing,
             &p.path,
             opts.warmup,
             opts.frames,
@@ -311,8 +343,7 @@ pub fn run(
         rows.push(row);
     }
     out.flush()?;
-    // SAFETY: plain GL call.
-    unsafe { query.inspect(|q| g.gl.delete_query(*q)) };
+    timing.free(&g.gl);
     drop(pm);
     Ok(rows)
 }
@@ -323,7 +354,7 @@ pub const CALIBRATION_PRESETS: usize = 24;
 /// The quick benchmark offered on the first run (and from Settings > Display
 /// "Benchmark visualizer"): a spread of presets from cheap to heavy (by the
 /// reference table) at every size from `largest` (the display's) down to
-/// 540p, and how long frames of each size take to copy out. Saves this machine's factors
+/// 540p (270p on a Raspberry Pi 4), and how long frames of each size take to copy out. Saves this machine's factors
 /// (measured / reference) and the measured presets in
 /// `<config>/visualizer-costs.json`, so the quality plan predicts every
 /// preset's cost here. Under a minute on a desktop GPU.
@@ -369,14 +400,14 @@ pub fn calibrate(
     let mut measured = quality::Measured::load(&path, &g.renderer);
     let pm = projectm::Instance::new(&api, g.fit(largest.size()), 60)
         .ok_or_else(|| anyhow!("projectm_create failed"))?;
+    pm.set_mesh(Machine::this().mesh());
     pm.set_texture_paths(&presets::texture_dirs(dirs, None));
-    // SAFETY: plain GL call on the current context.
-    let query = unsafe { timer_query(&g.gl, kind) }?;
+    let timing = Timing::of(&g)?;
     let mut t_audio = 0u64;
     warm_up(&g, &pm, &picks, &mut t_audio);
     // Sizes the hidden window really got (a driver may cap it).
-    let sizes: Vec<Res> = largest
-        .and_smaller()
+    let sizes: Vec<Res> = Machine::this()
+        .sizes(largest)
         .filter(|r| *r >= Res::P1080 || g.fit(r.size()) == r.size())
         .collect();
     let total = sizes.len() * picks.len();
@@ -385,7 +416,7 @@ pub fn calibrate(
     for p in &picks {
         for (k, res) in sizes.iter().enumerate() {
             pm.set_size(g.fit(res.size()));
-            let (_, _, gpu) = measure(&g.gl, &pm, query, &p.path, 10, 30, &mut t_audio);
+            let (_, _, gpu) = measure(&g.gl, &pm, &timing, &p.path, 10, 30, &mut t_audio);
             let ms = mean(&gpu) as f32;
             measured.record(&p.rel, *res, ms);
             if let Some(r) = reference.get(&p.rel.to_lowercase()).filter(|r| **r > 0.05) {
@@ -407,8 +438,7 @@ pub fn calibrate(
             measured.factor.insert(res, r[r.len() / 2]);
         }
     }
-    // SAFETY: plain GL call.
-    unsafe { query.inspect(|q| g.gl.delete_query(*q)) };
+    timing.free(&g.gl);
     drop(pm);
     measured.save(&path);
     log::info!(

@@ -90,6 +90,11 @@ impl DrmClock {
         Some(parse(&std::fs::read_to_string(&self.path).ok()?)?.ns)
     }
 
+    /// All the time so far, ms.
+    pub fn ms(&self) -> Option<f64> {
+        self.ns().map(|ns| ns as f64 / 1.0e6)
+    }
+
     /// Starts over: what is drawn from here on costs something else.
     pub fn reset(&mut self) {
         self.from = None;

@@ -109,7 +109,7 @@ impl Want {
                 picks: None,
                 cue: None,
                 next: None,
-                budget_share: quality::BUDGET_SHARE,
+                budget_share: quality::Machine::this().budget_share(),
             },
             cued: false,
             song_presets: Arc::default(),

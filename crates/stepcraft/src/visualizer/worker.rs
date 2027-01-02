@@ -193,7 +193,7 @@ pub(super) fn reference_costs() -> std::collections::HashMap<String, f32> {
         .into_iter()
         .map(|d| d.join("visualizer").join("preset-costs.csv"))
         .find(|p| p.is_file())
-        .map(|p| quality::read_reference(&p))
+        .map(|p| quality::read_reference(&p, quality::Machine::this()))
         .unwrap_or_default()
 }
 
@@ -551,11 +551,10 @@ fn run_inner(
     let mut size = fit(Res::P540);
 
     let fps = trial.fps.unwrap_or(FPS);
+    let machine = quality::Machine::this();
     let pm = projectm::Instance::new(&api, size, fps as i32)
         .ok_or_else(|| "projectm_create failed".to_string())?;
-    if let Some(mesh) = trial.mesh {
-        pm.set_mesh(mesh);
-    }
+    pm.set_mesh(trial.mesh.unwrap_or(machine.mesh()));
     if trial != Trial::default() {
         log::info!("visualizer: trying {trial:?}");
     }
@@ -565,6 +564,7 @@ fn run_inner(
     let costs_path = config.data_dir.join("visualizer-costs.json");
     let mut measured = Measured::load(&costs_path, &renderer);
     let mut model = CostModel {
+        machine,
         reference: reference_costs(),
         ..CostModel::default()
     };
@@ -595,6 +595,8 @@ fn run_inner(
     // the ones that rotate, if it isn't one of them).
     let mut cue: Option<(String, Option<usize>)> = None;
     let mut cue_showing = false;
+    // Songs' presets this machine is too slow for.
+    let mut left_out = std::collections::HashSet::new();
     // The song whose own pictures projectM can find.
     let mut song_folder: Option<PathBuf> = None;
     // Frames read of a preset loaded before its beat.
@@ -621,6 +623,8 @@ fn run_inner(
     let mut pcm = Vec::with_capacity(stepcraft_audio::PCM_RING);
     let mut pace = Pace::new(Duration::from_secs_f64(1.0 / f64::from(fps)));
     let mut was_active = false;
+    // Two presets are drawn until then, one turning into the other.
+    let mut blends_until = Instant::now();
     let mut asleep: Option<Instant> = None;
     let mut resting = false;
     // When to have the driver let go of what was given back.
@@ -644,6 +648,7 @@ fn run_inner(
                         || c.plan_inputs() != config.plan_inputs()
                     {
                         rescan = true;
+                        left_out.clear();
                     } else if c.preset_seconds != config.preset_seconds {
                         next_switch = Instant::now()
                             + Duration::from_secs(u64::from(c.preset_seconds.max(1)));
@@ -751,7 +756,9 @@ fn run_inner(
         // is nothing else to show until then.
         let waiting = config.cue.is_none() && empty_since.is_some();
         let asked = if waiting { &config.next } else { &config.cue };
-        let asked = asked.as_ref().filter(|_| config.lock.is_none());
+        let asked = asked
+            .as_ref()
+            .filter(|name| config.lock.is_none() && !left_out.contains(*name));
         if cue.as_ref().map(|(name, _)| name) != asked {
             cue = asked.map(|name| {
                 let at = presets::named(name, &installed, &shipped).map(|p| {
@@ -846,6 +853,18 @@ fn run_inner(
         }
         // A locked preset (the standalone visualizer's menu) stays up, and so
         // does the song's.
+        // On a small board one that would hold up the game stays out of even
+        // its own song.
+        if let Some((name, Some(i))) = &cue {
+            if machine == quality::Machine::SmallBoard
+                && config.heavy != stepcraft_config::HeavyPresets::Keep
+                && treatment_of(&plan, *i) == Treatment::Skip
+            {
+                log::info!("visualizer: the song's preset {name:?} is too heavy here");
+                left_out.insert(name.clone());
+                cue = None;
+            }
+        }
         let cued = cue.as_ref().and_then(|(_, at)| *at);
         let held = match config.lock.as_deref() {
             Some(want) => list.iter().position(|p| p.rel == want),
@@ -865,7 +884,11 @@ fn run_inner(
                 song_folder = folder;
                 pm.set_texture_paths(&presets::texture_dirs(&config.dirs, song_folder.as_deref()));
             }
-            pm.load_preset(&list[i].path, showing && was_active && !waiting);
+            let blends = showing && was_active && !waiting;
+            pm.load_preset(&list[i].path, blends);
+            if blends {
+                blends_until = Instant::now() + Duration::from_secs_f64(CUE_BLEND_S);
+            }
             log::debug!(
                 "visualizer: the song's preset {} (loaded in {} ms{})",
                 list[i].rel,
@@ -923,6 +946,9 @@ fn run_inner(
                     }
                     sampling = Sampling::default();
                     pm.load_preset(&list[i].path, showing && was_active);
+                    if showing && was_active {
+                        blends_until = Instant::now() + Duration::from_secs_f64(BLEND_S);
+                    }
                     current = Some(i);
                     showing = true;
                     shared.set_in_songs(presets::InSongs::USUAL);
@@ -983,6 +1009,9 @@ fn run_inner(
             // Smaller, and every other frame (30 fps).
             Treatment::Lite | Treatment::Skip => (plan_res.smaller(), true),
         };
+        // Two presets in one frame are too much for a small board at 60.
+        let blending = Instant::now() < blends_until;
+        let half_rate = half_rate || blending && machine == quality::Machine::SmallBoard;
         let want_size = fit(res);
         if want_size != size {
             size = want_size;
@@ -1017,7 +1046,11 @@ fn run_inner(
             t.collect(&gl, &mut samples);
         }
         if let (Some(d), Some(i), false) = (drm.as_mut(), current, measured_all) {
-            d.frame(i, &mut samples);
+            if blending {
+                d.reset(); // the time of both
+            } else {
+                d.frame(i, &mut samples);
+            }
         }
         if timer.is_some() || drm.is_some() {
             for &(p, ms) in &samples {
