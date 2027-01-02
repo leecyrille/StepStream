@@ -3,13 +3,15 @@
 //! baked on worker threads and installed into the renderer when ready.
 //!
 //! Screens ask [`Skins::resolve`] for the render skin of a name; until a
-//! textured skin is baked (about a second) the flat skin stands in, and a
-//! skin that fails to load falls back to Cyber (the error is logged and
-//! shown in Settings > Theme).
+//! textured skin is baked (about a second, several on a slow chip) the flat
+//! skin stands in, and a skin that fails to load falls back to Cyber (the
+//! error is logged and shown in Settings > Theme). A song doesn't start before
+//! its skins are there ([`Skins::loading`]).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::thread::JoinHandle;
+use std::time::Instant;
 
 use stepcraft_config::assets;
 use stepcraft_config::ConfigStore;
@@ -72,6 +74,16 @@ impl Skins {
         }
     }
 
+    /// Whether flat arrows would stand in for this skin now, and its own come
+    /// in a moment: a song waits for them.
+    pub fn loading(&self, name: &str) -> bool {
+        match self.status(name) {
+            SkinStatus::Loading => true,
+            SkinStatus::Failed(_) => self.status(assets::DEFAULT_SKIN) == SkinStatus::Loading,
+            _ => false,
+        }
+    }
+
     /// Status for menus.
     pub fn status(&self, name: &str) -> SkinStatus {
         if procedural(name).is_some() {
@@ -107,7 +119,12 @@ impl Skins {
             let mut roots: Vec<PathBuf> = assets::skin_roots(&dir, &extra);
             roots.extend(bundled.clone());
             let last = bundled.map(|b| b.join(assets::DEFAULT_SKIN));
-            let load = |tile| SkinImages::load(&path, &roots, last.as_deref(), tile);
+            let started = Instant::now();
+            let load = |tile| {
+                let baked = SkinImages::load(&path, &roots, last.as_deref(), tile);
+                log::info!("note skin {name}: baked in {:?}", started.elapsed());
+                baked
+            };
             // A skin whose parts are too big at the finer size still loads.
             load(tile).or_else(|e| {
                 if tile > skin::TILE {
@@ -202,5 +219,31 @@ impl Skins {
         if let Some(Entry::Ready(id, _)) = self.entries.remove(&name.to_ascii_lowercase()) {
             renderer.free_skin(id);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_song_waits_for_a_skin_that_is_being_baked() {
+        let mut skins = Skins::default();
+        let baking = || Entry::Baking(std::thread::spawn(|| Err("never used".into())));
+        // Nobody asked for it, or no baking needed: nothing to wait for.
+        assert!(!skins.loading("cyber"));
+        assert!(!skins.loading("flat"));
+        skins.entries.insert("cyber".into(), baking());
+        assert!(skins.loading("Cyber"));
+        // One that failed is drawn as Cyber, which is still on its way.
+        skins
+            .entries
+            .insert("broken".into(), Entry::Failed("no".into()));
+        assert!(skins.loading("broken"));
+        skins
+            .entries
+            .insert("cyber".into(), Entry::Failed("no".into()));
+        assert!(!skins.loading("broken"));
+        assert!(!skins.loading("cyber"));
     }
 }

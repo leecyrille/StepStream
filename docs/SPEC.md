@@ -842,6 +842,8 @@ with hex entry, plus reset to defaults.
 skin found in the skin folders (below). `noteskin_p2` .. `noteskin_p4` give players
 2-4 their own skin (unset = player 1's). Names are checked when set (case-insensitive,
 stored as the folder's spelling). All colour arrows by rhythm quantization.
+Skins are drawn into pictures after the start (half a second on a PC, longer on a slow chip). A
+song stays on "Loading..." until its players' skins are ready; menus show flat arrows meanwhile.
 
 **Cyber** is LightningXCE's Cyber note skin from ITGmania (commit 9737482f), bundled
 unchanged in `assets/noteskins/cyber/` with `CREDITS.md`; see `NOTICE`. ITGmania's
