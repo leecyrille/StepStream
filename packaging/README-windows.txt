@@ -37,8 +37,8 @@ Settings > Updates turns it into "Tell me only" or "Off" at any time.
 
 Optional extras
 ---------------
-- Visualizer: the game offers to download its Milkdrop animations (32 MB) the
-  first time it starts; later it's in Settings > Display. Your own (.milk) go in
+- Visualizer: the game downloads its Milkdrop animations by itself (32 MB) the
+  first time it starts. Your own (.milk) go in
   %APPDATA%\STEPcraft\config\Visualizer.
   projectM-4.dll in this folder runs them; delete it to use the built-in
   visualizer instead (updates won't bring it back).
