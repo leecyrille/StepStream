@@ -883,8 +883,10 @@ impl Ctx {
         }
         self.memory_checked = true;
         let total = crate::memory::total_mb();
-        log::info!("memory: {total:?} MB");
-        self.memory_offer = crate::memory::due(&self.store, total, crate::video::can_play())
+        let available = crate::memory::available_at_start();
+        log::info!("memory: {total:?} MB, {available:?} available at the start");
+        let can_play = crate::video::can_play();
+        self.memory_offer = crate::memory::due(&self.store, total, available, can_play)
             .map(|gb| MemoryOffer { gb, focus: 0 });
     }
 
@@ -1922,7 +1924,11 @@ pub fn run(args: PlayArgs) -> Result<()> {
     ctx.ui_sounds.preload(&ctx.audio);
     ctx.footer = footer;
     ctx.visualizer = crate::visualizer::Visualizer::new(Some(video.clone()));
-    if !crate::memory::fits_milkdrop(crate::memory::total_mb()) {
+    let (total, available) = (
+        crate::memory::total_mb(),
+        crate::memory::available_at_start(),
+    );
+    if !crate::memory::fits_milkdrop(total, available) {
         ctx.visualizer.no_room();
     }
     if !no_offer {
