@@ -272,8 +272,11 @@ dropped 0, 0 and 1 in three tries. For those we stopped the game from turning a 
 
 StepStream is on its default settings. For StepMania, ITGmania and OutFox we picked the fastest settings and set the Pi's CPU to
 full performance, because that makes them faster. It is a Pi with 4 GB,
-limited to 1 GB, with Batocera's menu open and no swap. Only for the visualizer, StepStream closes the menu while you play.
+limited to 1 GB, without swap.
 OutFox ran out of memory before a song with 1 GB, so its results are with 2 GB. At 1920x1080 it ran out with 2 GB too.
+
+With 1 GB, StepStream closes Batocera's menu by itself while you play, and opens it again when you quit. Without that, the
+visualizer runs out of memory. Everything else here, also the other games, ran with the menu open.
 
 [stepstreamgame.com/benchmarks](https://stepstreamgame.com/benchmarks) has the settings we used and results from two PCs.
 
@@ -319,7 +322,7 @@ On December 29 and 30, 2026:
 - **Visualizer:** projectM (MilkDrop) with the Cream of the Crop presets, on January 2, 2027: three runs.
   The game draws it at 640x360 on a Pi and stretches it, so that the arrows stay fast. With 1 GB there
   isn't enough memory for it beside Batocera's menu (all five runs at 1920x1080 and three of five at 1280x720 ran out), so
-  StepStream closes the menu while you play and opens it again afterwards. The other 1 GB results are with the menu open.
+  StepStream closes the menu. We haven't tried the other games with the menu closed, which might help them too.
   With the presets installed, StepStream also takes more RAM with a picture: 245 MB at 1920x1080 with 4 GB.
 - **RAM:** how much less memory was free during the song than before the game started, with graphics and everything the game
   starts to play a video.
