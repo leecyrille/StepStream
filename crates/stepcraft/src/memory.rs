@@ -145,24 +145,46 @@ const LITTLE_MB: u64 = if cfg!(windows) { 2560 } else { 1536 };
 /// hasn't been measured, so there one with 2 GB is asked.
 const ASK_MB: u64 = if cfg!(windows) { 2560 } else { 800 };
 
-/// What projectM (MilkDrop) needs on a computer with little memory, MB free
-/// as the game starts, counted like [`free_mb`]. Measured on a Raspberry Pi 4
-/// limited to 1 GB (January 2027): beside Batocera's menu there are at most
-/// 300, and songs ran out. Without the menu, and with 128 MB for the display,
-/// there were 530, and songs at 1080p took at most 340 of them.
-const MILKDROP_MB: u64 = 400;
-
-/// Whether projectM (MilkDrop) fits beside a song, from the memory of the
-/// computer and what was free as the game started, both in MB. Not measured on
-/// Windows.
-pub fn fits_milkdrop(total_mb: Option<u64>, start_mb: Option<u64>) -> bool {
-    cfg!(windows) || !is_little(total_mb) || start_mb.is_some_and(|mb| mb >= MILKDROP_MB)
+/// What was free as the game started, in MB.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AtStart {
+    /// For programs, as Linux counts it.
+    pub programs: u64,
+    /// For the graphics driver, counted like [`free_mb`].
+    pub graphics: u64,
 }
 
-/// What was free as the game started, MB. Nothing on Windows.
-pub fn free_at_start() -> Option<u64> {
-    static MB: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
-    *MB.get_or_init(free_mb)
+/// What projectM (MilkDrop) needs on a computer with little memory. Measured
+/// on a Raspberry Pi 4 limited to 1 GB (January 2027): beside Batocera's menu
+/// programs can have 300 MB and songs ran out. Without it they can have 620,
+/// and the graphics driver 300 to 530 of them: songs at 1080p took 300, half
+/// of it for graphics. An imitation with 600 and 120 ran out too.
+const MILKDROP_MB: AtStart = AtStart {
+    programs: 450,
+    graphics: 250,
+};
+
+/// Whether projectM (MilkDrop) fits beside a song, from the memory of the
+/// computer in MB and what was free as the game started. Not measured on
+/// Windows.
+pub fn fits_milkdrop(total_mb: Option<u64>, start: Option<AtStart>) -> bool {
+    let need = MILKDROP_MB;
+    cfg!(windows)
+        || !is_little(total_mb)
+        || start.is_some_and(|s| s.programs >= need.programs && s.graphics >= need.graphics)
+}
+
+/// What was free as the game started. Nothing on Windows.
+pub fn free_at_start() -> Option<AtStart> {
+    static START: std::sync::OnceLock<Option<AtStart>> = std::sync::OnceLock::new();
+    *START.get_or_init(|| parse_start(&std::fs::read_to_string("/proc/meminfo").ok()?))
+}
+
+fn parse_start(meminfo: &str) -> Option<AtStart> {
+    Some(AtStart {
+        programs: meminfo_kb(meminfo, "MemAvailable:")? / 1024,
+        graphics: parse_free(meminfo)?,
+    })
 }
 
 /// Where the answer is kept, in the config folder.
@@ -194,14 +216,14 @@ fn sold_gb(mb: u64) -> u64 {
 pub fn due(
     store: &ConfigStore,
     total_mb: Option<u64>,
-    start_mb: Option<u64>,
+    start: Option<AtStart>,
     can_play_videos: bool,
 ) -> Option<u64> {
     let mb = total_mb.filter(|mb| *mb > 0 && *mb < ASK_MB)?;
     let videos = store.settings().video.song_background != SongBackground::VisualizerOnly
         && store.machine().video.quality == Quality::High
         && can_play_videos;
-    if !videos || !fits_milkdrop(total_mb, start_mb) {
+    if !videos || !fits_milkdrop(total_mb, start) {
         return None;
     }
     let gb = sold_gb(mb);
@@ -340,14 +362,15 @@ fn free_mb() -> Option<u64> {
 /// What programs and the graphics driver can still get. Memory kept for the
 /// display (CMA, half of a 1 GB Raspberry Pi) counts as free there, but a
 /// graphics driver can't have it.
-#[cfg_attr(windows, allow(dead_code))]
 fn parse_free(text: &str) -> Option<u64> {
-    let kb = |name: &str| -> Option<u64> {
-        let rest = text.lines().find_map(|l| l.strip_prefix(name))?;
-        rest.split_whitespace().next()?.parse().ok()
-    };
-    let free = kb("MemAvailable:")?;
-    Some(free.saturating_sub(kb("CmaFree:").unwrap_or(0)) / 1024)
+    let free = meminfo_kb(text, "MemAvailable:")?;
+    Some(free.saturating_sub(meminfo_kb(text, "CmaFree:").unwrap_or(0)) / 1024)
+}
+
+/// One line of `/proc/meminfo`, in kB.
+fn meminfo_kb(text: &str, name: &str) -> Option<u64> {
+    let rest = text.lines().find_map(|l| l.strip_prefix(name))?;
+    rest.split_whitespace().next()?.parse().ok()
 }
 
 /// This computer's memory in MB.
@@ -477,16 +500,27 @@ Anonymous:             0 kB
 
     #[test]
     fn milkdrop_needs_room_as_the_game_starts() {
+        let fits = |programs, graphics| {
+            let start = AtStart { programs, graphics };
+            fits_milkdrop(Some(906), Some(start))
+        };
         // A Raspberry Pi with 1 GB: beside Batocera's menu, without it, and
-        // without it where most of what is free is kept for the display.
-        assert_eq!(fits_milkdrop(Some(906), Some(305)), cfg!(windows));
-        assert!(fits_milkdrop(Some(906), Some(532)));
-        assert_eq!(fits_milkdrop(Some(906), Some(118)), cfg!(windows));
+        // where the graphics driver gets little of what is free.
+        assert_eq!(fits(306, 290), cfg!(windows));
+        assert!(fits(607, 444));
+        assert!(fits(621, 303));
+        assert_eq!(fits(598, 118), cfg!(windows));
         assert_eq!(fits_milkdrop(Some(906), None), cfg!(windows));
-        assert!(fits_milkdrop(Some(1900), Some(300)));
+        assert!(fits_milkdrop(Some(1900), None));
         assert!(fits_milkdrop(None, None));
+        let pi = "MemTotal: 927916 kB\nMemAvailable: 622516 kB\nCmaFree: 167508 kB\n";
+        let start = AtStart {
+            programs: 607,
+            graphics: 444,
+        };
+        assert_eq!(parse_start(pi), Some(start));
         #[cfg(target_os = "linux")]
-        assert!(free_at_start().is_some_and(|mb| mb > 0));
+        assert!(free_at_start().is_some_and(|s| s.programs > 0));
     }
 
     #[test]
