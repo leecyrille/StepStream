@@ -55,9 +55,11 @@ pub enum Shape {
     Circle,
     /// Soft glow falloff: a quarter, full at the top-left texel, fading to
     /// nothing right and down (product of two smooth 1D ramps). Corners
-    /// and, sampled along an edge, the sides of [`Frame::soft_rect`].
+    /// and, sampled along an edge, the sides of [`Frame::soft_rect`]
+    /// and all of [`Frame::fade_rect`].
     ///
     /// [`Frame::soft_rect`]: crate::Frame::soft_rect
+    /// [`Frame::fade_rect`]: crate::Frame::fade_rect
     Glow,
     /// A bomb at one of its [`bomb::LEVELS`] of glow, the same in every skin.
     Bomb(u8),
