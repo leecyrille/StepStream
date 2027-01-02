@@ -5,7 +5,8 @@
 #                                                 graphics and no USB there, so this ends before the game.
 #   packaging/pi-image/test/boot.sh out/ game     the same card with Debian's kernel on QEMU's own computer with
 #                                                 1 GB: up to the game's picture, a USB stick with a song, then
-#                                                 the power goes out and it starts again.
+#                                                 the power goes out, it starts again, and the power button
+#                                                 switches it off.
 #
 # With out/made.img.gz, a card that the card maker wrote in Windows (card-maker.ps1), game starts that one.
 # Writes out/test/*.log and *.jpg. Slow: everything is emulated.
@@ -101,12 +102,18 @@ sleep 10
 kill -9 "$pid"
 wait "$pid" 2>/dev/null || true
 boot second "${SECONDS_AGAIN:-180}"
-kill -9 "$pid"
+# The power button. QEMU's computer has one that reaches Linux as the Pi's does (gpio-keys).
+echo system_powerdown | socat - "unix-connect:$t/monitor" >/dev/null
+off=0
+while kill -0 "$pid" 2>/dev/null && [ "$off" -lt 90 ]; do sleep 1; off=$((off + 1)); done
+echo "after the power button: $off s (90: it never went off)"
+kill -9 "$pid" 2>/dev/null || true
 wait "$pid" 2>/dev/null || true
 
 # What is on the card now.
 start=$(sfdisk -d "$disk" | sed -n 's/.*img2 : start= *\([0-9]*\).*/\1/p')
 dd if="$disk" of="$t/data.img" bs=512 skip="$start" conv=sparse status=none
+dumpe2fs -h "$t/data.img" 2>/dev/null | grep -E "^Filesystem (features|state)" | tee "$t/state.txt"
 e2fsck -fp "$t/data.img" || echo "e2fsck: $? (1: it put things right)"
 on_card() { debugfs -R "cat $1" "$t/data.img" 2>/dev/null; }
 on_card /stepstream/logs/stepcraft.log >"$t/game.log"
@@ -118,6 +125,8 @@ made() { grep -ac "making the part for songs" "$t/$1.log"; }
 check "the first start makes the part for songs and scores" '[ "$(made first)" -ge 1 ]'
 check "the second start leaves it alone" '[ "$(made second)" = 0 ]'
 check "what came over the network before the power cut is still there" '[ "$(on_card /stepstream/Songs/hello.txt)" = "from the network" ]'
+check "the power button switches it off" '[ "$off" -lt 90 ]'
+check "switched off that way, the card is closed properly" '! grep -q needs_recovery "$t/state.txt"'
 check "the card has a number of its own" '[ "$(on_card /system/machine-id | wc -c)" -ge 32 ]'
 check "the game draws" 'grep -q "first frame" "$t/game.log"'
 check "the game has sound" '! grep -q "no audio device" "$t/game.log"'

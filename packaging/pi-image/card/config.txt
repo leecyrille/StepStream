@@ -17,3 +17,8 @@ max_framebuffers=2
 gpu_mem=16
 
 dtparam=audio=on
+
+# A power button between pins 5 (GPIO 3) and 6 (ground): a press switches the Pi off
+# properly, the next one switches it on again. Put a # before the line if something
+# else is connected to pin 5, such as a board for joysticks.
+dtoverlay=gpio-shutdown,gpio_pin=3

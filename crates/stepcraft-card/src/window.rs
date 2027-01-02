@@ -535,6 +535,10 @@ impl Window {
             State::Done => {
                 ui.label(bold("The card is ready", 20.0).color(GOOD));
                 ui.label("Take it out, put it in the Raspberry Pi 4 and switch on. The first start takes a little longer.");
+                ui.add_space(8.0);
+                ui.label(bold("Power button, if you want one", 15.0));
+                ui.label("Connect a push button to pins 5 and 6 of the Pi, the third pair from the end away from the USB sockets. It switches the Pi off and on again.");
+                ui.add_space(8.0);
                 if ui.button("Make another card").clicked() {
                     next = Some(State::Ready);
                 }

@@ -107,7 +107,8 @@ echo "kernel $kernel"
 grep -E 'CONFIG_(SQUASHFS|SQUASHFS_ZSTD|OVERLAY_FS|BLK_DEV_LOOP|VFAT_FS|EXT4_FS|SMB_SERVER|ZRAM|EXFAT_FS|NTFS3_FS|CIFS|DRM_VKMS|VIRTIO_BLK|DRM_VIRTIO_GPU)=' \
   "$root/boot/config-$kernel" || true
 # What the network share and USB sticks load while the system runs has to be there.
-for m in ksmbd cmac hmac ecb ccm gcm exfat ntfs3 cifs zram; do
+# The same for the power button and the controllers that aren't plain USB ones.
+for m in ksmbd cmac hmac ecb ccm gcm exfat ntfs3 cifs zram gpio_keys xpad hid_playstation hid_sony hid_nintendo; do
   run modprobe -S "$kernel" --show-depends "$m" >/dev/null || { echo "the Pi's kernel has no $m"; exit 1; }
 done
 sed -i 's/^MODULES=.*/MODULES=list/; s/^COMPRESS=.*/COMPRESS=zstd/; s/^BUSYBOX=.*/BUSYBOX=y/' "$root/etc/initramfs-tools/initramfs.conf"
@@ -122,6 +123,8 @@ cp "$dtbs"/broadcom/bcm2711-*.dtb "$card/$system/"
 # The README tells the firmware that the overlays belong to this system.
 cp "$dtbs"/overlays/README "$dtbs"/overlays/overlay_map.dtb "$dtbs"/overlays/vc4-kms-v3d*.dtbo \
   "$dtbs"/overlays/dwc2.dtbo "$dtbs"/overlays/disable-*.dtbo "$dtbs"/overlays/gpio-*.dtbo "$card/$system/overlays/"
+echo "== what Raspberry Pi says about the power button (card/config.txt)"
+sed -n '/^Name: *gpio-shutdown$/,/^Name: *h/p' "$dtbs/overlays/README"
 fw="$root/usr/lib/raspi-firmware"
 cp "$fw"/start4.elf "$fw"/start4cd.elf "$fw"/fixup4.dat "$fw"/fixup4cd.dat "$card/"
 cp "$root/usr/share/doc/raspi-firmware/copyright" "$card/licences/raspberry-pi-firmware.txt"
@@ -146,7 +149,7 @@ if [ "${TEST_KERNEL:-1}" = 1 ]; then
   # second line is what the network share signs and encrypts with.
   printf '%s\n' virtio_blk virtio_pci virtio_mmio virtio_net virtio_gpu virtio_input hid_generic usbhid \
     xhci_pci usb_storage uas sd_mod evdev snd_hda_intel snd_hda_codec_generic zram exfat ksmbd \
-    cmac hmac md5 sha256_generic sha512_generic aes_generic ecb ctr gcm ccm \
+    cmac hmac md5 sha256_generic sha512_generic aes_generic ecb ctr gcm ccm gpio_pl061 gpio_keys \
     >>"$copy/etc/initramfs-tools/modules"
   chroot "$copy" apt-get update -q
   chroot "$copy" apt-get install -qy --no-install-recommends linux-image-arm64

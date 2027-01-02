@@ -20,6 +20,8 @@ StandardError=journal
 LimitMEMLOCK=infinity
 LimitRTPRIO=95
 Restart=always
+# The power button shouldn't have to wait for it.
+TimeoutStopSec=5
 RestartSec=1
 
 [Install]

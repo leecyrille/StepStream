@@ -29,6 +29,9 @@ display=auto
 # (or \\stepstream.local\songs) with the user name "stepstream". Empty = not shared.
 share_password=
 
+# ---- Power button ----
+# Nothing to set. A push button between pins 5 and 6 of the Pi switches it off and on.
+
 # ---- For testing ----
 # A password here lets you log in over SSH as root. Empty = no SSH.
 ssh_password=
