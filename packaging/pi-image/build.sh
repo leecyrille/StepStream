@@ -47,7 +47,9 @@ packages=(
   linux-image-rpi-v8 raspi-firmware
   # network
   iproute2 wpasupplicant iw rfkill wireless-regdb firmware-brcm80211 ca-certificates curl
-  cifs-utils ksmbd-tools dropbear-bin libnss-resolve
+  cifs-utils smbclient ksmbd-tools dropbear-bin libnss-resolve
+  # controllers: Bluetooth, and what unpacks the firmware of Microsoft's dongle
+  bluez bluez-firmware firmware-realtek cabextract
   # picture and sound
   cage wlr-randr mesa-vulkan-drivers libvulkan1 libgl1-mesa-dri libegl1 libegl-mesa0 libgles2 libgl1
   libgbm1 xkb-data libasound2t64 alsa-utils ffmpeg
@@ -101,8 +103,37 @@ for unit in getty@tty1.service wpa_supplicant.service ksmbd.service systemd-netw
   ln -sf /dev/null "$root/etc/systemd/system/$unit"
 done
 
-# ---- the start files -------------------------------------------------------------
+# ---- controller drivers that Linux doesn't bring ---------------------------------------
+# From Debian's packages of them, built here for the Pi's kernel (docs/PI-IMAGE.md, "Controllers"):
+# xone for Microsoft's wireless dongle, xpadneo for Xbox controllers over Bluetooth.
+dev="$work/dev"
+let_go
+cp -a "$root" "$dev"
+for d in proc dev sys; do mount_in "$dev" $d; done
+rm "$dev/etc/resolv.conf"
+cp /etc/resolv.conf "$dev/etc/"
+forky="[signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] http://deb.debian.org/debian forky main"
+printf 'deb %s\ndeb-src %s\n' "$forky" "$forky" >"$dev/etc/apt/sources.list.d/forky.list"
+printf 'Package: *\nPin: release n=forky\nPin-Priority: 1\n' >"$dev/etc/apt/preferences.d/forky"
 kernel=$(basename "$(ls -d "$root"/lib/modules/*-v8)")
+chroot "$dev" apt-get update -q
+chroot "$dev" apt-get install -qy --no-install-recommends "linux-headers-$kernel" make >/dev/null
+mkdir "$dev/opt/drivers"
+chroot "$dev" sh -c 'cd /opt/drivers && apt-get -q download xone-dkms/forky xpadneo-dkms/forky && for p in *.deb; do dpkg-deb -x "$p" .; done; ls *.deb'
+for src in "$dev"/opt/drivers/usr/src/*; do
+  echo "== building ${src##*/}"
+  chroot "$dev" make -s -C "/lib/modules/$kernel/build" "M=/opt/drivers/usr/src/${src##*/}" -j "$(nproc)" modules
+done
+mkdir -p "$root/lib/modules/$kernel/updates"
+find "$dev/opt/drivers" -name '*.ko' -exec cp -v {} "$root/lib/modules/$kernel/updates/" \;
+cat "$dev"/opt/drivers/usr/lib/modprobe.d/* "$dev"/opt/drivers/etc/modprobe.d/* 2>/dev/null || true
+for m in "$root/lib/modules/$kernel/updates"/*.ko; do echo "$m"; modinfo -F firmware "$m"; modinfo -F alias "$m"; done
+chroot "$dev" sh -c 'cd /opt && apt-get -q source --download-only xone-dkms && tar xf xone*.orig.tar.* && cat xone-*/install/firmware.sh xone-*/README.md' || true
+chroot "$dev" sh -c 'cd /opt && apt-get -q download bluez-test-tools && dpkg-deb -c bluez-test-tools*.deb; apt-cache policy bluez-firmware bluez firmware-realtek pi-bluetooth cabextract smbclient; apt-get install -s --no-install-recommends bluez bluez-firmware firmware-realtek cabextract smbclient | grep ^Inst; apt-cache show bluez bluez-firmware firmware-realtek smbclient cabextract | grep -E "^(Package|Installed-Size|Depends)"' || true
+let_go
+for d in proc dev sys; do mount_in "$root" $d; done
+
+# ---- the start files -------------------------------------------------------------
 echo "kernel $kernel"
 grep -E 'CONFIG_(SQUASHFS|SQUASHFS_ZSTD|OVERLAY_FS|BLK_DEV_LOOP|VFAT_FS|EXT4_FS|SMB_SERVER|ZRAM|EXFAT_FS|NTFS3_FS|CIFS|DRM_VKMS|VIRTIO_BLK|DRM_VIRTIO_GPU)=' \
   "$root/boot/config-$kernel" || true
@@ -149,7 +180,7 @@ if [ "${TEST_KERNEL:-1}" = 1 ]; then
   # second line is what the network share signs and encrypts with.
   printf '%s\n' virtio_blk virtio_pci virtio_mmio virtio_net virtio_gpu virtio_input hid_generic usbhid \
     xhci_pci usb_storage uas sd_mod evdev snd_hda_intel snd_hda_codec_generic zram exfat ksmbd \
-    cmac hmac md5 sha256_generic sha512_generic aes_generic ecb ctr gcm ccm gpio_pl061 gpio_keys \
+    cmac hmac md5 sha256_generic sha512_generic aes_generic ecb ctr gcm ccm cifs nls_utf8 gpio_pl061 gpio_keys \
     >>"$copy/etc/initramfs-tools/modules"
   chroot "$copy" apt-get update -q
   chroot "$copy" apt-get install -qy --no-install-recommends linux-image-arm64

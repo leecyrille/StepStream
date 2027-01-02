@@ -18,7 +18,7 @@ img="$out/StepStream-pi4.img"
 fat="$img@@4M"
 export MTOOLS_SKIP_CHECK=1
 apt-get install -qy --no-install-recommends qemu-system-arm qemu-efi-aarch64 mtools dosfstools fdisk imagemagick socat e2fsprogs \
-  device-tree-compiler xz-utils smbclient >/dev/null 2>&1
+  device-tree-compiler xz-utils smbclient samba sshpass openssh-client >/dev/null 2>&1
 [ -e "$img" ] || xz -dk "$img.xz"
 mkdir -p "$t"
 
@@ -69,11 +69,38 @@ if [ ! -e "$made" ]; then
   mcopy -o -i "$disk@@4M" "$t/stepstream.txt" ::/stepstream.txt
 fi
 
+# A computer with a shared song folder, as in a house with a NAS: one part for everybody, one with a password.
+nas=/srv/nas 
+mkdir -p "$nas/open/From The NAS" "$nas/locked/Packs/Locked Up"
+cp -r "$song" "$nas/open/From The NAS/Over The Net"
+sed -i 's/Plugged In/Over The Net/' "$nas/open/From The NAS/Over The Net/plugged-in.sm"
+chmod -R a+rX "$t" "$nas"
+systemctl stop smbd nmbd 2>/dev/null || true
+id dancer >/dev/null 2>&1 || useradd -M dancer
+printf 'let me in\nlet me in\n' | smbpasswd -s -a dancer
+cat >"$t/smb.conf" <<S
+[global]
+  map to guest = bad user
+  guest account = nobody
+  log file = $t/samba.log
+[songs]
+  path = $nas/open
+  guest ok = yes
+  read only = yes
+[locked]
+  path = $nas/locked
+  valid users = dancer
+  read only = yes
+S
+smbd -D -s "$t/smb.conf"
+on_pi() { sshpass -p arrows ssh -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR root@127.0.0.1 "$@"; }
+pi_game() { on_pi STEPCRAFT_HOME=/data/stepstream stepstream "$@"; }
+
 boot() { # name seconds
   rm -f "$t/monitor"
   qemu-system-aarch64 -M virt -cpu cortex-a72 -accel tcg,thread=multi -smp 4 -m 1024 \
     -kernel "$t/vmlinuz" -initrd "$t/initrd" \
-    -append "console=ttyAMA0 $cmdline $console systemd.setenv=WLR_RENDERER=pixman systemd.setenv=STEPCRAFT_LOG_STDERR=1" \
+    -append "console=ttyAMA0 $cmdline $console systemd.setenv=WLR_RENDERER=pixman systemd.setenv=STEPCRAFT_LOG_STDERR=1 systemd.setenv=STEPSTREAM_ARGS=--songs=smb://10.0.2.2/songs" \
     -drive "file=$disk,if=none,id=card,format=raw,cache=writethrough" -device virtio-blk-pci,drive=card \
     -device virtio-gpu-pci,xres=1280,yres=720 -device qemu-xhci -device usb-kbd \
     -drive "file=$stick,if=none,id=stick,format=raw" -device usb-storage,drive=stick,removable=on \
@@ -97,6 +124,13 @@ boot first "${SECONDS_GAME:-240}"
 echo "== the song folder over the network"
 echo "from the network" >"$t/hello.txt"
 smbclient //127.0.0.1/songs -p 4450 -U stepstream%arrows -c "put $t/hello.txt hello.txt; ls" || echo "no network share"
+echo "== songs from a shared folder of another computer"
+{
+  pi_game network smb://10.0.2.2 || true
+  pi_game network smb://10.0.2.2/songs || true
+  pi_game network smb://10.0.2.2/locked || echo "no way in without the password"
+  echo "let me in" | pi_game network smb://10.0.2.2/locked --sign-in dancer || true
+} 2>&1 | tee "$t/nas.txt"
 sleep 10
 # The plug is pulled: no goodbye to the system.
 kill -9 "$pid"
@@ -132,5 +166,8 @@ check "the game draws" 'grep -q "first frame" "$t/game.log"'
 check "the game has sound" '! grep -q "no audio device" "$t/game.log"'
 check "MilkDrop runs with 1 GB" 'grep -q "visualizer: projectM " "$t/game.log"'
 check "the memory lasts" '! grep -aqiE "out of memory|oom-kill" "$t/first.log" "$t/second.log"'
-check "the song on the USB stick is in the game" 'grep -q "song scan: 39 songs" "$t/game.log"'
+check "the songs on the USB stick and on the other computer are in the game" 'grep -q "song scan: 40 songs" "$t/game.log"'
+check "the other computer's shared folders are listed" 'grep -q "smb://10.0.2.2/locked" "$t/nas.txt"'
+check "a shared folder opens as a guest" 'grep -q "^From The NAS" "$t/nas.txt"'
+check "and another one with a name and password" 'grep -q "no way in without" "$t/nas.txt" && grep -q "^Packs" "$t/nas.txt"'
 exit $bad
