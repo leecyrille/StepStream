@@ -2135,13 +2135,21 @@ Lee, Dec 28, 2026: "we can suggest setting it to visualizer only automatically i
   by what Linux calls available (Dec 2026). In the game's way of counting, a song opened with 84 to 137 MB there, and
   its video took 31 of them at most, because FFmpeg's memory may come from the part for the display. So 65 MB are enough
   to start one: with the first limit of 130, only 4 of 13 songs in a row kept their video.
-- No projectM on Linux with under 1.5 GB (`memory::fits_milkdrop`, `Visualizer::no_room`): songs show their own picture or
-  video, menus the built-in lines, and presets aren't downloaded. Settings > Display "Visualizer" says so. Measured on a
-  Raspberry Pi 4 limited to 1 GB, from Batocera's menu (Jan 2027): at 1080p all five songs ran out of memory, and
-  one with a picture, behind which projectM sleeps. Linux ended Batocera's menu three times. At 720p two songs averaged 156
-  and three ran out. Limited to 2 GB (Jan 2, 2027, three runs each) it fits with 1 GB to spare and is as fast as with 4 GB.
-  Starting it only for the menus wouldn't help, because its memory doesn't come back. The
-  standalone visualizer and the benchmark may still use it. `STEPCRAFT_MEMORY_MB=2048` in the game's environment lifts it.
+- projectM on Linux with under 1.5 GB only where 400 MB are free as the game starts (`memory::fits_milkdrop`,
+  `Visualizer::no_room`). Without that, songs show their own picture or video, menus the built-in lines, and presets aren't
+  downloaded; Settings > Display "Visualizer" says so. It can't be started for the menus alone, because its memory doesn't
+  come back. The standalone visualizer and the benchmark may still use it. `STEPCRAFT_MEMORY_MB=2048` in the game's
+  environment lifts the rule. Measured on a Raspberry Pi 4 limited to 1 GB (January 2, 2027):
+  - Beside Batocera's menu about 300 MB are available. At 1080p all five songs ran out of memory, and one with a picture,
+    behind which projectM sleeps. At 720p three of five ran out. Linux ended Batocera's menu three times.
+  - With the menu suspended about 620 are. With 128 MB instead of Batocera's 512 set aside for the display
+    (`dtoverlay=vc4-kms-v3d-pi4,cma-128`), all three songs at 1080p and all three at 720p played, as fast as with 4 GB (102
+    and 148 fps on average, 1% low 33 and 43), and so did five minutes of songs in a row, each with the visualizer and with videos.
+  - projectM's pictures can't use the part for the display. So the game counts what is free without it: 530 MB there at the
+    start, of which songs took at most 340. The rule asks for 400. With Batocera's 512 MB for the display it hasn't been
+    tried on a 1 GB start yet; an imitation with 120 MB free in this way ran out of memory.
+  - Limited to 2 GB it fits beside the menu, with 1 GB to spare, and is as fast as with 4 GB.
+- So on Batocera with under 1.5 GB, the launcher suspends the menu while StepStream runs: see "Linux and Batocera packages".
 - On a computer with under 1.5 GB, parts of the program that are used after its start stay in memory
   (`memory::keep_program`, Linux only). Linux drops them when memory gets short, because it can read them again; from
   an SD card, with songs following each other, that stopped the picture for 150 to 215 ms as the results opened. Parts
@@ -2371,6 +2379,14 @@ Packages:
   `/userdata/roms/stepmania` when present, sets `DISPLAY=:0.0` only when neither
   `DISPLAY` nor `WAYLAND_DISPLAY` is set (LabWC images run Wayland), and restores
   the binaries' execute bits (lost when copied over the share).
+  With under 1.5 GB it also suspends Batocera's menu during the game, because MilkDrop doesn't fit beside it. Lee, January 2,
+  2027: "is there more we can do to make visualizer run on 1GB?" Batocera 43 has a command for that (`S31emulationstation
+  suspend` and `resume`), but the menu only quits once it isn't waiting for a game. So the launcher starts a copy of itself
+  in the background (`STEPCRAFT_ALONE=1`) and ends. The copy waits for Batocera to finish, suspends the menu, sets the display
+  mode Batocera had chosen for the game, plays, and resumes the menu whatever happens to the game. The menu shows for a moment
+  before the game and takes a few seconds to come back. Hotkey + Start doesn't quit the game then, because evmapy ends with the
+  launcher; Back + Start does. Without that command (older Batocera) all is as before. Measured from Batocera's menu on
+  a Raspberry Pi 4 limited to 1 GB: the game starts after 11 seconds.
 - `packaging/batocera/install.sh` (one command over SSH) picks the zip for
   `uname -m`, swaps in the new game folder, keeps songs and settings, and by default adds the
   starter songs (only into an empty songs folder)

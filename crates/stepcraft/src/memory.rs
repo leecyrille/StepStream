@@ -20,6 +20,7 @@ use crate::offer::Words;
 /// had one: after loading a song, some 110 MB that nothing used (Dec 2026).
 /// Windows gives big blocks back by itself.
 pub fn keep_little() {
+    let _ = free_at_start();
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     {
         const MB: libc::c_int = 1 << 20;
@@ -144,12 +145,24 @@ const LITTLE_MB: u64 = if cfg!(windows) { 2560 } else { 1536 };
 /// hasn't been measured, so there one with 2 GB is asked.
 const ASK_MB: u64 = if cfg!(windows) { 2560 } else { 800 };
 
-/// Whether projectM (MilkDrop) fits beside a song. Measured on a Raspberry
-/// Pi 4 limited to 1 GB, from Batocera's menu (January 2027): it takes 50 to
-/// 75 MB more than a picture, memory ran out in all three songs at 1080p, and
-/// Linux ended Batocera's menu. Not measured on Windows.
-pub fn fits_milkdrop(total_mb: Option<u64>) -> bool {
-    cfg!(windows) || !is_little(total_mb)
+/// What projectM (MilkDrop) needs on a computer with little memory, MB free
+/// as the game starts, counted like [`free_mb`]. Measured on a Raspberry Pi 4
+/// limited to 1 GB (January 2027): beside Batocera's menu there are at most
+/// 300, and songs ran out. Without the menu, and with 128 MB for the display,
+/// there were 530, and songs at 1080p took at most 340 of them.
+const MILKDROP_MB: u64 = 400;
+
+/// Whether projectM (MilkDrop) fits beside a song, from the memory of the
+/// computer and what was free as the game started, both in MB. Not measured on
+/// Windows.
+pub fn fits_milkdrop(total_mb: Option<u64>, start_mb: Option<u64>) -> bool {
+    cfg!(windows) || !is_little(total_mb) || start_mb.is_some_and(|mb| mb >= MILKDROP_MB)
+}
+
+/// What was free as the game started, MB. Nothing on Windows.
+pub fn free_at_start() -> Option<u64> {
+    static MB: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    *MB.get_or_init(free_mb)
 }
 
 /// Where the answer is kept, in the config folder.
@@ -178,12 +191,17 @@ fn sold_gb(mb: u64) -> u64 {
 /// The memory to suggest the visualizer for, in GB as sold, if this computer
 /// has little, its songs could play videos and nobody has answered yet. Never
 /// where projectM doesn't fit: the built-in lines are no good swap for a video.
-pub fn due(store: &ConfigStore, total_mb: Option<u64>, can_play_videos: bool) -> Option<u64> {
+pub fn due(
+    store: &ConfigStore,
+    total_mb: Option<u64>,
+    start_mb: Option<u64>,
+    can_play_videos: bool,
+) -> Option<u64> {
     let mb = total_mb.filter(|mb| *mb > 0 && *mb < ASK_MB)?;
     let videos = store.settings().video.song_background != SongBackground::VisualizerOnly
         && store.machine().video.quality == Quality::High
         && can_play_videos;
-    if !videos || !fits_milkdrop(total_mb) {
+    if !videos || !fits_milkdrop(total_mb, start_mb) {
         return None;
     }
     let gb = sold_gb(mb);
@@ -447,21 +465,28 @@ Anonymous:             0 kB
         let dir = tempfile::tempdir().unwrap();
         let s = store(dir.path());
         let asked = cfg!(windows).then_some(1);
-        assert_eq!(due(&s, Some(700), true), asked);
-        assert_eq!(due(&s, Some(3800), true), None);
+        assert_eq!(due(&s, Some(700), None, true), asked);
+        assert_eq!(due(&s, Some(3800), None, true), None);
         // A Raspberry Pi with 1 GB plays videos well.
         #[cfg(not(windows))]
-        assert_eq!(due(&s, Some(906), true), None);
-        assert_eq!(due(&s, None, true), None);
+        assert_eq!(due(&s, Some(906), None, true), None);
+        assert_eq!(due(&s, None, None, true), None);
         // No FFmpeg: there are no videos to do without.
-        assert_eq!(due(&s, Some(700), false), None);
+        assert_eq!(due(&s, Some(700), None, false), None);
     }
 
     #[test]
-    fn milkdrop_needs_more_than_1_gb() {
-        assert_eq!(fits_milkdrop(Some(906)), cfg!(windows));
-        assert!(fits_milkdrop(Some(1900)));
-        assert!(fits_milkdrop(None));
+    fn milkdrop_needs_room_as_the_game_starts() {
+        // A Raspberry Pi with 1 GB: beside Batocera's menu, without it, and
+        // without it where most of what is free is kept for the display.
+        assert_eq!(fits_milkdrop(Some(906), Some(305)), cfg!(windows));
+        assert!(fits_milkdrop(Some(906), Some(532)));
+        assert_eq!(fits_milkdrop(Some(906), Some(118)), cfg!(windows));
+        assert_eq!(fits_milkdrop(Some(906), None), cfg!(windows));
+        assert!(fits_milkdrop(Some(1900), Some(300)));
+        assert!(fits_milkdrop(None, None));
+        #[cfg(target_os = "linux")]
+        assert!(free_at_start().is_some_and(|mb| mb > 0));
     }
 
     #[test]
@@ -474,7 +499,7 @@ Anonymous:             0 kB
         // Going back to videos later is the player's choice.
         s.set("settings.video.song_background", json!("videos_or_images"))
             .unwrap();
-        assert_eq!(due(&s, Some(700), true), None);
+        assert_eq!(due(&s, Some(700), None, true), None);
     }
 
     #[test]
@@ -484,7 +509,7 @@ Anonymous:             0 kB
         let before = s.settings().video.song_background;
         answer(&mut s, 1, false);
         assert_eq!(s.settings().video.song_background, before);
-        assert_eq!(due(&s, Some(700), true), None);
+        assert_eq!(due(&s, Some(700), None, true), None);
     }
 
     #[test]
@@ -493,10 +518,10 @@ Anonymous:             0 kB
         let mut s = store(dir.path());
         s.set("settings.video.song_background", json!("visualizer_only"))
             .unwrap();
-        assert_eq!(due(&s, Some(700), true), None);
+        assert_eq!(due(&s, Some(700), None, true), None);
         s.set("settings.video.song_background", json!("videos_or_images"))
             .unwrap();
         s.set("settings.video.quality", json!("low")).unwrap();
-        assert_eq!(due(&s, Some(700), true), None);
+        assert_eq!(due(&s, Some(700), None, true), None);
     }
 }
