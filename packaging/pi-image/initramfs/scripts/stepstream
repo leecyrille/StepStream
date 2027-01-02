@@ -40,7 +40,8 @@ make_data() { # disk, partition 1's name
 mount_data() { # partition
     if blank "$1"; then
         say "making the part for songs and scores"
-        mke2fs -q -F -t ext4 -L STEPDATA -m 1 -E lazy_itable_init=1,lazy_journal_init=1 "$1" >/dev/kmsg 2>&1
+        # Without nodiscard it first asks the card to erase everything, which took minutes in the test.
+        mke2fs -q -F -t ext4 -L STEPDATA -m 1 -E nodiscard,lazy_itable_init=1,lazy_journal_init=1 "$1" >/dev/kmsg 2>&1
         sync
     else
         e2fsck -p "$1" >/dev/kmsg 2>&1

@@ -50,10 +50,13 @@ mkfs.vfat -F 32 -n MYSONGS "$stick" >/dev/null
 song="$t/stick/From The Stick/Plugged In"
 mkdir -p "$song"
 {
-  printf '#TITLE:Plugged In;\n#ARTIST:Nobody;\n#OFFSET:0;\n#BPMS:0=120;\n#NOTES:\n dance-single:\n :\n Easy:\n 3:\n 0:\n'
+  printf '#TITLE:Plugged In;\n#ARTIST:Nobody;\n#MUSIC:plugged-in.wav;\n#OFFSET:0;\n#BPMS:0=120;\n#NOTES:\n dance-single:\n :\n Easy:\n 3:\n 0:\n'
   for _ in $(seq 16); do printf '1000\n0100\n0010\n0001\n,\n'; done
   printf '1000\n0000\n0000\n0000\n;\n'
 } >"$song/plugged-in.sm"
+# 40 seconds of silence: the game hides songs without sound.
+perl -e 'my $n = 44100 * 2 * 40; print "RIFF", pack("V", 36 + $n), "WAVEfmt ", pack("VvvVVvv", 16, 1, 1, 44100, 88200, 2, 16), "data", pack("V", $n), "\0" x $n' \
+  >"$song/plugged-in.wav"
 mcopy -s -i "$stick" "$t/stick"/* ::/
 # What its owner wrote into stepstream.txt.
 mcopy -n -i "$fat" ::/stepstream.txt "$t/stepstream.txt"
