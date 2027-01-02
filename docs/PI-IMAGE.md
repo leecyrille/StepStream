@@ -65,8 +65,10 @@ Why not something else:
   stretch the picture and a 4K TV doesn't end up at 30 Hz.
 - Sound goes straight to ALSA's `default`, which `setup` points at the right socket.
 - **Memory:** 128 MB set aside for the display instead of half of a 1 GB Pi, 16 MB for the firmware instead of 76, packed
-  swap in memory (zram), no desktop, no sound server. MilkDrop stays off under 1.5 GB (`memory::fits_milkdrop`) until it has been
-  measured on this card; `milkdrop_1gb=yes` tries it.
+  swap in memory (zram), no desktop, no sound server. MilkDrop fits into 1 GB that way:
+  a Pi 4 limited to 1 GB, with Batocera but without its menu and with the same 128 MB, played all songs at 1080p with 290 MB
+  left at the lowest (January 2, 2027). Releases up to 20270101_2255 still turn it off under 1.5 GB (`memory::fits_milkdrop`);
+  with those, `milkdrop_1gb=yes` turns it on.
 
 ### Licences
 `licences/` on the card lists every package with its version and source. Before this is published, the sources of the
