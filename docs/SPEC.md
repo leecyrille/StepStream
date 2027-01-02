@@ -630,8 +630,8 @@ accident; on the launcher a tap shows "Hold BACK to quit".
   - Score: percent × 1,000,000 in steps of 10; by DDR's scoring its points.
 - `video.song_background`: `videos_or_visualizer` (default), `videos_or_images`
   (the visualizer only when the song has neither), `visualizer_only`. Videos play
-  as described in "Backgrounds and visualizer"; "visualizer" is projectM. Where projectM can't draw (a
-  Raspberry Pi 4, not installed, no presets), `videos_or_visualizer` shows the song's image, and the built-in
+  as described in "Backgrounds and visualizer"; "visualizer" is projectM. Where projectM can't draw (not
+  installed, no presets, a driver that is too old), `videos_or_visualizer` shows the song's image, and the built-in
   lines only when it has none (Lee, Jan 2027: the lines are nearly black, "we should just do photos and
   video"); presets that the song itself asks for still go over the image. With `visualizer = "built_in"` the
   lines stay. On the Low tier there is no video or
@@ -1091,7 +1091,7 @@ changes". Code: `screens/training/backdrop.rs`.
   and trying out, `[steady]` for practice, `[big]` for the last test, the song and drops. The Intro
   shows them in the order listed, best first; lessons shuffle. A `lessons.txt` in a preset folder
   replaces the list. Without any of them installed, the presets of the settings play.
-- **Without projectM** (not installed, no presets, a lower tier such as on a Pi) the synthwave stage
+- **Without projectM** (not installed, no presets, a lower tier) the synthwave stage
   and the line backdrop take turns, with the same light, colours and pushes.
 - A soft dark patch behind the title and the instruction keeps them readable; the steps have
   their dark lane.
@@ -1734,8 +1734,8 @@ display's own resolution (Lee, Dec 2026: "keep everything crisp"):
 
 ## Backgrounds and visualizer
 Song background image/video, or a projectM visualizer (MilkDrop-compatible, C++,
-LGPL-2.1), dynamically loaded and optional so StepStream stays MIT. PC (High tier)
-only; Pi and Fire TV use static images. Default to a curated set of lighter presets.
+LGPL-2.1), dynamically loaded and optional so StepStream stays MIT. High tier
+only, which a Raspberry Pi 4 has; Fire TV uses static images. Default to a curated set of lighter presets.
 Video backgrounds (High tier, unless `video.song_background = visualizer_only`):
 - The song's video is the first `#BGCHANGES` entry naming a video file in the song
   folder (starting at its beat, played at its rate), else a `#BACKGROUND` that is a
@@ -2112,7 +2112,7 @@ Decided with Lee (Dec 2026); the reasons are kept in
   display's refresh rate), `60`, `75`, `90`, `120`, `144`.
 - Its own render size, apart from the interface's (see "Interface resolution").
   `settings.video.visualizer_resolution`: `auto` (default), `2160p`, `1440p`, `1080p`,
-  `720p`, `540p`. Auto picks the largest size, up to the window's, where at most 30%
+  `720p`, `540p` (on arm64 Linux Auto goes on down, see "MilkDrop on a Raspberry Pi 4"). Auto picks the largest size, up to the window's, where at most 30%
   of the presets are over budget (more than that means the machine is slow for that
   size). Above 1080p it also needs the benchmark's word that copying a frame of that
   size out of OpenGL fits in the same budget; without a
@@ -2143,7 +2143,7 @@ Decided with Lee (Dec 2026); the reasons are kept in
   keeps what is up to one old: after 1.5 s it worked one time in three.
 - It isn't stopped for a song. Every menu shows it, so it would have to start again before the results, about half a
   second with the built-in one in its place and a slow frame for its window; and of the 60 MB it holds in the program
-  only 17 come back, because the graphics driver stays loaded (Intel HD 630, Dec 2026). On a Raspberry Pi it never loads.
+  only 17 come back, because the graphics driver stays loaded (Intel HD 630, Dec 2026).
 - Benchmark: offered on the first run on a GPU ("Tune the visualizer for this
   PC?", Run it now / Later) and again when the largest useful size or the cost table changes; Settings
   > Display "Benchmark visualizer" any time. It runs `stepcraft visualizer-bench
@@ -2155,6 +2155,23 @@ Decided with Lee (Dec 2026); the reasons are kept in
   (projectM 4.2; with 4.1.8 it was 0.49 ms, 9.7% and 1.1%).
 - `settings.video.fps_warning` (default on): during songs a small "NN FPS · target
   NN" tag shows top-left after two slow seconds and goes after three good ones.
+
+### MilkDrop on a Raspberry Pi 4
+Lee, Jan 2027, on hearing that a Pi showed only a few lines: "You are sure we can't run it at reduced settings?" and, about the
+game, "it would need to be 60 or better". Measured on the overclocked Pi 4 described under "Linux and Batocera packages".
+- arm64 Linux builds have rules of their own (`Machine::SmallBoard` in `quality.rs`): sizes go on down to 360p and
+  270p, one projectM frame may take half a frame period instead of a third, and the mesh is 32x24, as in
+  MilkDrop 1, instead of 48x32.
+- What counts is how long one preset frame is, not how busy the chip is: it switches between the game and the preset only
+  now and then. At 1080p songs stayed at 60 with every preset tried at 270p and 60 frames a second (chip 74% busy, no
+  game frame over 25 ms in 90 s). At 540p and 30 frames a second 50 game frames in 45 s were late.
+- The times come from a column of their own in the reference table, `pi4_ms_270p`, measured on that Pi: what is slow on a
+  graphics card says little about a Pi. An empty one didn't run there. A preset takes 1.8 times as long at 360p and 4.8
+  times at 540p (medians of 349 presets). Without the overclock, or on a faster board, the game's own measurements scale
+  the table, so the benchmark isn't offered on a Pi 4.
+- While one preset turns into the next both are drawn, so a board draws that at every other frame.
+- A song's own preset is left out as well if it is too heavy (Black ship, 23 ms at 270p; Cthulhu and both trains take
+  about 5): the usual ones go on, or the song's picture shows.
 
 ### Standalone visualizer
 `stepcraft visualizer` (started by the small `stepcraft-visualizer` program next to
@@ -2358,11 +2375,7 @@ display output. High, built-in visualizer, fps:
 | Song with a 720p video, 60 / 120 | - | 60 / 105 to 113, then 120 without it | - |
 
 "Before" mixes builds of the same day. About 230 MB of memory, 50 C at most in runs of up to a
-minute, never throttled. projectM doesn't start: the driver
-offers OpenGL 3.1 and projectM wants 3.3. Forced with Mesa's version override it draws
-properly, at about 15 ms a frame at 540p, which took songs to 28 fps and the wheel to 16
-at 720p, so songs show their own picture there. (That driver also
-answers GPU timer queries with 0, so the quality plan would think every preset is free.)
+minute, never throttled. Since January 2027 projectM runs there too, see "MilkDrop on a Raspberry Pi 4".
 
 Graphics memory (Dec 28): the graphics library takes memory from the driver in blocks, and a Pi 4 needs about 1 ms
 for each MB. A picture as big as the screen, made at the first 100 combo, took a block of 128 MB there: one frame of 127 ms.

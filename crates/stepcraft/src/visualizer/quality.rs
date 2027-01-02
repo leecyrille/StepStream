@@ -98,13 +98,14 @@ pub const MAX_HEAVY_SHARE: f32 = 0.30;
 pub enum Machine {
     #[default]
     Pc,
-    /// A Raspberry Pi 4 or older ([`stepcraft_config::on_small_board`]).
+    /// An arm64 computer with Linux: a Raspberry Pi 4, or something faster
+    /// that starts from its numbers and learns its own.
     SmallBoard,
 }
 
 impl Machine {
     pub fn this() -> Self {
-        if stepcraft_config::on_small_board() {
+        if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
             Machine::SmallBoard
         } else {
             Machine::Pc
@@ -173,8 +174,8 @@ impl Machine {
 }
 
 /// Medians of 400 presets on a Raspberry Pi 4, against 270p (Jan 2027).
-const PI_360: f32 = 1.6;
-const PI_540: f32 = 3.2;
+const PI_360: f32 = 1.8;
+const PI_540: f32 = 4.8;
 
 /// Render sizes, largest first. On a PC `P360` is only used for lite presets
 /// at 540p; see [`Machine::sizes`].
