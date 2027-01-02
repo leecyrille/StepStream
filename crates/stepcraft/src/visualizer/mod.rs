@@ -509,6 +509,14 @@ impl Visualizer {
         self.texture
     }
 
+    /// Whether projectM draws here, as far as known by now: it runs (also
+    /// asleep, or still starting) and has presets. Songs show their picture
+    /// otherwise.
+    pub fn able(&self) -> bool {
+        matches!(&self.state, State::Live(l)
+            if matches!(l.shared.status(), Status::Starting | Status::Running))
+    }
+
     /// Opens the hidden OpenGL window and starts the projectM thread.
     /// `Err(None)`: not installed yet (look again later);
     /// `Err(Some(why))`: won't work this run.
@@ -679,6 +687,7 @@ mod tests {
     fn without_a_window_the_visualizer_is_the_stand_in() {
         let v = Visualizer::new(None);
         assert_eq!(v.texture(0.0), None);
+        assert!(!v.able(), "songs show their picture");
         let theme = [Color::BLACK, Color::WHITE, Color::BLACK];
         assert_eq!(v.tinted(theme, None), theme);
     }

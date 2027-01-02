@@ -630,8 +630,11 @@ accident; on the launcher a tap shows "Hold BACK to quit".
   - Score: percent × 1,000,000 in steps of 10; by DDR's scoring its points.
 - `video.song_background`: `videos_or_visualizer` (default), `videos_or_images`
   (the visualizer only when the song has neither), `visualizer_only`. Videos play
-  as described in "Backgrounds and visualizer"; "visualizer" is projectM where
-  installed, else the built-in lines. On the Low tier there is no video or
+  as described in "Backgrounds and visualizer"; "visualizer" is projectM. Where projectM can't draw (a
+  Raspberry Pi 4, not installed, no presets), `videos_or_visualizer` shows the song's image, and the built-in
+  lines only when it has none (Lee, Jan 2027: the lines are nearly black, "we should just do photos and
+  video"); presets that the song itself asks for still go over the image. With `visualizer = "built_in"` the
+  lines stay. On the Low tier there is no video or
   visualizer: `videos_or_visualizer` shows the image too, and `visualizer_only` the
   built-in lines.
 
@@ -1905,7 +1908,8 @@ between:
 - A combo milestone doesn't switch away from it. One too heavy for the computer is never skipped: it is drawn a
   size smaller at the full rate, and only if that is still too heavy smaller again at every other frame.
 - It shows wherever the visualizer would: not over a song's video, not with `visualizer = "built_in"` and not on
-  the Low tier. Without any presets of the player's own, the song's still show, with the line stand-in between.
+  the Low tier. Without any presets of the player's own, the song's still show, with the song's image between
+  (the line stand-in when it has none).
 - The first showing is on time too. A graphics driver compiles a preset's shaders the first time it sees them (2 s for
   the train on an RTX 2080 Ti, with the picture standing still). So when such a song starts, a second projectM on its own
   thread (`visualizer/warm.rs`) draws each of its presets a few times out of sight, once per run of the game. A
@@ -2357,7 +2361,7 @@ display output. High, built-in visualizer, fps:
 minute, never throttled. projectM doesn't start: the driver
 offers OpenGL 3.1 and projectM wants 3.3. Forced with Mesa's version override it draws
 properly, at about 15 ms a frame at 540p, which took songs to 28 fps and the wheel to 16
-at 720p, so the built-in visualizer stays the right one there. (That driver also
+at 720p, so songs show their own picture there. (That driver also
 answers GPU timer queries with 0, so the quality plan would think every preset is free.)
 
 Graphics memory (Dec 28): the graphics library takes memory from the driver in blocks, and a Pi 4 needs about 1 ms
@@ -2871,7 +2875,7 @@ exact, so clips of one song and start line up frame for frame (a 4P clip with fo
 speeds is a side-by-side speed comparison; `--mods` per player does the same for
 modifiers). Meant for agents making song previews
 for chart authors and promo or training material; not a player feature. The
-projectM visualizer isn't in offline clips (the stand-in or `none` is).
+projectM visualizer isn't in offline clips (the song's image, the stand-in or `none` is).
 
 ## Modifiers
 Kept on each preset as `[launcher.mods]` (stepcraft-config `mods.rs` has every name);
