@@ -9,6 +9,9 @@ Linux and the rest   Packages of Debian 13 and Raspberry Pi OS, with unchanged p
 Source code          Debian's: https://snapshot.debian.org
                      Raspberry Pi's: https://archive.raspberrypi.com/debian/pool and
                      https://github.com/raspberrypi/linux
+Two drivers          xone (the wireless adapter for Xbox One and Series) and xpadneo (Xbox controllers over
+                     Bluetooth), built for this system from Debian's packages xone-dkms and xpadneo-dkms, both
+                     GNU GPL: see xone.txt and xpadneo.txt.
 Start files          start4*.elf and fixup4*.dat are Broadcom's, for use on a Raspberry Pi only:
                      see the licence beside this file.
 

@@ -29,6 +29,7 @@ The card's settings can be changed at any time in `stepstream.txt`, on any compu
 | `sound` | `auto`, `hdmi`, `headphones`, `usb` |
 | `display` | `auto`, or a size such as `1920x1080` or `1280x720@120` |
 | `bluetooth` | `on`, or `off` for no Bluetooth |
+| `xbox_dongle` | `yes` if you have Microsoft's wireless adapter for Xbox One and Series |
 | `share_password` | shares the song folder as `\\stepstream\songs`, user name `stepstream` |
 | `ssh_password` | for testing |
 
@@ -72,7 +73,7 @@ properly, the next press switches it on.
 | Wireless | |
 |---|---|
 | Bluetooth | Xbox One (the newer ones with Bluetooth) and Series, PS4, PS5, Switch Pro, 8BitDo and others that say they are game controllers |
-| Microsoft's wireless dongle for Xbox One and Series | plug it in with the Pi online once (below), press the button on the dongle, then the small button on the controller |
+| Microsoft's wireless adapter for Xbox One and Series | say so in the card maker or `stepstream.txt` (below), plug it in with the Pi online, press the button on the adapter, then the small button on the controller |
 | The wireless receiver of the Xbox 360 | plug it in |
 
 - **Pairing a Bluetooth controller:** put it into pairing mode in the first three minutes after the Pi is switched on. It pairs by itself,
@@ -80,8 +81,9 @@ properly, the next press switches it on.
   (in versions of the game after January 2, 2027). Xbox: hold the small button beside the cable socket until the logo blinks fast. PlayStation: hold Share
   (or Create) and the PS button. Switch: hold the small button on top.
 - Where strangers could pair theirs: `bluetooth=off` in `stepstream.txt`.
-- **Microsoft's dongle** needs a file from Microsoft that we may not pass on. The Pi fetches it from Microsoft's Windows Update by itself, the
-  first time the dongle is in and the Pi is online, and keeps it. Microsoft's terms of use count for it.
+- **Microsoft's adapter** needs a file from Microsoft that we may not pass on. With `xbox_dongle=yes` in `stepstream.txt`, or its box ticked under
+  "More options" in the card maker, the Pi fetches it from Microsoft's Windows Update the first time the adapter is in and the Pi is online, and
+  keeps it. It is off until you say so because Microsoft's [terms of use](https://www.microsoft.com/legal/terms-of-use) count for that file.
 - A cable is still the best for timing. A PS3 controller works by cable only.
 
 The drivers are in the image; no controller has been tried on a real Pi with it yet.
@@ -122,7 +124,7 @@ Why not something else:
 - **Power button:** `dtoverlay=gpio-shutdown` in `config.txt` makes it a power key, and systemd's `logind` switches off on that key. GPIO 3 is the
   only pin that also wakes a Pi 4 that is off; the Pi's own start program does that (`WAKE_ON_GPIO`, on by default).
 - **Controllers:** Raspberry Pi's kernel has nearly every driver. `build.sh` builds two more from Debian's source packages: `xpadneo`
-  (Xbox over Bluetooth) and `xone`, of which only the part for Microsoft's dongle is used: with all of it, `xpad` would have to go, and with it
+  (Xbox over Bluetooth) and `xone`, of which only the part for Microsoft's adapter is used: with all of it, `xpad` would have to go, and with it
   the Xbox 360 controllers and arcade encoders. `usr/lib/stepstream/bluetooth` does the pairing with `bluetoothctl`, for the system and for the
   game's Settings (`crates/stepcraft/src/bluetooth.rs`), and takes only what calls itself a game controller, never a keyboard.
 - Sound goes straight to ALSA's `default`, which `setup` points at the right socket.

@@ -66,6 +66,10 @@ struct Window {
     start: &'static str,
     pads: &'static str,
     sound: &'static str,
+    /// Microsoft's wireless adapter: its firmware is under Microsoft's terms.
+    dongle: bool,
+    /// "More options" is just opening or closing.
+    opening: bool,
     state: State,
 }
 
@@ -282,6 +286,8 @@ impl Window {
             start: "kiosk",
             pads: "all",
             sound: "auto",
+            dongle: false,
+            opening: false,
             state: State::Ready,
         }
     }
@@ -340,6 +346,7 @@ impl Window {
             ("start", self.start.to_string()),
             ("pads", self.pads.to_string()),
             ("sound", self.sound.to_string()),
+            ("xbox_dongle", if self.dongle { "yes" } else { "no" }.into()),
         ];
         let (send, news) = channel();
         let stop = Arc::new(AtomicBool::new(false));
@@ -442,7 +449,7 @@ impl Window {
             ui.label(RichText::new(&self.wifi_problem).color(BAD).small());
         });
         ui.add_space(6.0);
-        egui::CollapsingHeader::new("More options").show(ui, |ui| {
+        let more = egui::CollapsingHeader::new("More options").show(ui, |ui| {
             egui::Grid::new("more")
                 .num_columns(2)
                 .spacing([16.0, 8.0])
@@ -457,7 +464,25 @@ impl Window {
                         ui.end_row();
                     }
                 });
+            ui.checkbox(
+                &mut self.dongle,
+                "I have Microsoft's wireless adapter for Xbox One and Series",
+            );
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let small = |text: &str| RichText::new(text).small();
+                ui.label(
+                    small("The Pi then downloads its firmware from Microsoft, under ").color(SOFT),
+                );
+                ui.hyperlink_to(
+                    small("Microsoft's terms of use"),
+                    "https://www.microsoft.com/legal/terms-of-use",
+                );
+                ui.label(small(".").color(SOFT));
+            });
         });
+        self.opening =
+            more.header_response.clicked() || (more.openness > 0.0 && more.openness < 1.0);
         ui.add_space(4.0);
     }
 
@@ -536,6 +561,9 @@ impl Window {
                 ui.label(bold("The card is ready", 20.0).color(GOOD));
                 ui.label("Take it out, put it in the Raspberry Pi 4 and switch on. The first start takes a little longer.");
                 ui.add_space(8.0);
+                ui.label(bold("Bluetooth controllers", 15.0));
+                ui.label("Put the controller into pairing mode in the first three minutes after the Pi is switched on. It pairs by itself, and the Pi remembers it.");
+                ui.add_space(8.0);
                 ui.label(bold("Power button, if you want one", 15.0));
                 ui.label("Connect a push button to pins 5 and 6 of the Pi, the third pair from the end away from the USB sockets. It switches the Pi off and on again.");
                 ui.add_space(8.0);
@@ -600,8 +628,15 @@ impl eframe::App for Window {
                         });
                     });
                 egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.add_enabled_ui(!fixed, |ui| self.form(ui));
+                    // A card that is ready needs no form, and its text has the room.
+                    if !matches!(self.state, State::Done) {
+                        ui.add_enabled_ui(!fixed, |ui| self.form(ui));
+                    }
                     self.action(ui);
+                    // What just opened goes below the window's edge.
+                    if std::mem::take(&mut self.opening) {
+                        ui.scroll_to_cursor(Some(egui::Align::BOTTOM));
+                    }
                 });
             });
     }

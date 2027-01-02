@@ -29,6 +29,12 @@ display=auto
 # switched on: it pairs by itself, and the Pi remembers it. off = no Bluetooth.
 bluetooth=on
 
+# ---- Microsoft's wireless adapter for Xbox One and Series controllers ----
+# yes = you have one, and the Pi may download its firmware from Microsoft the first
+# time it is plugged in. That file is under Microsoft's terms of use:
+# https://www.microsoft.com/legal/terms-of-use
+xbox_dongle=no
+
 # ---- Songs over the network ----
 # A password here shares the song folder on your network, as \\stepstream\songs
 # (or \\stepstream.local\songs) with the user name "stepstream". Empty = not shared.

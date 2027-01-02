@@ -38,12 +38,16 @@ if [ "$what" = pi ]; then
     fdtput -r "$t/bcm2711-rpi-4-b.dtb" "/soc/$node/bluetooth" || true
   done
   timeout "${SECONDS_PI:-420}" qemu-system-aarch64 -M raspi4b -kernel "$t/kernel8.img" -initrd "$t/initramfs8" \
-    -dtb "$t/bcm2711-rpi-4-b.dtb" -append "earlycon=pl011,mmio32,0xfe201000 keep_bootcon ignore_loglevel console=ttyAMA1,115200 $cmdline $console systemd.journald.forward_to_kmsg=1" \
+    -dtb "$t/bcm2711-rpi-4-b.dtb" -append "earlycon=pl011,mmio32,0xfe201000 keep_bootcon ignore_loglevel console=ttyAMA1,115200 $cmdline $console systemd.journald.forward_to_kmsg=1 modules_load=xone_dongle,xone_gip_gamepad,hid_xpadneo" \
     -drive "file=$disk,if=sd,format=raw" -display none -serial "file:$t/pi.log" -serial "file:$t/pi-2.log" -monitor none || true
   cat "$t/pi-2.log" >>"$t/pi.log"
   echo "== how the start went"
   grep -aE "Run /init|stepstream: |EXT4-fs|Started stepstream.service|Failed to start|setup\[|KMS device" "$t/pi.log" -m 40
+  echo "== the controller drivers that we build"
+  grep -aiE "xone|xpadneo|Failed to (insert|find) module" "$t/pi.log" -m 20 || true
   grep -aq "first start: using the rest of the card" "$t/pi.log"
+  grep -aq "registered new interface driver xone" "$t/pi.log"
+  ! grep -aE "Failed to (insert|find) module" "$t/pi.log"
   exit
 fi
 
@@ -131,6 +135,35 @@ echo "== songs from a shared folder of another computer"
   pi_game network smb://10.0.2.2/locked || echo "no way in without the password"
   echo "let me in" | pi_game network smb://10.0.2.2/locked --sign-in dancer || true
 } 2>&1 | tee "$t/nas.txt"
+echo "== a pretend Bluetooth controller"
+# Two made-up radios in the same air: one is the Pi's, the other says it is a gamepad and lets itself be found.
+on_pi 'cat >/tmp/btvirt && chmod +x /tmp/btvirt' <"$t/btvirt" || true
+on_pi bash -s <<'P' 2>&1 | tee "$t/bluetooth.txt" || true
+systemctl stop stepstream-bluetooth
+systemd-run -q --unit=btvirt /tmp/btvirt -l2
+sleep 8
+ls /sys/class/bluetooth
+bluetoothctl list </dev/null
+pad=$(bluetoothctl list </dev/null | grep -v '\[default\]' | sed -n 's/.*Controller \([0-9A-F:]*\).*/\1/p' | head -n 1)
+echo "the pad is $pad"
+{ printf '%s\n' "select $pad" "system-alias Test Pad" "discoverable on" "pairable on"; sleep 90; echo quit; } | bluetoothctl --agent NoInputNoOutput >/tmp/pad.log 2>&1 &
+sleep 4
+for i in 0 1; do timeout 5 btmgmt --index $i info </dev/null | grep -E 'addr|class|name'; done
+n=$(grep -il "$pad" /sys/class/bluetooth/hci*/address 2>/dev/null | sed 's/.*hci\([0-9]*\).*/\1/')
+timeout 5 btmgmt --index "${n:-1}" class 5 8 </dev/null
+timeout 80 /usr/lib/stepstream/bluetooth pair 45
+echo "list:"
+/usr/lib/stepstream/bluetooth list
+bluetoothctl devices </dev/null
+bluetoothctl info "$pad" </dev/null
+tail -n 20 /tmp/pad.log
+journalctl -b -u bluetooth --no-pager | tail -n 15
+P
+echo "== what the Xbox wireless adapters need from Microsoft is still there"
+# Only asked for, not downloaded.
+grep -o 'cab=[^ ]*' "$(dirname "$0")/../root/usr/lib/stepstream/xbox-dongle" | sed 's/^cab=//' | while read -r cab; do
+  curl -sfIm 30 "https://catalog.s.download.windowsupdate.com/$cab" | grep -i '^content-length' || echo "gone: $cab"
+done | tee "$t/adapters.txt"
 sleep 10
 # The plug is pulled: no goodbye to the system.
 kill -9 "$pid"
@@ -169,5 +202,8 @@ check "the memory lasts" '! grep -aqiE "out of memory|oom-kill" "$t/first.log" "
 check "the songs on the USB stick and on the other computer are in the game" 'grep -q "song scan: 40 songs" "$t/game.log"'
 check "the other computer's shared folders are listed" 'grep -q "smb://10.0.2.2/locked" "$t/nas.txt"'
 check "a shared folder opens as a guest" 'grep -q "^From The NAS" "$t/nas.txt"'
+check "a Bluetooth controller pairs by itself" 'grep -q "^paired Test Pad" "$t/bluetooth.txt"'
+check "and is still known after the power cut" 'debugfs -R "ls -p /system/bluetooth" "$t/data.img" 2>/dev/null | grep -qE "([0-9A-F]{2}:){5}"'
+check "Microsoft has the files for all four wireless adapters" '[ "$(grep -ci "^content-length" "$t/adapters.txt")" = 4 ]'
 check "and another one with a name and password" 'grep -q "no way in without" "$t/nas.txt" && grep -q "^Packs" "$t/nas.txt"'
 exit $bad

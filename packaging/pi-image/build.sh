@@ -114,7 +114,7 @@ for d in proc dev sys; do mount_in "$dev" $d; done
 rm "$dev/etc/resolv.conf"
 cp /etc/resolv.conf "$dev/etc/"
 forky="[signed-by=/usr/share/keyrings/debian-archive-keyring.gpg] http://deb.debian.org/debian forky main"
-printf 'deb %s\ndeb-src %s\n' "$forky" "$forky" >"$dev/etc/apt/sources.list.d/forky.list"
+echo "deb $forky" >"$dev/etc/apt/sources.list.d/forky.list"
 printf 'Package: *\nPin: release n=forky\nPin-Priority: 1\n' >"$dev/etc/apt/preferences.d/forky"
 chroot "$dev" apt-get update -q
 chroot "$dev" apt-get install -qy --no-install-recommends "linux-headers-$kernel" make binutils >/dev/null
@@ -135,10 +135,8 @@ rm "$new/xone_wired.ko" "$new/xone_gip_headset.ko"
 cp -R "$dev"/opt/drivers/usr/lib/udev/rules.d/*xpadneo* "$root/usr/lib/udev/rules.d/"
 run depmod -a "$kernel"
 for m in hid_xpadneo xone_dongle xone_gip_gamepad; do run modinfo -k "$kernel" "$m" | grep -E '^(filename|version|firmware|alias|depends)'; done
-chroot "$dev" sh -c 'cd /opt && apt-get -q source --download-only xone-dkms && tar xf xone*.orig.tar.* && cat xone-*/install/firmware.sh xone-*/install/* && grep -n -i "firmware" xone-*/README.md xone-*/transport/dongle.c' || true
-chroot "$dev" sh -c 'cd /opt && apt-get -q download bluez-test-tools && dpkg-deb -c bluez-test-tools*.deb' || true
-ls "$root"/usr/lib/firmware "$root"/usr/lib/firmware/brcm | tr '\n' ' '
-du -sm "$root"/usr/lib/firmware/* | sort -rn | head -20 || true
+# The names of the files that the dongle's driver asks for (usr/lib/stepstream/xbox-dongle).
+grep -a -o 'xone_dongle[a-z0-9_%]*\.bin' "$new/xone_dongle.ko"
 let_go
 for d in proc dev sys; do mount_in "$root" $d; done
 
@@ -168,8 +166,9 @@ sed -n '/^Name: *gpio-shutdown$/,/^Name: *h/p' "$dtbs/overlays/README"
 fw="$root/usr/lib/raspi-firmware"
 cp "$fw"/start4.elf "$fw"/start4cd.elf "$fw"/fixup4.dat "$fw"/fixup4cd.dat "$card/"
 cp "$root/usr/share/doc/raspi-firmware/copyright" "$card/licences/raspberry-pi-firmware.txt"
+for p in xone xpadneo; do cp "$dev/opt/drivers/usr/share/doc/$p-dkms/copyright" "$card/licences/$p.txt"; done
 sed "s#@PREFIX@#$system/#" "$here/card/config.txt" >"$card/config.txt"
-echo "boot=stepstream root=PARTUUID=$disk_id-01 stepstream.system=$system quiet loglevel=3 logo.nologo vt.global_cursor_default=0 consoleblank=0 panic=10" \
+echo "boot=stepstream root=PARTUUID=$disk_id-01 stepstream.system=$system firmware_class.path=/data/system/firmware quiet loglevel=3 logo.nologo vt.global_cursor_default=0 consoleblank=0 panic=10" \
   >"$card/$system/cmdline.txt"
 # Filled up to 4096 bytes with empty lines: the card maker writes a person's Wi-Fi into the finished image.
 sed 's/$/\r/' "$here/card/stepstream.txt" >"$card/stepstream.txt"
@@ -190,6 +189,7 @@ if [ "${TEST_KERNEL:-1}" = 1 ]; then
   printf '%s\n' virtio_blk virtio_pci virtio_mmio virtio_net virtio_gpu virtio_input hid_generic usbhid \
     xhci_pci usb_storage uas sd_mod evdev snd_hda_intel snd_hda_codec_generic zram exfat ksmbd \
     cmac hmac md5 sha256_generic sha512_generic aes_generic ecb ctr gcm ccm cifs nls_utf8 gpio_pl061 gpio_keys \
+    bluetooth hci_vhci ecdh_generic rfcomm hidp uhid \
     >>"$copy/etc/initramfs-tools/modules"
   chroot "$copy" apt-get update -q
   chroot "$copy" apt-get install -qy --no-install-recommends linux-image-arm64
@@ -197,6 +197,9 @@ if [ "${TEST_KERNEL:-1}" = 1 ]; then
   chroot "$copy" mkinitramfs -o /opt/initrd "$generic"
   mkdir -p "$out/test"
   cp "$copy/opt/initrd" "$out/test/initrd"
+  # Makes pretend Bluetooth controllers.
+  chroot "$copy" sh -c 'cd /opt && apt-get -q download bluez-test-tools && dpkg-deb -x bluez-test-tools*.deb bt'
+  cp "$copy/opt/bt/usr/bin/btvirt" "$out/test/btvirt"
   cp "$copy/boot/vmlinuz-$generic" "$out/test/vmlinuz"
 fi
 let_go
@@ -204,6 +207,8 @@ let_go
 # ---- what is in it ---------------------------------------------------------------
 # For the licences: every package with its source, which Debian and Raspberry Pi keep.
 run dpkg-query -W -f '${Package} ${Version} ${source:Package} ${source:Version} ${Installed-Size}\n' | sort >"$out/packages.txt"
+# The two drivers built above, as source packages of Debian.
+paste -d' ' - - <"$work/drivers.txt" | sed 's/Package: //; s/Version: //; s/$/ (built for this kernel)/' >>"$out/packages.txt"
 cp "$out/packages.txt" "$here/card/LICENCES.txt" "$card/licences/"
 echo "== biggest packages, MB"
 sort -k5 -rn "$out/packages.txt" | sed -n 1,45p | awk '{printf "%d %s, ", $5/1024, $1}'
