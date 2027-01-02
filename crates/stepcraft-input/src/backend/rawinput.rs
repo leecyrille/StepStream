@@ -209,6 +209,7 @@ fn list_mice() -> Vec<MouseInfo> {
             vid,
             pid,
             path,
+            readable: true,
         });
     }
     out

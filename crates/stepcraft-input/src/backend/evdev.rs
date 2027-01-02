@@ -2,10 +2,12 @@
 //!
 //! Pure std: device info comes from sysfs (`/sys/class/input/eventN/device`)
 //! and each mouse is read by a small blocking thread that forwards `REL_X` /
-//! `REL_Y` to a channel. Nodes that can't be opened (no `input` group) are
-//! skipped. The device is never grabbed, so the pointer keeps working.
+//! `REL_Y` to a channel. Most desktops don't let a program open the nodes: such
+//! a mouse is listed as not readable, and tried again at every rescan, so it
+//! works as soon as the permission is there. The device is never grabbed, so
+//! the pointer keeps working.
 
-use std::collections::HashMap;
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -48,10 +50,11 @@ fn read_trim(p: &Path) -> Option<String> {
         .map(|s| s.trim().to_string())
 }
 
-/// Mice listed in sysfs: (event number, info).
-fn scan() -> Vec<(u32, MouseInfo)> {
+/// Mice listed in sysfs (`/sys/class/input`): (event number, info). Anyone may
+/// read that, so a mouse is listed even if its motion can't be read.
+fn scan(sysfs: &Path) -> Vec<(u32, MouseInfo)> {
     let mut out = Vec::new();
-    let Ok(dir) = std::fs::read_dir("/sys/class/input") else {
+    let Ok(dir) = std::fs::read_dir(sysfs) else {
         return out;
     };
     for e in dir.flatten() {
@@ -77,6 +80,7 @@ fn scan() -> Vec<(u32, MouseInfo)> {
                 vid: hex("vendor").unwrap_or(0),
                 pid: hex("product").unwrap_or(0),
                 path: Some(format!("/dev/input/event{n}")),
+                readable: false,
             },
         ));
     }
@@ -88,7 +92,9 @@ fn scan() -> Vec<(u32, MouseInfo)> {
 pub struct EvdevMice {
     devices: Vec<MouseInfo>,
     /// Event numbers with a running reader thread.
-    readers: HashMap<u32, ()>,
+    readers: HashSet<u32>,
+    /// Event numbers the log already says can't be read.
+    refused: HashSet<u32>,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
     last_scan: Option<Instant>,
@@ -105,7 +111,8 @@ impl EvdevMice {
         let (tx, rx) = mpsc::channel();
         let mut s = EvdevMice {
             devices: Vec::new(),
-            readers: HashMap::new(),
+            readers: HashSet::new(),
+            refused: HashSet::new(),
             tx,
             rx,
             last_scan: None,
@@ -116,28 +123,35 @@ impl EvdevMice {
 
     fn rescan(&mut self) {
         self.last_scan = Some(Instant::now());
-        for (n, info) in scan() {
-            if self.readers.contains_key(&n) {
-                continue;
-            }
-            let path = PathBuf::from(format!("/dev/input/event{n}"));
-            let file = match File::open(&path) {
-                Ok(f) => f,
-                Err(e) => {
-                    log::debug!("mouse {}: {e}", path.display());
-                    continue;
-                }
-            };
-            log::info!("mouse: {info} ({})", path.display());
-            let tx = self.tx.clone();
-            let spawned = std::thread::Builder::new()
-                .name(format!("evdev-mouse-{n}"))
-                .spawn(move || reader(file, n, tx));
-            if spawned.is_ok() {
-                self.readers.insert(n, ());
-                self.devices.push(info);
-            }
+        let mut mice = scan(Path::new("/sys/class/input"));
+        for (n, info) in &mut mice {
+            info.readable = self.readers.contains(n) || self.read(*n, info);
         }
+        self.devices = mice.into_iter().map(|(_, info)| info).collect();
+    }
+
+    /// Starts reading a mouse, if the system lets us.
+    fn read(&mut self, n: u32, info: &MouseInfo) -> bool {
+        let path = PathBuf::from(format!("/dev/input/event{n}"));
+        let file = match File::open(&path) {
+            Ok(f) => f,
+            Err(e) => {
+                if self.refused.insert(n) {
+                    log::info!("mouse: {info} can't be read ({}: {e})", path.display());
+                }
+                return false;
+            }
+        };
+        log::info!("mouse: {info} ({})", path.display());
+        self.refused.remove(&n);
+        let tx = self.tx.clone();
+        let spawned = std::thread::Builder::new()
+            .name(format!("evdev-mouse-{n}"))
+            .spawn(move || reader(file, n, tx));
+        if spawned.is_ok() {
+            self.readers.insert(n);
+        }
+        spawned.is_ok()
     }
 }
 
@@ -221,6 +235,28 @@ mod tests {
         buf.extend(event(0, 0, 0));
         let evs: Vec<_> = parse_events(&buf).collect();
         assert_eq!(evs, vec![(2, 0, -3), (2, 1, 7), (0, 0, 0)]);
+    }
+
+    #[test]
+    fn mice_are_listed_without_permission_to_read_them() {
+        let dir = std::env::temp_dir().join(format!("stepcraft-evdev-{}", std::process::id()));
+        let device = |n: u32, name: &str, rel: &str, ids: [&str; 2]| {
+            let d = dir.join(format!("event{n}/device"));
+            std::fs::create_dir_all(d.join("id")).unwrap();
+            std::fs::create_dir_all(d.join("capabilities")).unwrap();
+            std::fs::write(d.join("name"), format!("{name}\n")).unwrap();
+            std::fs::write(d.join("capabilities/rel"), format!("{rel}\n")).unwrap();
+            std::fs::write(d.join("id/vendor"), ids[0]).unwrap();
+            std::fs::write(d.join("id/product"), ids[1]).unwrap();
+        };
+        device(7, "Trackman", "103", ["046d\n", "c408\n"]);
+        device(3, "Keyboard", "0", ["04d9\n", "0006\n"]);
+        let mice = scan(&dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(mice.len(), 1);
+        assert_eq!(mice[0].0, 7);
+        assert_eq!(mice[0].1.to_string(), "Trackman 046D:C408");
+        assert!(!mice[0].1.readable);
     }
 
     #[test]

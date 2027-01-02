@@ -85,7 +85,15 @@ StepStream to start one by hand, or the everyday version without settings.
 - **Songs:** put song packs in `~/.config/stepcraft/Songs`, or add any folder in Settings > Songs.
   [Where to find songs](SONGS.md).
 - **Pads and arcade encoders** work without extra setup when Linux sees them as a game controller or a
-  keyboard, which nearly all do. A trackball or spinner needs one more step, which Settings > Controls explains.
+  keyboard, which nearly all do.
+- **Trackball or spinner:** every mouse works as a pointer. To turn the song wheel with a trackball or spinner,
+  mark it in Settings > Controllers & mice. The .deb gives the game the permission it needs for that. If you
+  installed in another way, or the game updated itself from a version before January 2027, press **Allow** there and type
+  your password. The Flatpak can't ask for it: run this once in a terminal instead.
+  ```
+  wget -qO- https://raw.githubusercontent.com/leecyrille/StepStream/main/packaging/linux/70-stepstream-mice.rules | sudo tee /etc/udev/rules.d/70-stepstream-mice.rules && sudo udevadm control --reload && sudo udevadm trigger --action=change --subsystem-match=input
+  ```
+  After that, other programs you run can also read how your mice move. Keyboards stay closed to them.
 - **Updates:** StepStream downloads new versions by itself and starts them the next time you open it, also
   when it came as a .deb or .flatpak. Your settings, controls and scores stay as they are. It asks about
   this the first time it starts, and Settings > Updates changes it later. For a cabinet that should stay as

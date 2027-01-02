@@ -2562,6 +2562,14 @@ like an arcade spinner. Other mice keep normal behaviour. In Locked mode the mou
 still pick presets and songs but can't reach settings. While a song plays the mouse does
 nothing and the cursor is hidden, except in a practice (see "Practice a section"); paused, it
 works like everywhere else.
+On Linux a desktop doesn't let programs read how each mouse moves, only game controllers. The mice are still
+listed in Settings > Controllers & mice (until January 2027 it said "No mice found"). The permission is a udev rule,
+`packaging/linux/70-stepstream-mice.rules`: it opens mice to whoever sits at the computer, also to that person's other
+programs, but no device that is also a keyboard. The .deb installs it. Where it is missing (a zip, or a .deb that updated
+itself), the tab has an **Allow** button, which puts it into `/etc/udev/rules.d` with `pkexec` after the system asked for
+the password (`mouse_access.rs`). A Flatpak can't do that, so the tab points to docs/LINUX.md. The `input` group is
+not the way: it opens the keyboard to every program. Both ways tried on Ubuntu 26.04 in a virtual machine (GNOME asks
+for the password over the game); not tried on Linux Mint, or in full screen on other desktops.
 Key hints (Lee, Dec 28: "make clicking the things like back on the bottom of the screen with a
 mouse work in all menus throughout the game"): every hint on screen, in a footer or on a card,
 is a button. A click does exactly what the key it shows does there, for the player the hint is

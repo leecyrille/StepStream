@@ -1,0 +1,4 @@
+# StepStream: lets the programs of the person sitting at the computer read how each
+# mouse moves, so a trackball or spinner can turn the song wheel. Linux does the same
+# for game controllers by itself. Devices that are also a keyboard stay closed.
+ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_MOUSE}=="1", ENV{ID_INPUT_KEYBOARD}!="1", TAG+="uaccess"

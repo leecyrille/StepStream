@@ -36,6 +36,7 @@ use stepcraft_render::{
 use super::folders::{FolderPicker, Outcome};
 use super::Next;
 use crate::app::{Ctx, Input, Request, TextKey};
+use crate::mouse_access::{self, Offer};
 use crate::net::Fail;
 use crate::pace::Detail;
 use crate::theme::{self, pal, H, W};
@@ -274,6 +275,8 @@ enum RowId {
     IncludedSongs,
     /// Open the list of places with song packs in the browser.
     MoreSongs,
+    /// Ask the system for the permission to read mice (Linux).
+    MouseAccess,
     Info,
 }
 
@@ -416,6 +419,8 @@ pub struct SettingsScreen {
     now: f64,
     /// A CoinOps export running in the background.
     coinops: Option<crate::coinops::Background>,
+    /// The system is asking for the password, for the permission to read mice.
+    mouse_ask: Option<mouse_access::Ask>,
 }
 
 impl SettingsScreen {
@@ -460,6 +465,7 @@ impl SettingsScreen {
             report_no_log: false,
             now: ctx.now,
             coinops: None,
+            mouse_ask: None,
         }
     }
 
@@ -1032,16 +1038,21 @@ impl SettingsScreen {
                         .filter(|_| mouse.has_ids());
                     let value = match (mouse.has_ids(), spin) {
                         (false, _) => "No USB id: can't be a spinner".to_string(),
+                        (true, Some(_)) if !mouse.readable => {
+                            "Spinner, but the game may not read it".to_string()
+                        }
                         (true, Some(_)) => "Spinner: spins the song wheel".to_string(),
                         (true, None) => "Pointer (normal mouse)".to_string(),
                     };
+                    // One that can't be read may stop being a spinner, not become one.
+                    let can_change = mouse.has_ids() && (mouse.readable || spin.is_some());
                     rows.push(row(
                         RowId::Mouse(i),
                         &mouse.to_string(),
                         Kind::Value {
                             value,
-                            dec: mouse.has_ids(),
-                            inc: mouse.has_ids(),
+                            dec: can_change,
+                            inc: can_change,
                         },
                     ));
                     if let Some(d) = spin {
@@ -1076,11 +1087,31 @@ impl SettingsScreen {
                         ));
                     }
                 }
+                if ctx.mice.iter().any(|m| !m.readable) {
+                    let info = |text: &str| row(RowId::Info, "", Kind::Info { value: text.into() });
+                    match mouse_access::offer() {
+                        Offer::Ask => {
+                            rows.push(info("Your mice work as pointers. To use one as a spinner, the game needs your permission to read how it moves. Linux asks for your password once."));
+                            rows.push(row(
+                                RowId::MouseAccess,
+                                "Use a trackball or spinner",
+                                Kind::Button {
+                                    label: if self.mouse_ask.is_some() {
+                                        "Waiting for your password"
+                                    } else {
+                                        "Allow"
+                                    }
+                                    .into(),
+                                },
+                            ));
+                        }
+                        Offer::Steps => rows.push(info("Your mice work as pointers. To use one as a spinner, Linux needs one command: see \"Trackball or spinner\" in the Linux guide, docs/LINUX.md on GitHub.")),
+                        Offer::Nothing => rows.push(info("Linux doesn't let the game read one of these mice, for example because it is also a keyboard. It can't be a spinner.")),
+                    }
+                }
                 if ctx.mice.is_empty() {
                     rows.clear();
-                    let why = if cfg!(target_os = "linux") {
-                        "No mice found. On Linux the spinner reads /dev/input/event*: add your user to the 'input' group."
-                    } else if cfg!(windows) {
+                    let why = if cfg!(any(windows, target_os = "linux")) {
                         "No mice found."
                     } else {
                         "Per-mouse input is not available on this platform yet."
@@ -2488,7 +2519,7 @@ impl SettingsScreen {
                     .position(|d| d.vid == mouse.vid && d.pid == mouse.pid)
                 {
                     list.remove(k);
-                } else {
+                } else if mouse.readable {
                     list.push(SpinDevice::new(mouse.vid, mouse.pid));
                 }
                 self.store_spinners(ctx, &list);
@@ -2793,6 +2824,11 @@ impl SettingsScreen {
                     self.confirm_reset = true;
                 }
             }
+            (RowId::MouseAccess, _) => {
+                if self.mouse_ask.is_none() {
+                    self.mouse_ask = Some(mouse_access::Ask::start());
+                }
+            }
             (RowId::Stale(i), _) => {
                 let mut list = ctx.store.settings().input.spin_devices.clone();
                 if i < list.len() {
@@ -2982,6 +3018,13 @@ impl SettingsScreen {
         ctx.skins.preview = (self.tab() == Tab::Theme).then(|| self.preview_skin(ctx));
         if self.message.as_ref().is_some_and(|m| ctx.now - m.1 > 4.0) {
             self.message = None;
+        }
+        if let Some(done) = self.mouse_ask.as_ref().and_then(|a| a.poll()) {
+            self.mouse_ask = None;
+            match done {
+                Ok(()) => self.say("Allowed. Now mark your trackball or spinner", false),
+                Err(e) => self.say(format!("The game can't read mice yet: {e}"), true),
+            }
         }
         if let Some(done) = self.coinops.as_mut().and_then(|b| b.poll()) {
             let out = self.coinops.take().map(|b| b.out).unwrap_or_default();
@@ -3993,9 +4036,9 @@ impl SettingsScreen {
                 let cx = (l.x + l.w + rr.x) * 0.5;
                 let v = theme::fit_text(frame, f.bold, value, 22.0, rr.x - l.x - l.w - 30.0);
                 ui::label(frame, f.bold, &v, cx, cy, 22.0, pal().text, Align::Center);
-                // Live motion meter for mice.
+                // Live motion meter for mice, below the end of a long name.
                 if let RowId::Mouse(m) = row.id {
-                    if let Some(mouse) = ctx.mice.get(m) {
+                    if let Some(mouse) = ctx.mice.get(m).filter(|m| m.readable) {
                         let act = ctx
                             .mouse_activity
                             .iter()
@@ -4005,17 +4048,14 @@ impl SettingsScreen {
                                 (a.amount / 20.0).min(1.0) * fade
                             });
                         let mx = l.x - 90.0;
+                        let my = r.y + r.h - 14.0;
                         frame.round_rect(
-                            Rect::new(mx, cy - 5.0, 60.0, 10.0),
-                            5.0,
+                            Rect::new(mx, my, 60.0, 6.0),
+                            3.0,
                             pal().outline.with_alpha(0.3),
                         );
                         if act > 0.0 {
-                            frame.round_rect(
-                                Rect::new(mx, cy - 5.0, 60.0 * act, 10.0),
-                                5.0,
-                                pal().accent,
-                            );
+                            frame.round_rect(Rect::new(mx, my, 60.0 * act, 6.0), 3.0, pal().accent);
                         }
                     }
                 }
