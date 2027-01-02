@@ -397,7 +397,7 @@ impl TrainingScreen {
 
     fn draw_run(&self, ctx: &Ctx, frame: &mut Frame<'_>, p: &Playing) {
         let f = &ctx.fonts;
-        let t = self.song_time - self.visual_offset;
+        let t = self.song_time + self.draw_shift - self.visual_offset;
         let run = &p.run;
         let Some(live) = run.at(t) else {
             return;
