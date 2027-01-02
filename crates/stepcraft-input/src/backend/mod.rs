@@ -10,6 +10,8 @@ use crate::event::RawEvent;
 use crate::registry::DeviceRegistry;
 use crate::time::Timestamp;
 
+#[cfg(all(windows, feature = "sdl"))]
+mod arrival;
 #[cfg(target_os = "linux")]
 pub mod evdev;
 pub mod mock;
@@ -21,6 +23,8 @@ pub mod rawhid;
 pub mod rawinput;
 #[cfg(feature = "sdl")]
 pub mod sdl;
+#[cfg(all(target_os = "linux", feature = "sdl"))]
+mod x11_keys;
 
 /// Windows marks the HID face of an XInput controller with `IG_` in its
 /// device path; SDL's own XInput driver uses paths starting `XInput#`.

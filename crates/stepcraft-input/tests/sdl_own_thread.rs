@@ -88,7 +88,13 @@ fn own_thread_stamps_controllers_when_pressed() {
     let frame = lateness(&mut events, &mut backend, id.0);
     backend.set_own_thread(true).expect("own thread");
     if !cfg!(target_os = "linux") {
-        assert_eq!(backend.stamp(&pad), Stamp::Polled);
+        std::thread::sleep(Duration::from_millis(200)); // it starts on its own
+        let stamp = if cfg!(windows) {
+            Stamp::Arrival
+        } else {
+            Stamp::Polled
+        };
+        assert_eq!(backend.stamp(&pad), stamp);
     }
     let own = lateness(&mut events, &mut backend, id.0);
     let show = |name: &str, l: &[f64]| {

@@ -1539,10 +1539,19 @@ in SDL's queue for the next frame.
   arrives. Only while the game has the focus. Turn the setting off if a key remapping
   program stops working in the game.
 - Controllers SDL reads (XInput, DirectInput, dance pads without raw HID):
-  `backend/poller.rs` makes SDL read them every millisecond while one is connected.
+  `backend/poller.rs` makes SDL read them the moment one sends something (Raw Input wakes the
+  thread, `backend/arrival.rs`), and every millisecond besides. The thread has the highest
+  ordinary priority, so a busy PC doesn't hold a press back.
 - Pads read by raw HID (`settings.input.raw_hid`) are stamped as each report arrives, as
-  before.
-- Linux: controllers have the kernel's time; keys are stamped when the frame reads them.
+  before. Windows gives a program's controllers to one reader only, so while raw HID is on,
+  SDL's controllers are read every millisecond.
+- Linux: controllers have the kernel's time. Keys have the time the system says they moved:
+  Wayland's and the kernel's through SDL, the X server's through `backend/x11_keys.rs`, because
+  SDL gives X11 keys the time of the frame. An X time that isn't within the last second isn't
+  believed (a server on another computer), and then it is the frame's again.
+
+A press becomes song time when the screen reads the song's clock (`Input::age`), not when the
+frame began.
 
 Before (and with the setting off): SDL stamps keys with Windows' message time, which moves
 in steps of 15.6 ms, so 0 to 16 ms early; the judge moves a press up to the last frame at
@@ -1559,10 +1568,18 @@ the longer the game runs, the earlier the stamps get, up to the limits above. Af
 presses with the focus were 0.5 to 1.1 ms late (0.7 on average), and 150 more read in the
 background gave the same average (95% under 1.0).
 
+Since January 2027 controllers wake the thread and X11 keys have the server's time. Measured
+with 400 presses each: a DirectInput pad made up by a driver (ViGEm), on a 4 core Windows
+Server without a screen, was 1.1 to 1.2 ms late before (95% under 2.0) and 0.1 ms after (95%
+under 0.15), and the same with 8 threads keeping the processor busy (1.2 to 1.3 and 0.1). Keys
+on X11 at 60 frames a second were 8.5 ms late on average before (up to 17), 0.2 ms after (none
+over 0.7): `tests/sdl_x11_keys.rs`. Not measured yet: XInput, and a real pad.
+
 `setup.devices[].stamp` in the play log says how each device was timed (`arrival`, `polled`,
 `system`, `message`, `frame`). Saved plays aren't rewritten, and lines before v10 have no
 `stamp`: on Windows their keyboard was `message` and their controllers `frame`. Compare the
-offsets of old and new plays with that in mind. The skill rating takes each song's own
+offsets of old and new plays with that in mind: Linux keys were `frame` until January 2027, and
+Windows' controllers `polled`. The skill rating takes each song's own
 steady offset out, so a few ms between old and new plays don't look like a change of skill.
 
 For screenshots and tests, `STEPCRAFT_AUTOPLAY_SLOP=<sigma ms>[,<bias ms>]` makes

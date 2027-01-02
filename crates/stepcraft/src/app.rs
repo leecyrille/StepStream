@@ -38,7 +38,8 @@ pub struct Input {
     pub pressed: bool,
     /// Event time, seconds on the app clock (SDL ticks).
     pub time: f64,
-    /// How long before the start of this frame it happened, seconds.
+    /// How long before the screen gets it it happened, seconds: from the song
+    /// time a screen reads in its `update`, this far back.
     pub age: f64,
     /// A click on a key hint ([`crate::hints`]), so no foot is on an arrow.
     pub mouse: bool,
@@ -2529,6 +2530,11 @@ pub fn run(args: PlayArgs) -> Result<()> {
         ctx.update_vis_bench(offer_screen && !ctx.text_active, no_offer || ctx.kiosk);
         ctx.follow_updates();
         ctx.seat_input(&mut inputs);
+        // The screen reads the song's clock now, not when the frame began.
+        let since = sdl_seconds() - frame_start;
+        for i in &mut inputs {
+            i.age += since;
+        }
         let none: Vec<Input> = Vec::new();
         let teach = offer_screen && !ctx.text_active && !ctx.kiosk;
         let shown = if ctx.new_pad_input(teach, &inputs)

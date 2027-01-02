@@ -18,7 +18,6 @@ sdl-bundled = ["sdl", "sdl3/build-from-source-static"]
 ## Windows-only. With `sdl`, `SdlBackend::set_raw_hid` runs it alongside SDL.
 rawhid = [
     "windows-sys/Win32_Devices_HumanInterfaceDevice",
-    "windows-sys/Win32_Security",
     "windows-sys/Win32_Storage_FileSystem",
 ]
 
@@ -28,8 +27,15 @@ log.workspace = true
 sdl3 = { workspace = true, optional = true }
 
 [target.'cfg(windows)'.dependencies]
-# Raw Input for per-device mouse motion (trackball spinner); see src/backend/rawinput.rs.
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Input", "Win32_UI_WindowsAndMessaging"] }
+# Raw Input for per-device mouse motion (trackball spinner; src/backend/rawinput.rs) and to
+# read controllers the moment they send something (src/backend/arrival.rs).
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Threading",
+    "Win32_UI_Input",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [dependencies.env_logger]
 workspace = true
