@@ -3,6 +3,7 @@
 
     packaging/linux/test/vm.py mint27 out/
 
+With a folder after that, the package comes from there instead of the newest release.
 Downloads the system's official live image, starts it in QEMU, and then does what a person does there:
 opens the downloaded package, clicks Install, finds StepStream in the menu, plays a song, removes it again and
 installs it with the one command. Pictures, logs and report.txt land in out/. Needs Linux with KVM,
@@ -13,17 +14,17 @@ Buttons are found by reading the screen (tesseract), so no part of the system is
 A serial console is the only extra: commands go in there, as the user who sits at the desktop.
 """
 import csv
+import functools
 import io
 import json
 import os
 import re
-import shutil
 import socket
 import subprocess
 import sys
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 RELEASE = "https://github.com/leecyrille/StepStream/releases/latest/download/"
 APP = "com.stepstreamgame.StepStream"
@@ -41,6 +42,8 @@ SYSTEMS = {
     # The card's image for a Raspberry Pi, on QEMU's own Arm computer with Debian's kernel: a Pi's graphics can't
     # be emulated. Needs an Arm machine; without KVM there everything takes long.
     "pi-os": dict(image="https://downloads.raspberrypi.com/raspios_arm64_latest", user="player", password="arrows", kind="deb", slow=5),
+    # Valve's repair image: it starts the desktop, without the Deck's Gaming Mode.
+    "steamos": dict(image="https://steamdeck-images.steamos.cloud/recovery/steamdeck-repair-latest.img.bz2", user="deck", kind="flatpak"),
     "bazzite": dict(image="https://download.bazzite.gg/bazzite-stable-live-amd64.iso", user="liveuser", kind="flatpak"),
 }
 
@@ -49,8 +52,14 @@ def sh(*cmd, **kw):
     return subprocess.run(cmd, check=True, text=True, capture_output=True, **kw).stdout
 
 
+def serve(folder):
+    handler = functools.partial(SimpleHTTPRequestHandler, directory=folder)
+    ThreadingHTTPServer(("0.0.0.0", 8000), handler).serve_forever()
+
+
 class VM:
-    def __init__(self, name, out):
+    def __init__(self, name, out, local=None):
+        self.local = local
         self.name, self.out, self.s = name, out, SYSTEMS[name]
         os.makedirs(out, exist_ok=True)
         self.n, self.results, self.buf = 0, [], ""
@@ -116,6 +125,36 @@ chmod 666 {img}
         self.append = f"root=PARTUUID={root} rootfstype=ext4 rootwait rw console=tty0 console=ttyAMA0,115200"
         self.disk = img
 
+    def deck(self):
+        """The Steam Deck's repair image with room in its home folder, and its own kernel with a serial console."""
+        img, m = "/tmp/deck.img", "/tmp/deck"
+        os.makedirs(m, exist_ok=True)
+        script = f"""
+set -eu
+bunzip2 -c {self.iso} | cp --sparse=always /dev/stdin {img}
+rm {self.iso}
+truncate -s +20G {img}
+growpart {img} 5
+L=$(losetup -fP --show {img})
+e2fsck -fy ${{L}}p5 >/dev/null || true
+resize2fs ${{L}}p5
+mount -o ro ${{L}}p3 {m}
+install -m 644 {m}/boot/vmlinuz-linux-neptune* /tmp/vmlinuz
+install -m 644 $(ls {m}/boot/initramfs-linux-neptune*.img | grep -v fallback) /tmp/initrd
+umount {m}
+mount -o ro ${{L}}p2 {m}
+grep -m1 -E '^[[:space:]]*(steamenv_boot )?linux' {m}/EFI/steamos/grub.cfg
+umount {m}
+losetup -d $L
+chmod 666 {img}
+"""
+        p = subprocess.run(["sudo", "bash", "-c", script], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        print(p.stdout[-4000:], flush=True)
+        args = re.search(r"^\s*(?:steamenv_boot )?linux\s+\S+\s+(.*)$", p.stdout, re.M)[1]
+        keep = [w for w in args.split() if "$" not in w and w not in ("quiet", "splash")]
+        self.append = " ".join(keep + ["console=tty0", "console=ttyS0,115200"])
+        self.disk = img
+
     def kernel(self):
         """The kernel, its first disk and its options, as the image's own boot menu has them."""
         m = "/tmp/iso"
@@ -154,7 +193,11 @@ chmod 666 {img}
                         "-device", "virtio-gpu-pci,xres=1280,yres=720"]
         else:
             computer = ["qemu-system-x86_64", "-machine", "q35,accel=kvm", "-cpu", "host", "-m", "11G",
-                        "-cdrom", self.iso, "-device", "virtio-vga,xres=1280,yres=800"]
+                        "-device", "virtio-vga,xres=1280,yres=800"]
+            if self.name == "steamos":
+                computer += ["-drive", f"file={self.disk},if=virtio,format=raw,cache=unsafe"]
+            else:
+                computer += ["-cdrom", self.iso]
             sh("truncate", "-s", "30G", "/tmp/room.img")
             computer += ["-drive", "file=/tmp/room.img,if=virtio,format=raw,cache=unsafe"]
         self.qemu = subprocess.Popen(computer + [
@@ -358,7 +401,11 @@ sudo mount --bind /run/room/tmp /var/tmp; command -v restorecon && sudo restorec
     def open_package(self):
         """The download opened from the file manager, and every button on the way pressed."""
         f = f"StepStream-linux-{self.arch}.{self.s['kind']}"
-        rc, o = self.run(f"mkdir -p ~/Downloads && cd ~/Downloads && (curl -fsSLO {RELEASE}{f} || wget -q {RELEASE}{f}) && ls -l {f} && xdg-mime query filetype {f}", 400)
+        release = RELEASE
+        if self.local:
+            threading.Thread(target=serve, args=(self.local,), daemon=True).start()
+            release = "http://10.0.2.2:8000/"
+        rc, o = self.run(f"mkdir -p ~/Downloads && cd ~/Downloads && (curl -fsSLO {release}{f} || wget -q {release}{f}) && ls -l {f} && xdg-mime query filetype {f}", 400)
         self.check("the package downloads", rc == 0, o.split("\n")[-1])
         rc, o = self.run(f"xdg-mime query default $(xdg-mime query filetype ~/Downloads/{f})")
         self.check("double-clicking it opens an installer", bool(o), o)
@@ -458,6 +505,8 @@ sudo mount --bind /run/room/tmp /var/tmp; command -v restorecon && sudo restorec
         self.fetch()
         if self.name == "pi-os":
             self.card()
+        elif self.name == "steamos":
+            self.deck()
         else:
             self.kernel()
         self.start()
@@ -498,7 +547,7 @@ sudo mount --bind /run/room/tmp /var/tmp; command -v restorecon && sudo restorec
 
 
 if __name__ == "__main__":
-    vm = VM(sys.argv[1], sys.argv[2])
+    vm = VM(*sys.argv[1:4])
     try:
         vm.go()
     except BaseException as e:
